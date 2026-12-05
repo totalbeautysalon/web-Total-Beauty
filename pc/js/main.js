@@ -1,0 +1,236 @@
+(() => {
+  "use strict";
+
+  const WHATSAPP_NUMBER = "525650560824";
+
+  /* ---------- Scroll Progress Hairline ---------- */
+  const scrollProgress = document.getElementById("scrollProgress");
+  if (scrollProgress) {
+    const updateProgress = () => {
+      const maxScroll = document.documentElement.scrollHeight - window.innerHeight;
+      const pct = maxScroll > 0 ? Math.min(100, (window.scrollY / maxScroll) * 100) : 0;
+      scrollProgress.style.width = `${pct}%`;
+    };
+    window.addEventListener("scroll", updateProgress, { passive: true });
+    updateProgress();
+  }
+
+  /* ---------- Mobile Menu Drawer ---------- */
+  const burgerBtn = document.getElementById("burgerBtn");
+  const mobileDrawer = document.getElementById("mobileDrawer");
+
+  if (burgerBtn && mobileDrawer) {
+    burgerBtn.addEventListener("click", () => {
+      const isOpen = mobileDrawer.classList.toggle("is-open");
+      burgerBtn.setAttribute("aria-expanded", String(isOpen));
+    });
+
+    mobileDrawer.querySelectorAll("a").forEach((link) => {
+      link.addEventListener("click", () => {
+        mobileDrawer.classList.remove("is-open");
+        burgerBtn.setAttribute("aria-expanded", "false");
+      });
+    });
+  }
+
+  /* ---------- Staggered Reveal on Scroll (Text & Clip-Path Images) ---------- */
+  const revealEls = document.querySelectorAll(".reveal, .reveal-img");
+  if ("IntersectionObserver" in window && revealEls.length > 0) {
+    document
+      .querySelectorAll(".services-grid, .gallery-grid, .pillars-grid, .academia-showcase-grid, .hero__mosaic")
+      .forEach((grid) => {
+        grid.querySelectorAll(".reveal, .reveal-img").forEach((item, idx) => {
+          item.style.transitionDelay = `${Math.min(idx * 70, 350)}ms`;
+        });
+      });
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        entries.forEach((entry) => {
+          if (entry.isIntersecting) {
+            entry.target.classList.add("is-visible");
+            observer.unobserve(entry.target);
+          }
+        });
+      },
+      { threshold: 0.1, rootMargin: "0px 0px -24px 0px" }
+    );
+
+    revealEls.forEach((el) => observer.observe(el));
+  } else {
+    revealEls.forEach((el) => el.classList.add("is-visible"));
+  }
+
+  /* ---------- Services Filter & Search (salon.html) ---------- */
+  const serviceFilterBtns = document.querySelectorAll("[data-service-filter]");
+  const serviceSearchInput = document.getElementById("serviceSearch");
+  const serviceCards = document.querySelectorAll("#servicesGrid .service-card");
+  let activeServiceCategory = "all";
+
+  function applyServiceFilters() {
+    if (!serviceCards.length) return;
+    const query = (serviceSearchInput?.value || "").trim().toLowerCase();
+
+    serviceCards.forEach((card) => {
+      const cat = card.getAttribute("data-category");
+      const matchesCat = activeServiceCategory === "all" || cat === activeServiceCategory;
+      const text = card.textContent.toLowerCase();
+      const matchesQuery = !query || text.includes(query);
+
+      card.classList.toggle("is-hidden", !(matchesCat && matchesQuery));
+    });
+  }
+
+  serviceFilterBtns.forEach((btn) => {
+    btn.addEventListener("click", () => {
+      serviceFilterBtns.forEach((b) => b.classList.remove("is-active"));
+      btn.classList.add("is-active");
+      activeServiceCategory = btn.getAttribute("data-service-filter") || "all";
+      applyServiceFilters();
+    });
+  });
+
+  if (serviceSearchInput) {
+    serviceSearchInput.addEventListener("input", applyServiceFilters);
+  }
+
+  /* ---------- Pick Service into Booking Form ---------- */
+  const selectedServiceSelect = document.getElementById("selectedService");
+  const bookingSection = document.getElementById("agendar");
+  const clientNameInput = document.getElementById("clientName");
+
+  document.querySelectorAll("[data-pick]").forEach((trigger) => {
+    trigger.addEventListener("click", (event) => {
+      if (!selectedServiceSelect) return;
+      event.preventDefault();
+      const picked = trigger.getAttribute("data-pick") || "";
+
+      let matched = Array.from(selectedServiceSelect.options).find(
+        (opt) => opt.text.toLowerCase() === picked.toLowerCase()
+      );
+
+      if (!matched && picked) {
+        matched = document.createElement("option");
+        matched.textContent = picked;
+        matched.value = picked;
+        selectedServiceSelect.appendChild(matched);
+      }
+
+      if (matched) {
+        selectedServiceSelect.value = matched.value || matched.text;
+      }
+
+      if (bookingSection) {
+        bookingSection.scrollIntoView({ behavior: "smooth", block: "start" });
+      }
+      if (clientNameInput) {
+        setTimeout(() => clientNameInput.focus({ preventScroll: true }), 450);
+      }
+    });
+  });
+
+  /* ---------- Gallery Filter & Lightbox (salon.html) ---------- */
+  const galleryFilterBtns = document.querySelectorAll("[data-gallery-filter]");
+  const galleryItems = document.querySelectorAll(".gallery-item");
+
+  galleryFilterBtns.forEach((btn) => {
+    btn.addEventListener("click", () => {
+      galleryFilterBtns.forEach((b) => b.classList.remove("is-active"));
+      btn.classList.add("is-active");
+      const target = btn.getAttribute("data-gallery-filter") || "all";
+
+      galleryItems.forEach((item) => {
+        const cat = item.getAttribute("data-gallery-cat");
+        item.classList.toggle("is-hidden", target !== "all" && cat !== target);
+      });
+    });
+  });
+
+  const lightbox = document.getElementById("lightbox");
+  const lightboxImg = document.getElementById("lightboxImg");
+  const lightboxCaption = document.getElementById("lightboxCaption");
+  const lightboxClose = document.getElementById("lightboxClose");
+
+  function closeLightbox() {
+    if (!lightbox) return;
+    lightbox.classList.remove("is-open");
+    document.body.style.overflow = "";
+  }
+
+  if (lightbox && lightboxImg && lightboxCaption) {
+    galleryItems.forEach((item) => {
+      item.addEventListener("click", () => {
+        const img = item.querySelector("img");
+        if (!img) return;
+        lightboxImg.src = img.src;
+        lightboxImg.alt = img.alt;
+        lightboxCaption.textContent = item.getAttribute("data-caption") || img.alt;
+        lightbox.classList.add("is-open");
+        document.body.style.overflow = "hidden";
+      });
+    });
+
+    if (lightboxClose) {
+      lightboxClose.addEventListener("click", closeLightbox);
+    }
+
+    lightbox.addEventListener("click", (event) => {
+      if (event.target === lightbox) {
+        closeLightbox();
+      }
+    });
+
+    document.addEventListener("keydown", (event) => {
+      if (event.key === "Escape" && lightbox.classList.contains("is-open")) {
+        closeLightbox();
+      }
+    });
+  }
+
+  /* ---------- WhatsApp Form Builders ---------- */
+  function openWhatsApp(message) {
+    const url = `https://wa.me/${WHATSAPP_NUMBER}?text=${encodeURIComponent(message)}`;
+    window.open(url, "_blank", "noopener,noreferrer");
+  }
+
+  const bookingForm = document.getElementById("bookingForm");
+  if (bookingForm) {
+    bookingForm.addEventListener("submit", (event) => {
+      event.preventDefault();
+      const name = document.getElementById("clientName")?.value.trim() || "";
+      const service = document.getElementById("selectedService")?.value.trim() || "";
+      const day = document.getElementById("preferredDay")?.value.trim() || "";
+      const time = document.getElementById("preferredTime")?.value.trim() || "";
+      const notes = document.getElementById("clientNotes")?.value.trim() || "";
+
+      const lines = [
+        `Hola Total Beauty Salón, soy ${name}.`,
+        `Me gustaría agendar o cotizar el servicio: ${service}.`,
+        `Día y horario preferido: ${day} (${time}).`
+      ];
+      if (notes) {
+        lines.push(`Detalles adicionales: ${notes}`);
+      }
+      openWhatsApp(lines.join("\n"));
+    });
+  }
+
+  const academiaForm = document.getElementById("academiaForm");
+  if (academiaForm) {
+    academiaForm.addEventListener("submit", (event) => {
+      event.preventDefault();
+      const name = document.getElementById("studentName")?.value.trim() || "";
+      const area = document.getElementById("studentArea")?.value.trim() || "";
+      const notes = document.getElementById("studentNotes")?.value.trim() || "";
+
+      const lines = [
+        `Hola Total Beauty Academia, soy ${name}.`,
+        `Me gustaría recibir informes sobre: ${area}.`
+      ];
+      if (notes) {
+        lines.push(`Comentario: ${notes}`);
+      }
+      openWhatsApp(lines.join("\n"));
+    });
+  }
+})();

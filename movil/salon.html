@@ -1,0 +1,480 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>Total Beauty Salón | Donde la belleza comienza</title>
+  <meta name="description" content="Total Beauty Salón: pestañas, cejas, uñas, pedicure, tratamientos capilares y colorimetría. Lun a Dom de 9:00 a.m. a 9:00 p.m." />
+  <link rel="icon" type="image/png" href="../assets/logo.png" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,500;0,600;0,700;1,400;1,600&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="css/movil.css" />
+</head>
+<body>
+
+  <div class="m-progress" id="mProgress" aria-hidden="true"></div>
+  <div class="m-curtain" aria-hidden="true">
+    <img src="../assets/logoh.png" alt="" />
+  </div>
+
+  <!-- Top App Bar -->
+  <header class="m-topbar">
+    <div class="m-container m-topbar__inner">
+      <a href="index.html" class="m-topbar__brand" aria-label="Volver al selector">
+        <img src="../assets/logoh.png" alt="Total Beauty" />
+        <span class="m-topbar__badge">Salón</span>
+      </a>
+      <a href="academia.html" class="m-topbar__switch">Ir a Academia</a>
+    </div>
+  </header>
+
+  <main>
+    <!-- Mobile Hero -->
+    <section class="m-hero">
+      <div class="m-container m-reveal">
+        <span class="m-eyebrow">Donde la belleza comienza</span>
+        <h1 class="m-hero__title">Tu versión más segura <em>no espera</em> ocasión.</h1>
+        <p class="m-hero__whisper">“Cuando cuidas los detalles, todo cambia de tono.”</p>
+
+        <div class="m-hero__card">
+          <img
+            src="../assets/Servicios%20en%20foto/PESTA%C3%91AS/Ojo%20avellana%20con%20pesta%C3%B1as%20exuberantes.png"
+            alt="Pestañas y cejas en Total Beauty Salón"
+          />
+          <div class="m-hero__card-tag">
+            <span>Efecto Total Beauty</span>
+            <strong>Mereces verte tal como te gusta sentirte.</strong>
+          </div>
+        </div>
+
+        <div class="m-cta-row">
+          <a href="#agendar" class="m-btn m-btn--gold">Agendar cita</a>
+          <a href="#servicios" class="m-btn m-btn--outline-dark">Ver servicios</a>
+        </div>
+
+        <div class="m-chips">
+          <span class="m-chip">✦ Gamas altas</span>
+          <span class="m-chip">✦ Servicios únicos</span>
+          <span class="m-chip">✦ Lun–Dom 9am–9pm</span>
+        </div>
+      </div>
+    </section>
+
+    <!-- Swipeable Services Reel -->
+    <section class="m-section m-section--onyx">
+      <div class="m-container m-section-head">
+        <div>
+          <span class="m-eyebrow m-eyebrow--light">Resultados reales</span>
+          <h2 class="m-title m-title--light">Inspírate <em>hoy</em></h2>
+        </div>
+        <span class="m-swipe-hint">Desliza →</span>
+      </div>
+
+      <div class="m-snap-row" aria-label="Deslizar trabajos">
+        <div class="m-snap-card">
+          <img src="../assets/Servicios%20en%20foto/PESTA%C3%91AS/Primer%20plano%20de%20pesta%C3%B1as%20y%20cejas%20en%20spa.png" alt="Pestañas" />
+          <span class="m-snap-card__label">Pestañas</span>
+        </div>
+        <div class="m-snap-card">
+          <img src="../assets/Servicios%20en%20foto/U%C3%91AS/(30).jpeg" alt="Uñas" />
+          <span class="m-snap-card__label">Uñas</span>
+        </div>
+        <div class="m-snap-card">
+          <img src="../assets/Servicios%20en%20foto/TRATAMIENTOS%20CAPILARES/WhatsApp%20Image%202024-04-06%20at%2000.14.36%20(1).jpeg" alt="Capilar" />
+          <span class="m-snap-card__label">Capilar</span>
+        </div>
+        <div class="m-snap-card">
+          <img src="../assets/Servicios%20en%20foto/MAQUILLAJE/WhatsApp%20Image%202024-04-06%20at%2000.14.36.jpeg" alt="Maquillaje" />
+          <span class="m-snap-card__label">Maquillaje</span>
+        </div>
+        <div class="m-snap-card">
+          <img src="../assets/Servicios%20en%20foto/LAMINADOS/WhatsApp%20Image%202024-04-06%20at%2000.25.38.jpeg" alt="Cejas" />
+          <span class="m-snap-card__label">Cejas</span>
+        </div>
+        <div class="m-snap-card">
+          <img src="../assets/Servicios%20en%20foto/PEDICURE/WhatsApp%20Image%202024-04-05%20at%2017.30.30.jpeg" alt="Pedicure" />
+          <span class="m-snap-card__label">Pedicure</span>
+        </div>
+      </div>
+    </section>
+
+    <!-- Services Accordion (All Real Services, NO Prices) -->
+    <section class="m-section" id="servicios">
+      <div class="m-container">
+        <div class="m-section-head">
+          <div>
+            <span class="m-eyebrow">Servicios</span>
+            <h2 class="m-title">Elige tu <em>detalle</em></h2>
+          </div>
+          <span class="m-swipe-hint">Toca para abrir</span>
+        </div>
+
+        <div class="m-pill-scroll" role="tablist" aria-label="Categorías">
+          <button type="button" class="m-filter-pill is-active" data-m-service="all">Todos</button>
+          <button type="button" class="m-filter-pill" data-m-service="pestanas">Pestañas</button>
+          <button type="button" class="m-filter-pill" data-m-service="cejas">Cejas</button>
+          <button type="button" class="m-filter-pill" data-m-service="unas">Uñas</button>
+          <button type="button" class="m-filter-pill" data-m-service="pedicure">Pedicure</button>
+          <button type="button" class="m-filter-pill" data-m-service="capilar">Capilar</button>
+          <button type="button" class="m-filter-pill" data-m-service="color">Color</button>
+        </div>
+
+        <div class="m-accordion-list">
+          <!-- Pestañas -->
+          <article class="m-acc-card is-open" data-category="pestanas">
+            <button type="button" class="m-acc-trigger" aria-expanded="true">
+              <img class="m-acc-thumb" src="../assets/Servicios%20en%20foto/PESTA%C3%91AS/Primer%20plano%20de%20pesta%C3%B1as%20voluminosas%20y%20mirada%20marr%C3%B3n.png" alt="Pestañas" />
+              <div class="m-acc-meta">
+                <h3>Pestañas</h3>
+                <span>“Despierta lista todos los días.”</span>
+              </div>
+              <span class="m-acc-chevron" aria-hidden="true">▾</span>
+            </button>
+            <div class="m-acc-body">
+              <ul class="m-service-list">
+                <li><span>Lifting de pestañas</span><button type="button" class="m-pick-btn" data-m-pick="Lifting de pestañas">Elegir</button></li>
+                <li><span>Extensiones técnica clásica</span><button type="button" class="m-pick-btn" data-m-pick="Extensiones de pestañas técnica clásica">Elegir</button></li>
+                <li><span>Extensiones volumen tecnológico</span><button type="button" class="m-pick-btn" data-m-pick="Extensiones de pestañas volumen tecnológico">Elegir</button></li>
+                <li><span>Extensiones efectos en tendencia</span><button type="button" class="m-pick-btn" data-m-pick="Extensiones de pestañas efectos en tendencia">Elegir</button></li>
+                <li><span>Efecto rímel o mojado</span><button type="button" class="m-pick-btn" data-m-pick="Extensiones de pestañas efecto rímel o mojado">Elegir</button></li>
+                <li><span>Efectos de color adicionales</span><button type="button" class="m-pick-btn" data-m-pick="Extensiones de pestañas con efectos de color adicionales">Elegir</button></li>
+              </ul>
+            </div>
+          </article>
+
+          <!-- Cejas y Rostro -->
+          <article class="m-acc-card" data-category="cejas">
+            <button type="button" class="m-acc-trigger" aria-expanded="false">
+              <img class="m-acc-thumb" src="../assets/Servicios%20en%20foto/LAMINADOS/WhatsApp%20Image%202024-04-06%20at%2000.25.38.jpeg" alt="Cejas" />
+              <div class="m-acc-meta">
+                <h3>Cejas y Rostro</h3>
+                <span>“El marco que ilumina tu rostro.”</span>
+              </div>
+              <span class="m-acc-chevron" aria-hidden="true">▾</span>
+            </button>
+            <div class="m-acc-body">
+              <ul class="m-service-list">
+                <li><span>Cejas: laminado + diseño + depilación</span><button type="button" class="m-pick-btn" data-m-pick="Cejas: laminado + diseño + depilación">Elegir</button></li>
+                <li><span>Ceja HD</span><button type="button" class="m-pick-btn" data-m-pick="Ceja HD">Elegir</button></li>
+                <li><span>Cejas: laminado solo</span><button type="button" class="m-pick-btn" data-m-pick="Cejas: laminado solo">Elegir</button></li>
+                <li><span>Cejas: diseño + depilación</span><button type="button" class="m-pick-btn" data-m-pick="Cejas: diseño + depilación">Elegir</button></li>
+                <li><span>Depilación de cara con hilo</span><button type="button" class="m-pick-btn" data-m-pick="Depilación de cara con hilo">Elegir</button></li>
+                <li><span>Depilación de cara con cera</span><button type="button" class="m-pick-btn" data-m-pick="Depilación de cara con cera">Elegir</button></li>
+                <li><span>Depilación de cara con perfilador</span><button type="button" class="m-pick-btn" data-m-pick="Depilación de cara con perfilador">Elegir</button></li>
+              </ul>
+            </div>
+          </article>
+
+          <!-- Uñas y Manicure -->
+          <article class="m-acc-card" data-category="unas">
+            <button type="button" class="m-acc-trigger" aria-expanded="false">
+              <img class="m-acc-thumb" src="../assets/Servicios%20en%20foto/U%C3%91AS/(25).jpeg" alt="Uñas" />
+              <div class="m-acc-meta">
+                <h3>Uñas y Manicure</h3>
+                <span>“Tus manos hablan antes que tú.”</span>
+              </div>
+              <span class="m-acc-chevron" aria-hidden="true">▾</span>
+            </button>
+            <div class="m-acc-body">
+              <ul class="m-service-list">
+                <li><span>Gel semipermanente (1–3 o 4+ tonos)</span><button type="button" class="m-pick-btn" data-m-pick="Gel semipermanente">Elegir</button></li>
+                <li><span>Gel Rubber</span><button type="button" class="m-pick-btn" data-m-pick="Gel Rubber">Elegir</button></li>
+                <li><span>Baño de acrílico</span><button type="button" class="m-pick-btn" data-m-pick="Baño de acrílico">Elegir</button></li>
+                <li><span>Uñas acrílicas (largos 1-2 al 7-15)</span><button type="button" class="m-pick-btn" data-m-pick="Uñas acrílicas">Elegir</button></li>
+                <li><span>Uñas Tip (largos 1-2 al 7-15)</span><button type="button" class="m-pick-btn" data-m-pick="Uñas Tip">Elegir</button></li>
+                <li><span>Retoque de uñas &amp; Manicure</span><button type="button" class="m-pick-btn" data-m-pick="Retoque de uñas / Manicure">Elegir</button></li>
+                <li><span>Retiro de gel, uñas o pedrería · Garantía</span><button type="button" class="m-pick-btn" data-m-pick="Retiro / Garantía de uñas">Elegir</button></li>
+              </ul>
+            </div>
+          </article>
+
+          <!-- Pedicure -->
+          <article class="m-acc-card" data-category="pedicure">
+            <button type="button" class="m-acc-trigger" aria-expanded="false">
+              <img class="m-acc-thumb" src="../assets/Servicios%20en%20foto/PEDICURE/WhatsApp%20Image%202024-04-05%20at%2017.30.30.jpeg" alt="Pedicure" />
+              <div class="m-acc-meta">
+                <h3>Pedicure</h3>
+                <span>“Una pausa en cada paso.”</span>
+              </div>
+              <span class="m-acc-chevron" aria-hidden="true">▾</span>
+            </button>
+            <div class="m-acc-body">
+              <ul class="m-service-list">
+                <li><span>Pedicure Spa</span><button type="button" class="m-pick-btn" data-m-pick="Pedicure Spa">Elegir</button></li>
+                <li><span>Pedicure Gelish (1 a 3 tonos)</span><button type="button" class="m-pick-btn" data-m-pick="Pedicure Gelish">Elegir</button></li>
+                <li><span>Acripie</span><button type="button" class="m-pick-btn" data-m-pick="Acripie">Elegir</button></li>
+                <li><span>Retoque Acripie</span><button type="button" class="m-pick-btn" data-m-pick="Retoque Acripie">Elegir</button></li>
+              </ul>
+            </div>
+          </article>
+
+          <!-- Capilar y Cortes -->
+          <article class="m-acc-card" data-category="capilar">
+            <button type="button" class="m-acc-trigger" aria-expanded="false">
+              <img class="m-acc-thumb" src="../assets/Servicios%20en%20foto/TRATAMIENTOS%20CAPILARES/WhatsApp%20Image%202024-04-06%20at%2000.14.36%20(3).jpeg" alt="Capilar" />
+              <div class="m-acc-meta">
+                <h3>Capilar y Cortes</h3>
+                <span>“Brillo y movimiento natural.”</span>
+              </div>
+              <span class="m-acc-chevron" aria-hidden="true">▾</span>
+            </button>
+            <div class="m-acc-body">
+              <ul class="m-service-list">
+                <li><span>Tratamientos capilares y alaciados</span><button type="button" class="m-pick-btn" data-m-pick="Tratamiento capilar / Alaciado">Elegir</button></li>
+                <li><span>Corte tradicional (corte + lavado + secado)</span><button type="button" class="m-pick-btn" data-m-pick="Corte tradicional">Elegir</button></li>
+                <li><span>Corte bordado</span><button type="button" class="m-pick-btn" data-m-pick="Corte bordado">Elegir</button></li>
+                <li><span>Despunte hasta 3 cm</span><button type="button" class="m-pick-btn" data-m-pick="Despunte hasta 3 cm">Elegir</button></li>
+              </ul>
+            </div>
+          </article>
+
+          <!-- Colorimetría -->
+          <article class="m-acc-card" data-category="color">
+            <button type="button" class="m-acc-trigger" aria-expanded="false">
+              <img class="m-acc-thumb" src="../assets/Servicios%20en%20foto/TRATAMIENTOS%20CAPILARES/WhatsApp%20Image%202024-04-06%20at%2000.25.40%20(2).jpeg" alt="Colorimetría" />
+              <div class="m-acc-meta">
+                <h3>Colorimetría Capilar</h3>
+                <span>“Luz y tonos pensados para ti.”</span>
+              </div>
+              <span class="m-acc-chevron" aria-hidden="true">▾</span>
+            </button>
+            <div class="m-acc-body">
+              <ul class="m-service-list">
+                <li><span>Mechas y Balayage</span><button type="button" class="m-pick-btn" data-m-pick="Mechas y Balayage">Elegir</button></li>
+                <li><span>Cortinas y contornos</span><button type="button" class="m-pick-btn" data-m-pick="Cortinas y contornos">Elegir</button></li>
+                <li><span>Mechas de frente</span><button type="button" class="m-pick-btn" data-m-pick="Mechas de frente">Elegir</button></li>
+                <li><span>Aplicación de tinte</span><button type="button" class="m-pick-btn" data-m-pick="Aplicación de tinte">Elegir</button></li>
+                <li><span>Recubrimiento de canas</span><button type="button" class="m-pick-btn" data-m-pick="Recubrimiento de canas">Elegir</button></li>
+                <li><span>Rayitos con gorro (cabello no procesado)</span><button type="button" class="m-pick-btn" data-m-pick="Rayitos con gorro">Elegir</button></li>
+              </ul>
+            </div>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- Swipeable Real Gallery -->
+    <section class="m-section m-section--onyx" id="galeria">
+      <div class="m-container">
+        <div class="m-section-head">
+          <div>
+            <span class="m-eyebrow m-eyebrow--light">Portafolio</span>
+            <h2 class="m-title m-title--light">Trabajos <em>reales</em></h2>
+          </div>
+          <span class="m-swipe-hint">Toca para ampliar</span>
+        </div>
+
+        <div class="m-pill-scroll" role="tablist" aria-label="Filtrar galería">
+          <button type="button" class="m-filter-pill is-active" data-m-gallery="all">Todo</button>
+          <button type="button" class="m-filter-pill" data-m-gallery="pestanas">Pestañas</button>
+          <button type="button" class="m-filter-pill" data-m-gallery="cejas">Laminados</button>
+          <button type="button" class="m-filter-pill" data-m-gallery="unas">Uñas</button>
+          <button type="button" class="m-filter-pill" data-m-gallery="pedicure">Pedicure</button>
+          <button type="button" class="m-filter-pill" data-m-gallery="capilar">Capilar</button>
+          <button type="button" class="m-filter-pill" data-m-gallery="maquillaje">Maquillaje</button>
+        </div>
+      </div>
+
+      <div class="m-snap-row" style="margin-top: 0.4rem;">
+        <figure class="m-snap-card" data-m-gcat="pestanas" data-caption="Pestañas — Definición y volumen">
+          <img src="../assets/Servicios%20en%20foto/PESTA%C3%91AS/Mirada%20intensa%20con%20pesta%C3%B1as%20voluminosas.png" alt="Pestañas" loading="lazy" />
+          <figcaption class="m-snap-card__label">Pestañas</figcaption>
+        </figure>
+        <figure class="m-snap-card" data-m-gcat="unas" data-caption="Uñas — Acabado milky limpio">
+          <img src="../assets/Servicios%20en%20foto/U%C3%91AS/(7).jpeg" alt="Uñas" loading="lazy" />
+          <figcaption class="m-snap-card__label">Uñas</figcaption>
+        </figure>
+        <figure class="m-snap-card" data-m-gcat="capilar" data-caption="Tratamiento Capilar">
+          <img src="../assets/Servicios%20en%20foto/TRATAMIENTOS%20CAPILARES/WhatsApp%20Image%202024-04-06%20at%2000.25.40%20(1).jpeg" alt="Capilar" loading="lazy" />
+          <figcaption class="m-snap-card__label">Capilar</figcaption>
+        </figure>
+        <figure class="m-snap-card" data-m-gcat="maquillaje" data-caption="Maquillaje editorial">
+          <img src="../assets/Servicios%20en%20foto/MAQUILLAJE/WhatsApp%20Image%202024-04-19%20at%2014.29.08%20(1).jpeg" alt="Maquillaje" loading="lazy" />
+          <figcaption class="m-snap-card__label">Maquillaje</figcaption>
+        </figure>
+        <figure class="m-snap-card" data-m-gcat="cejas" data-caption="Laminado de cejas">
+          <img src="../assets/Servicios%20en%20foto/LAMINADOS/WhatsApp%20Image%202024-04-06%20at%2000.32.20.jpeg" alt="Laminado" loading="lazy" />
+          <figcaption class="m-snap-card__label">Laminados</figcaption>
+        </figure>
+        <figure class="m-snap-card" data-m-gcat="pedicure" data-caption="Pedicure">
+          <img src="../assets/Servicios%20en%20foto/PEDICURE/WhatsApp%20Image%202024-04-06%20at%2000.14.36.jpeg" alt="Pedicure" loading="lazy" />
+          <figcaption class="m-snap-card__label">Pedicure</figcaption>
+        </figure>
+      </div>
+    </section>
+
+    <!-- Pillars & Aplazo -->
+    <section class="m-section m-section--champagne">
+      <div class="m-container m-reveal">
+        <div class="m-section-head">
+          <div>
+            <span class="m-eyebrow">Esencia</span>
+            <h2 class="m-title">Distintos a <em>otros lugares</em></h2>
+          </div>
+        </div>
+
+        <div class="m-pillars">
+          <div class="m-pillar">
+            <h3>Gamas altas</h3>
+            <p>Productos profesionales.</p>
+          </div>
+          <div class="m-pillar">
+            <h3>Servicios únicos</h3>
+            <p>Hechos a tu estilo.</p>
+          </div>
+          <div class="m-pillar">
+            <h3>Lun a Dom</h3>
+            <p>9:00 am – 9:00 pm</p>
+          </div>
+          <div class="m-pillar">
+            <h3>Tu momento</h3>
+            <p>Vuelve a elegirte.</p>
+          </div>
+        </div>
+
+        <div class="m-aplazo">
+          <img src="../assets/aplazo.png" alt="Aplazo" />
+          <strong style="font-family: var(--font-display); font-size: 1.15rem; color: var(--gold-light);">
+            Pago disponible con Aplazo
+          </strong>
+        </div>
+      </div>
+    </section>
+
+    <!-- One-Hand Booking + Contact -->
+    <section class="m-section" id="agendar">
+      <div class="m-container">
+        <div class="m-card-box m-reveal">
+          <span class="m-eyebrow">Citas</span>
+          <h2 class="m-title" style="margin-top: 0.35rem;">Agenda en <em>un toque</em></h2>
+
+          <form class="m-form" id="mBookingForm">
+            <div class="m-field">
+              <label for="mClientName">Tu nombre</label>
+              <input type="text" id="mClientName" placeholder="¿Cómo te llamas?" required />
+            </div>
+
+            <div class="m-field">
+              <label for="mSelectedService">Servicio</label>
+              <select id="mSelectedService" required>
+                <option value="">Selecciona un servicio...</option>
+                <option>Lifting de pestañas</option>
+                <option>Extensiones de pestañas técnica clásica</option>
+                <option>Extensiones de pestañas volumen tecnológico</option>
+                <option>Extensiones de pestañas efectos en tendencia</option>
+                <option>Extensiones de pestañas efecto rímel o mojado</option>
+                <option>Extensiones de pestañas con efectos de color adicionales</option>
+                <option>Cejas: laminado + diseño + depilación</option>
+                <option>Ceja HD</option>
+                <option>Cejas: laminado solo</option>
+                <option>Cejas: diseño + depilación</option>
+                <option>Depilación de cara con hilo</option>
+                <option>Depilación de cara con cera</option>
+                <option>Depilación de cara con perfilador</option>
+                <option>Gel semipermanente</option>
+                <option>Gel Rubber</option>
+                <option>Baño de acrílico</option>
+                <option>Uñas acrílicas</option>
+                <option>Uñas Tip</option>
+                <option>Retoque de uñas / Manicure</option>
+                <option>Retiro / Garantía de uñas</option>
+                <option>Pedicure Spa</option>
+                <option>Pedicure Gelish</option>
+                <option>Acripie</option>
+                <option>Retoque Acripie</option>
+                <option>Tratamiento capilar / Alaciado</option>
+                <option>Corte tradicional</option>
+                <option>Corte bordado</option>
+                <option>Despunte hasta 3 cm</option>
+                <option>Mechas y Balayage</option>
+                <option>Cortinas y contornos</option>
+                <option>Mechas de frente</option>
+                <option>Aplicación de tinte</option>
+                <option>Recubrimiento de canas</option>
+                <option>Rayitos con gorro</option>
+              </select>
+            </div>
+
+            <div class="m-cta-row">
+              <div class="m-field">
+                <label for="mDay">Día</label>
+                <select id="mDay">
+                  <option>Lunes</option><option>Martes</option><option>Miércoles</option>
+                  <option>Jueves</option><option>Viernes</option><option>Sábado</option><option>Domingo</option>
+                </select>
+              </div>
+              <div class="m-field">
+                <label for="mTime">Horario</label>
+                <select id="mTime">
+                  <option>9am – 12pm</option>
+                  <option>12pm – 4pm</option>
+                  <option>4pm – 7pm</option>
+                  <option>7pm – 9pm</option>
+                </select>
+              </div>
+            </div>
+
+            <div class="m-field">
+              <label for="mNotes">Nota (opcional)</label>
+              <textarea id="mNotes" rows="2" placeholder="Largo o diseño..."></textarea>
+            </div>
+
+            <button type="submit" class="m-btn m-btn--gold m-btn--full">Enviar por WhatsApp</button>
+          </form>
+        </div>
+
+        <div class="m-contact-dark m-reveal" id="ubicacion" style="margin-top: 1.25rem;">
+          <div class="m-contact-row">
+            <span>Horario</span>
+            <strong>Lunes a domingo · 9:00 a.m. a 9:00 p.m.</strong>
+          </div>
+          <div class="m-contact-row">
+            <span>WhatsApp</span>
+            <a href="https://wa.me/525650560824" target="_blank" rel="noopener noreferrer">5650560824</a>
+          </div>
+          <div class="m-contact-row">
+            <span>Ubicación</span>
+            <a href="https://maps.app.goo.gl/rnJqya4XVVbc4N8i8" target="_blank" rel="noopener noreferrer" style="color: var(--gold-light); text-decoration: underline;">
+              Abrir en Google Maps →
+            </a>
+          </div>
+          <div class="m-cta-row">
+            <a href="https://www.instagram.com/totalbeautysalonacademia/" target="_blank" rel="noopener noreferrer" class="m-btn m-btn--outline-light">Instagram</a>
+            <a href="https://www.facebook.com/totalbeautysalonacademia/" target="_blank" rel="noopener noreferrer" class="m-btn m-btn--outline-light">Facebook</a>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- Lightbox -->
+  <div class="m-lightbox" id="mLightbox" role="dialog" aria-modal="true" aria-label="Imagen ampliada">
+    <button type="button" class="m-lightbox__close" id="mLightboxClose" aria-label="Cerrar">&times;</button>
+    <img src="" alt="" id="mLightboxImg" />
+    <p id="mLightboxCap"></p>
+  </div>
+
+  <!-- Bottom Thumb Dock -->
+  <nav class="m-dock" aria-label="Accesos rápidos">
+    <a href="#servicios" class="m-dock__item">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 7h16M4 12h16M4 17h10" /></svg>
+      Servicios
+    </a>
+    <a href="#galeria" class="m-dock__item">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="4" width="18" height="16" rx="3" /><circle cx="8.5" cy="9.5" r="1.5" /><path d="m21 15-5-5L5 20" /></svg>
+      Galería
+    </a>
+    <a href="https://maps.app.goo.gl/rnJqya4XVVbc4N8i8" target="_blank" rel="noopener noreferrer" class="m-dock__item">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 21s7-6.2 7-12a7 7 0 1 0-14 0c0 5.8 7 12 7 12Z" /><circle cx="12" cy="9" r="2.2" /></svg>
+      Mapa
+    </a>
+    <a href="#agendar" class="m-dock__item m-dock__item--cta">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 11.5a8.5 8.5 0 0 1-12.5 7.5L3 20l1.2-5.1A8.5 8.5 0 1 1 21 11.5Z" /></svg>
+      Agendar
+    </a>
+  </nav>
+
+  <script src="js/movil.js"></script>
+</body>
+</html>
