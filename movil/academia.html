@@ -39,7 +39,7 @@
 
         <div class="m-hero__card">
           <img
-            src="../assets/Servicios%20en%20foto/MAQUILLAJE/WhatsApp%20Image%202024-04-06%20at%2000.14.36.jpeg"
+            src="../assets/academiaIndex.jpeg"
             alt="Total Beauty Academia"
           />
           <div class="m-hero__card-tag">
@@ -50,7 +50,7 @@
 
         <div class="m-cta-row">
           <a href="#informes" class="m-btn m-btn--gold">Pedir informes</a>
-          <a href="salon.html#galeria" class="m-btn m-btn--outline-light">Ver estudio</a>
+          <a href="#galeria-academia" class="m-btn m-btn--outline-light">Ver galería</a>
         </div>
       </div>
     </section>
@@ -67,17 +67,47 @@
 
       <div class="m-snap-row">
         <div class="m-snap-card">
-          <img src="../assets/Servicios%20en%20foto/PESTA%C3%91AS/Primer%20plano%20de%20mirada%20y%20pesta%C3%B1as%20glamorosas.png" alt="Gamas altas" />
+          <img src="../assets/Servicios%20en%20foto/galeriaAcademia/IMG_9126.JPG" alt="Gamas altas" />
           <span class="m-snap-card__label">Gamas altas</span>
         </div>
         <div class="m-snap-card">
-          <img src="../assets/Servicios%20en%20foto/U%C3%91AS/(25).jpeg" alt="Técnicas distintas" />
+          <img src="../assets/Servicios%20en%20foto/galeriaAcademia/IMG_9128.JPG" alt="Técnicas distintas" />
           <span class="m-snap-card__label">Técnicas únicas</span>
         </div>
         <div class="m-snap-card">
-          <img src="../assets/Servicios%20en%20foto/TRATAMIENTOS%20CAPILARES/WhatsApp%20Image%202024-04-06%20at%2000.25.40%20(1).jpeg" alt="Nivel profesional" />
+          <img src="../assets/Servicios%20en%20foto/galeriaAcademia/IMG_9131.JPG" alt="Nivel profesional" />
           <span class="m-snap-card__label">Criterio real</span>
         </div>
+      </div>
+    </section>
+
+    <!-- Academia Gallery (Auto-loaded from galeriaAcademia) -->
+    <section class="m-section m-section--onyx" id="galeria-academia">
+      <div class="m-container m-section-head">
+        <div>
+          <span class="m-eyebrow m-eyebrow--light">Galería</span>
+          <h2 class="m-title m-title--light">Vida en <em>Academia</em></h2>
+        </div>
+        <span class="m-swipe-hint">Toca para ampliar</span>
+      </div>
+
+      <div class="m-snap-row" id="mAcademiaGalleryTrack">
+        <figure class="m-snap-card" data-m-gcat="general" data-caption="Academia — Total Beauty">
+          <img src="../assets/Servicios%20en%20foto/galeriaAcademia/IMG_9125.JPG" alt="Total Beauty Academia" loading="lazy" />
+          <figcaption class="m-snap-card__label">Academia</figcaption>
+        </figure>
+        <figure class="m-snap-card" data-m-gcat="general" data-caption="Academia — Total Beauty">
+          <img src="../assets/Servicios%20en%20foto/galeriaAcademia/IMG_9126.JPG" alt="Total Beauty Academia" loading="lazy" />
+          <figcaption class="m-snap-card__label">Academia</figcaption>
+        </figure>
+        <figure class="m-snap-card" data-m-gcat="general" data-caption="Academia — Total Beauty">
+          <img src="../assets/Servicios%20en%20foto/galeriaAcademia/IMG_9127.JPG" alt="Total Beauty Academia" loading="lazy" />
+          <figcaption class="m-snap-card__label">Academia</figcaption>
+        </figure>
+        <figure class="m-snap-card" data-m-gcat="general" data-caption="Academia — Total Beauty">
+          <img src="../assets/Servicios%20en%20foto/galeriaAcademia/IMG_9128.JPG" alt="Total Beauty Academia" loading="lazy" />
+          <figcaption class="m-snap-card__label">Academia</figcaption>
+        </figure>
       </div>
     </section>
 
@@ -171,11 +201,18 @@
     </section>
   </main>
 
+  <!-- Lightbox -->
+  <div class="m-lightbox" id="mLightbox" role="dialog" aria-modal="true" aria-label="Imagen ampliada">
+    <button type="button" class="m-lightbox__close" id="mLightboxClose" aria-label="Cerrar">&times;</button>
+    <img src="" alt="" id="mLightboxImg" />
+    <p id="mLightboxCap"></p>
+  </div>
+
   <!-- Bottom Thumb Dock -->
   <nav class="m-dock" aria-label="Accesos rápidos">
-    <a href="#enfoque" class="m-dock__item">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 3 9.5 8.5 4 9.3l4 3.9-.9 5.5L12 16l4.9 2.7-.9-5.5 4-3.9-5.5-.8L12 3Z" /></svg>
-      Enfoque
+    <a href="#galeria-academia" class="m-dock__item">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="4" width="18" height="16" rx="3" /><circle cx="8.5" cy="9.5" r="1.5" /><path d="m21 15-5-5L5 20" /></svg>
+      Galería
     </a>
     <a href="#cursos" class="m-dock__item">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 7h16M4 12h16M4 17h10" /></svg>
@@ -191,6 +228,7 @@
     </a>
   </nav>
 
+  <script src="../assets/galeria-loader.js"></script>
   <script src="js/movil.js"></script>
 </body>
 </html>

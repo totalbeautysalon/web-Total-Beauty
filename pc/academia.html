@@ -27,6 +27,7 @@
 
       <nav class="navbar__links" aria-label="Navegación de la Academia">
         <a href="#filosofia">Enfoque</a>
+        <a href="#galeria-academia">Galería</a>
         <a href="#cursos">Cursos</a>
         <a href="#informes">Informes</a>
         <a href="#ubicacion">Ubicación</a>
@@ -48,6 +49,7 @@
 
     <div class="mobile-drawer" id="mobileDrawer">
       <a href="#filosofia">Enfoque</a>
+      <a href="#galeria-academia">Galería</a>
       <a href="#cursos">Cursos</a>
       <a href="#informes">Informes</a>
       <a href="#ubicacion">Ubicación</a>
@@ -133,7 +135,7 @@
         <div class="academia-showcase-grid">
           <article class="service-card reveal">
             <div class="service-card__media">
-              <img src="../assets/Servicios%20en%20foto/PESTA%C3%91AS/Primer%20plano%20de%20mirada%20y%20pesta%C3%B1as%20glamorosas.png" alt="Productos de gamas altas" loading="lazy" />
+              <img src="../assets/Servicios%20en%20foto/galeriaAcademia/IMG_9126.JPG" alt="Productos de gamas altas en Academia" loading="lazy" />
               <span class="service-card__badge">Estándar</span>
             </div>
             <div class="service-card__body">
@@ -144,7 +146,7 @@
 
           <article class="service-card reveal">
             <div class="service-card__media">
-              <img src="../assets/Servicios%20en%20foto/U%C3%91AS/(25).jpeg" alt="Técnicas diferenciadas" loading="lazy" />
+              <img src="../assets/Servicios%20en%20foto/galeriaAcademia/IMG_9128.JPG" alt="Técnicas distintas en Academia" loading="lazy" />
               <span class="service-card__badge">Diferencial</span>
             </div>
             <div class="service-card__body">
@@ -155,7 +157,7 @@
 
           <article class="service-card reveal">
             <div class="service-card__media">
-              <img src="../assets/Servicios%20en%20foto/MAQUILLAJE/WhatsApp%20Image%202024-04-06%20at%2000.14.36.jpeg" alt="Proyección profesional" loading="lazy" />
+              <img src="../assets/Servicios%20en%20foto/galeriaAcademia/IMG_9131.JPG" alt="Práctica profesional en Total Beauty Academia" loading="lazy" />
               <span class="service-card__badge">Proyección</span>
             </div>
             <div class="service-card__body">
@@ -163,6 +165,40 @@
               <p class="service-card__whisper">“Tu seguridad se nota tanto como tu trazo.”</p>
             </div>
           </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- Academia Gallery (Auto-loaded from galeriaAcademia) -->
+    <section class="section section--onyx" id="galeria-academia">
+      <div class="container">
+        <div class="section-header reveal">
+          <div>
+            <span class="eyebrow eyebrow--light">Galería</span>
+            <h2 class="section-title section-title--light">Vida en <em>Academia</em></h2>
+          </div>
+          <p class="section-lead" style="color: rgba(250, 247, 242, 0.78);">
+            Prácticas y momentos reales dentro de Total Beauty Academia.
+          </p>
+        </div>
+
+        <div class="gallery-grid" id="academiaGalleryGrid">
+          <figure class="gallery-item reveal" data-gallery-cat="general" data-caption="Academia — Total Beauty">
+            <img src="../assets/Servicios%20en%20foto/galeriaAcademia/IMG_9125.JPG" alt="Total Beauty Academia" loading="lazy" />
+            <figcaption class="gallery-item__caption"><span>Academia</span><span>Ampliar</span></figcaption>
+          </figure>
+          <figure class="gallery-item reveal" data-gallery-cat="general" data-caption="Academia — Total Beauty">
+            <img src="../assets/Servicios%20en%20foto/galeriaAcademia/IMG_9126.JPG" alt="Total Beauty Academia" loading="lazy" />
+            <figcaption class="gallery-item__caption"><span>Academia</span><span>Ampliar</span></figcaption>
+          </figure>
+          <figure class="gallery-item reveal" data-gallery-cat="general" data-caption="Academia — Total Beauty">
+            <img src="../assets/Servicios%20en%20foto/galeriaAcademia/IMG_9127.JPG" alt="Total Beauty Academia" loading="lazy" />
+            <figcaption class="gallery-item__caption"><span>Academia</span><span>Ampliar</span></figcaption>
+          </figure>
+          <figure class="gallery-item reveal" data-gallery-cat="general" data-caption="Academia — Total Beauty">
+            <img src="../assets/Servicios%20en%20foto/galeriaAcademia/IMG_9128.JPG" alt="Total Beauty Academia" loading="lazy" />
+            <figcaption class="gallery-item__caption"><span>Academia</span><span>Ampliar</span></figcaption>
+          </figure>
         </div>
       </div>
     </section>
@@ -319,6 +355,15 @@
     </div>
   </footer>
 
+  <!-- Lightbox -->
+  <div class="lightbox" id="lightbox" role="dialog" aria-modal="true" aria-label="Imagen ampliada">
+    <button type="button" class="lightbox__close" id="lightboxClose" aria-label="Cerrar">&times;</button>
+    <div class="lightbox__dialog">
+      <img src="" alt="" id="lightboxImg" />
+      <p class="lightbox__caption" id="lightboxCaption"></p>
+    </div>
+  </div>
+
   <a class="wa-float" href="https://wa.me/525650560824?text=Hola%20Total%20Beauty%20Academia%2C%20quiero%20informaci%C3%B3n%20sobre%20pr%C3%B3ximos%20cursos." target="_blank" rel="noopener noreferrer" aria-label="Solicitar informes por WhatsApp">
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
       <path d="M21 11.5a8.5 8.5 0 0 1-12.5 7.5L3 20l1.2-5.1A8.5 8.5 0 1 1 21 11.5Z" />
@@ -326,6 +371,7 @@
     <span>Pedir informes</span>
   </a>
 
+  <script src="../assets/galeria-loader.js"></script>
   <script src="js/main.js"></script>
 </body>
 </html>

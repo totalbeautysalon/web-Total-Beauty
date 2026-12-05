@@ -1,0 +1,69 @@
+name: Actualizar Galerías Automáticamente
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - "assets/Servicios en foto/galeriaAcademia/**"
+      - "assets/Servicios en foto/galeriaSalon/**"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  update-manifest:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Generate galeria-manifest.json
+        run: |
+          python3 - <<'EOF'
+          import json
+          from datetime import datetime, timezone
+          from pathlib import Path
+
+          exts = {".jpg", ".jpeg", ".png", ".webp", ".gif", ".avif"}
+          assets_root = Path("assets")
+          base = assets_root / "Servicios en foto"
+
+          def scan(folder_name):
+              target = base / folder_name
+              if not target.exists():
+                  return []
+              items = []
+              for p in sorted(target.rglob("*")):
+                  if p.is_file() and p.suffix.lower() in exts:
+                      rel_from_folder = p.relative_to(target).as_posix()
+                      parts = rel_from_folder.split("/")
+                      cat = parts[0].lower() if len(parts) > 1 else "general"
+                      items.append({
+                          "path": p.as_posix(),
+                          "category": cat,
+                          "name": p.stem
+                      })
+              return items
+
+          manifest = {
+              "generatedAt": datetime.now(timezone.utc).isoformat(),
+              "academia": scan("galeriaAcademia"),
+              "salon": scan("galeriaSalon"),
+          }
+          (assets_root / "galeria-manifest.json").write_text(
+              json.dumps(manifest, indent=2, ensure_ascii=False) + "\n",
+              encoding="utf-8"
+          )
+          EOF
+
+      - name: Commit updated manifest if changed
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          if ! git diff --quiet assets/galeria-manifest.json; then
+            git add assets/galeria-manifest.json
+            git commit -m "chore: actualizar manifiesto de galerías automáticamente"
+            git push
+          fi

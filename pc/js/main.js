@@ -129,22 +129,63 @@
     });
   });
 
-  /* ---------- Gallery Filter & Lightbox (salon.html) ---------- */
+  /* ---------- Gallery Filter, Auto-Hydration & Lightbox ---------- */
   const galleryFilterBtns = document.querySelectorAll("[data-gallery-filter]");
-  const galleryItems = document.querySelectorAll(".gallery-item");
+  let activeGalleryCat = "all";
+
+  function applyGalleryFilter() {
+    document.querySelectorAll(".gallery-item").forEach((item) => {
+      const cat = item.getAttribute("data-gallery-cat");
+      item.classList.toggle("is-hidden", activeGalleryCat !== "all" && cat !== activeGalleryCat);
+    });
+  }
 
   galleryFilterBtns.forEach((btn) => {
     btn.addEventListener("click", () => {
       galleryFilterBtns.forEach((b) => b.classList.remove("is-active"));
       btn.classList.add("is-active");
-      const target = btn.getAttribute("data-gallery-filter") || "all";
-
-      galleryItems.forEach((item) => {
-        const cat = item.getAttribute("data-gallery-cat");
-        item.classList.toggle("is-hidden", target !== "all" && cat !== target);
-      });
+      activeGalleryCat = btn.getAttribute("data-gallery-filter") || "all";
+      applyGalleryFilter();
     });
   });
+
+  function renderAutoGallery(containerEl, type) {
+    if (!containerEl || !window.TotalBeautyGallery) return;
+    window.TotalBeautyGallery.load(type).then((items) => {
+      if (!items || !items.length) return;
+      const frag = document.createDocumentFragment();
+      items.forEach((item) => {
+        const figure = document.createElement("figure");
+        figure.className = "gallery-item reveal is-visible";
+        figure.setAttribute("data-gallery-cat", item.category);
+        figure.setAttribute("data-caption", item.caption);
+
+        const img = document.createElement("img");
+        img.src = window.TotalBeautyGallery.encodeSrc(item.src);
+        img.alt = item.label;
+        img.loading = "lazy";
+
+        const caption = document.createElement("figcaption");
+        caption.className = "gallery-item__caption";
+        const spanLabel = document.createElement("span");
+        spanLabel.textContent = item.label;
+        const spanAction = document.createElement("span");
+        spanAction.textContent = "Ampliar";
+        caption.appendChild(spanLabel);
+        caption.appendChild(spanAction);
+
+        figure.appendChild(img);
+        figure.appendChild(caption);
+        frag.appendChild(figure);
+      });
+      containerEl.innerHTML = "";
+      containerEl.appendChild(frag);
+      applyGalleryFilter();
+    });
+  }
+
+  renderAutoGallery(document.getElementById("salonGalleryGrid"), "salon");
+  renderAutoGallery(document.getElementById("academiaGalleryGrid"), "academia");
 
   const lightbox = document.getElementById("lightbox");
   const lightboxImg = document.getElementById("lightboxImg");
@@ -158,16 +199,16 @@
   }
 
   if (lightbox && lightboxImg && lightboxCaption) {
-    galleryItems.forEach((item) => {
-      item.addEventListener("click", () => {
-        const img = item.querySelector("img");
-        if (!img) return;
-        lightboxImg.src = img.src;
-        lightboxImg.alt = img.alt;
-        lightboxCaption.textContent = item.getAttribute("data-caption") || img.alt;
-        lightbox.classList.add("is-open");
-        document.body.style.overflow = "hidden";
-      });
+    document.addEventListener("click", (event) => {
+      const item = event.target.closest(".gallery-item");
+      if (!item) return;
+      const img = item.querySelector("img");
+      if (!img) return;
+      lightboxImg.src = img.src;
+      lightboxImg.alt = img.alt;
+      lightboxCaption.textContent = item.getAttribute("data-caption") || img.alt;
+      lightbox.classList.add("is-open");
+      document.body.style.overflow = "hidden";
     });
 
     if (lightboxClose) {

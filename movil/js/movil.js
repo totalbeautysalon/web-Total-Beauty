@@ -86,21 +86,58 @@
     });
   });
 
-  /* ---------- Gallery Filter & Lightbox ---------- */
+  /* ---------- Gallery Filter, Auto-Hydration & Lightbox ---------- */
   const galleryPills = document.querySelectorAll("[data-m-gallery]");
-  const galleryCards = document.querySelectorAll("[data-m-gcat]");
+  let activeMobileCat = "all";
+
+  function applyMobileGalleryFilter() {
+    document.querySelectorAll("[data-m-gcat]").forEach((card) => {
+      const cat = card.getAttribute("data-m-gcat");
+      card.classList.toggle("is-hidden", activeMobileCat !== "all" && cat !== activeMobileCat);
+    });
+  }
 
   galleryPills.forEach((pill) => {
     pill.addEventListener("click", () => {
       galleryPills.forEach((p) => p.classList.remove("is-active"));
       pill.classList.add("is-active");
-      const target = pill.getAttribute("data-m-gallery") || "all";
-      galleryCards.forEach((card) => {
-        const cat = card.getAttribute("data-m-gcat");
-        card.classList.toggle("is-hidden", target !== "all" && cat !== target);
-      });
+      activeMobileCat = pill.getAttribute("data-m-gallery") || "all";
+      applyMobileGalleryFilter();
     });
   });
+
+  function renderMobileGallery(containerEl, type) {
+    if (!containerEl || !window.TotalBeautyGallery) return;
+    window.TotalBeautyGallery.load(type).then((items) => {
+      if (!items || !items.length) return;
+      const frag = document.createDocumentFragment();
+      items.forEach((item) => {
+        const figure = document.createElement("figure");
+        figure.className = "m-snap-card";
+        figure.setAttribute("data-m-gcat", item.category);
+        figure.setAttribute("data-caption", item.caption);
+
+        const img = document.createElement("img");
+        img.src = window.TotalBeautyGallery.encodeSrc(item.src);
+        img.alt = item.label;
+        img.loading = "lazy";
+
+        const caption = document.createElement("figcaption");
+        caption.className = "m-snap-card__label";
+        caption.textContent = item.label;
+
+        figure.appendChild(img);
+        figure.appendChild(caption);
+        frag.appendChild(figure);
+      });
+      containerEl.innerHTML = "";
+      containerEl.appendChild(frag);
+      applyMobileGalleryFilter();
+    });
+  }
+
+  renderMobileGallery(document.getElementById("mSalonGalleryTrack"), "salon");
+  renderMobileGallery(document.getElementById("mAcademiaGalleryTrack"), "academia");
 
   const lb = document.getElementById("mLightbox");
   const lbImg = document.getElementById("mLightboxImg");
@@ -108,15 +145,15 @@
   const lbClose = document.getElementById("mLightboxClose");
 
   if (lb && lbImg && lbCap) {
-    galleryCards.forEach((card) => {
-      card.addEventListener("click", () => {
-        const img = card.querySelector("img");
-        if (!img) return;
-        lbImg.src = img.src;
-        lbImg.alt = img.alt;
-        lbCap.textContent = card.getAttribute("data-caption") || "";
-        lb.classList.add("is-open");
-      });
+    document.addEventListener("click", (event) => {
+      const card = event.target.closest("[data-m-gcat]");
+      if (!card) return;
+      const img = card.querySelector("img");
+      if (!img) return;
+      lbImg.src = img.src;
+      lbImg.alt = img.alt;
+      lbCap.textContent = card.getAttribute("data-caption") || "";
+      lb.classList.add("is-open");
     });
 
     lbClose?.addEventListener("click", () => lb.classList.remove("is-open"));
