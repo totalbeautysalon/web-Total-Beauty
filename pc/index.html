@@ -110,6 +110,28 @@
     </section>
   </main>
 
+  <!-- Floating Aplazo Announcement Ad -->
+  <aside class="index-aplazo-ad" id="indexAplazoAd" aria-label="Anuncio de pago con Aplazo">
+    <button type="button" class="index-aplazo-ad__close" id="closeIndexAdBtn" aria-label="Cerrar anuncio">&times;</button>
+    <div class="index-aplazo-ad__left">
+      <img src="../assets/aplazo.png" alt="Aplazo" class="index-aplazo-ad__logo" />
+      <div>
+        <span class="index-aplazo-ad__tag">✦ Anuncio · Facilidad de pago</span>
+        <p class="index-aplazo-ad__text">
+          ¡Paga con <em>Aplazo</em> en Salón y Academia!
+        </p>
+      </div>
+    </div>
+    <a
+      href="https://wa.me/525650560824?text=Hola%20Total%20Beauty%2C%20vi%20el%20anuncio%20en%20la%20p%C3%A1gina%20y%20quiero%20preguntar%20por%20el%20pago%20con%20Aplazo."
+      target="_blank"
+      rel="noopener noreferrer"
+      class="btn btn--gold index-aplazo-ad__cta"
+    >
+      Preguntar por Aplazo
+    </a>
+  </aside>
+
   <footer class="portal-footer-bar">
     <div>
       <strong>Total Beauty</strong> · Lun a Dom · 9:00 a.m. – 9:00 p.m.
@@ -121,6 +143,22 @@
       <a href="https://wa.me/525650560824" target="_blank" rel="noopener noreferrer">WhatsApp: 5650560824</a>
     </div>
   </footer>
+
+  <script>
+    (() => {
+      const ad = document.getElementById("indexAplazoAd");
+      const closeBtn = document.getElementById("closeIndexAdBtn");
+      if (!ad || !closeBtn) return;
+      const dismiss = () => {
+        ad.classList.add("is-dismissed");
+        setTimeout(() => ad.remove(), 320);
+      };
+      closeBtn.addEventListener("click", dismiss);
+      document.addEventListener("keydown", (e) => {
+        if (e.key === "Escape") dismiss();
+      });
+    })();
+  </script>
 
 </body>
 </html>

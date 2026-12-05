@@ -63,5 +63,40 @@
     </section>
   </main>
 
+  <!-- Mobile Floating Aplazo Announcement Ad -->
+  <aside class="m-index-ad" id="mIndexAplazoAd" aria-label="Anuncio de pago con Aplazo">
+    <button type="button" class="m-index-ad__close" id="closeMobileAdBtn" aria-label="Cerrar anuncio">&times;</button>
+    <div class="m-index-ad__row">
+      <img src="../assets/aplazo.png" alt="Aplazo" class="m-index-ad__logo" />
+      <div>
+        <span style="display:block;font-size:0.62rem;font-weight:700;letter-spacing:0.16em;text-transform:uppercase;color:#8ee7f8;">
+          ✦ Anuncio · Facilidad de pago
+        </span>
+        <p class="m-index-ad__title">¡Paga con <em>Aplazo</em> en Salón y Academia!</p>
+      </div>
+    </div>
+    <a
+      href="https://wa.me/525650560824?text=Hola%20Total%20Beauty%2C%20vi%20el%20anuncio%20en%20la%20p%C3%A1gina%20y%20quiero%20preguntar%20por%20el%20pago%20con%20Aplazo."
+      target="_blank"
+      rel="noopener noreferrer"
+      class="m-btn m-btn--gold m-btn--full"
+      style="padding: 0.68rem 1rem; font-size: 0.82rem; position: relative; z-index: 2;"
+    >
+      Preguntar por Aplazo
+    </a>
+  </aside>
+
+  <script>
+    (() => {
+      const ad = document.getElementById("mIndexAplazoAd");
+      const closeBtn = document.getElementById("closeMobileAdBtn");
+      if (!ad || !closeBtn) return;
+      closeBtn.addEventListener("click", () => {
+        ad.classList.add("is-dismissed");
+        setTimeout(() => ad.remove(), 280);
+      });
+    })();
+  </script>
+
 </body>
 </html>

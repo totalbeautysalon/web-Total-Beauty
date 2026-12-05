@@ -1149,6 +1149,96 @@ button {
   }
 }
 
+/* ---------- Mobile Index Floating Aplazo Announcement Ad ---------- */
+
+.m-index-ad {
+  position: fixed;
+  left: 0.75rem;
+  right: 0.75rem;
+  bottom: max(0.85rem, env(safe-area-inset-bottom));
+  z-index: 60;
+  background: linear-gradient(135deg, rgba(19, 16, 15, 0.96) 0%, rgba(36, 25, 28, 0.96) 52%, rgba(15, 37, 44, 0.96) 100%);
+  border: 1.5px solid rgba(229, 202, 145, 0.62);
+  border-radius: var(--radius-lg);
+  padding: 0.95rem 2.3rem 0.95rem 1rem;
+  color: var(--ivory);
+  box-shadow: 0 22px 55px rgba(0, 0, 0, 0.62), inset 0 0 0 1px rgba(64, 198, 226, 0.25);
+  backdrop-filter: blur(16px);
+  overflow: hidden;
+  animation: mAdPop 0.55s var(--ease-luxury) 0.45s both;
+}
+
+.m-index-ad::before {
+  content: "";
+  position: absolute;
+  top: -30%;
+  left: -60%;
+  width: 55%;
+  height: 170%;
+  background: linear-gradient(105deg, transparent 20%, rgba(229, 202, 145, 0.16) 50%, rgba(64, 198, 226, 0.14) 62%, transparent 80%);
+  transform: skewX(-18deg);
+  animation: mAplazoSweep 4.6s ease-in-out infinite;
+  pointer-events: none;
+}
+
+@keyframes mAdPop {
+  from { opacity: 0; transform: translateY(24px) scale(0.97); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+.m-index-ad.is-dismissed {
+  opacity: 0;
+  transform: translateY(20px);
+  pointer-events: none;
+  transition: opacity 0.25s ease, transform 0.25s ease;
+}
+
+.m-index-ad__row {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  margin-bottom: 0.65rem;
+  position: relative;
+  z-index: 2;
+}
+
+.m-index-ad__logo {
+  height: 30px;
+  width: auto;
+  border-radius: 999px;
+  flex-shrink: 0;
+  animation: mAplazoPulse 3s ease-in-out infinite;
+}
+
+.m-index-ad__title {
+  font-family: var(--font-display);
+  font-size: 1.18rem;
+  line-height: 1.12;
+  color: var(--ivory);
+}
+
+.m-index-ad__title em {
+  font-style: italic;
+  color: var(--gold-light);
+}
+
+.m-index-ad__close {
+  position: absolute;
+  top: 0.55rem;
+  right: 0.55rem;
+  z-index: 3;
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  background: rgba(250, 247, 242, 0.14);
+  border: 1px solid rgba(229, 202, 145, 0.4);
+  color: var(--ivory);
+  font-size: 1.15rem;
+  line-height: 1;
+  display: grid;
+  place-items: center;
+}
+
 .m-card-box {
   background: var(--white-warm);
   border: 1px solid var(--border-light);
