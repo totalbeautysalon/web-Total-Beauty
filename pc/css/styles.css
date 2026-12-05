@@ -1499,6 +1499,178 @@ button {
   border-radius: 999px;
 }
 
+/* ---------- Haute-Couture Perfectionist Accents & Payment Suite ---------- */
+
+.hero__frame,
+.service-card,
+.booking-panel,
+.contact-card,
+.academia-status-box {
+  box-shadow: var(--shadow-card), inset 0 0 0 1px rgba(229, 202, 145, 0.22);
+}
+
+.hero__frame::after,
+.gallery-item::after {
+  content: "";
+  position: absolute;
+  inset: 10px;
+  border-radius: calc(var(--radius-md) - 4px);
+  border: 1px solid rgba(229, 202, 145, 0.28);
+  pointer-events: none;
+  z-index: 2;
+  transition: border-color var(--transition);
+}
+
+.hero__frame:hover::after,
+.gallery-item:hover::after {
+  border-color: rgba(229, 202, 145, 0.65);
+}
+
+.pay-ribbon {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.55rem;
+  margin-top: 1.15rem;
+}
+
+.pay-ribbon__badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  padding: 0.42rem 0.85rem;
+  border-radius: var(--radius-pill);
+  font-size: 0.78rem;
+  font-weight: 600;
+  background: linear-gradient(135deg, rgba(255, 253, 249, 0.96), rgba(243, 236, 226, 0.92));
+  border: 1px solid rgba(200, 162, 90, 0.45);
+  color: var(--onyx);
+  box-shadow: 0 6px 16px rgba(20, 17, 15, 0.06);
+}
+
+.pay-ribbon--dark .pay-ribbon__badge {
+  background: rgba(250, 247, 242, 0.08);
+  border-color: rgba(229, 202, 145, 0.36);
+  color: var(--gold-light);
+}
+
+.pay-ribbon__badge img {
+  height: 20px;
+  width: auto;
+  border-radius: 999px;
+}
+
+.pay-suite {
+  position: relative;
+  overflow: hidden;
+  background: linear-gradient(135deg, #171210 0%, #2b1d20 52%, #191412 100%);
+  border: 1px solid rgba(229, 202, 145, 0.45);
+  border-radius: var(--radius-lg);
+  padding: clamp(1.75rem, 3.6vw, 2.75rem);
+  color: var(--ivory);
+  box-shadow: var(--shadow-luxury), inset 0 0 0 1px rgba(229, 202, 145, 0.16);
+}
+
+.pay-suite::before {
+  content: "";
+  position: absolute;
+  top: -40%;
+  right: -10%;
+  width: 340px;
+  height: 340px;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(229, 202, 145, 0.2), transparent 68%);
+  pointer-events: none;
+}
+
+.pay-suite__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1.25rem;
+  margin-bottom: 1.75rem;
+}
+
+.pay-suite__aplazo-hero {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.9rem;
+  padding: 0.65rem 1.15rem;
+  border-radius: var(--radius-md);
+  background: rgba(250, 247, 242, 0.08);
+  border: 1px solid rgba(229, 202, 145, 0.45);
+}
+
+.pay-suite__aplazo-hero img {
+  height: 38px;
+  width: auto;
+  border-radius: 999px;
+}
+
+.pay-methods-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 1rem;
+}
+
+.pay-method-tile {
+  background: rgba(250, 247, 242, 0.06);
+  border: 1px solid rgba(229, 202, 145, 0.26);
+  border-radius: var(--radius-md);
+  padding: 1.25rem 1.15rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+  transition: transform var(--transition), border-color var(--transition), background-color var(--transition);
+}
+
+.pay-method-tile:hover {
+  transform: translateY(-4px);
+  border-color: var(--gold-light);
+  background: rgba(229, 202, 145, 0.11);
+}
+
+.pay-method-tile--featured {
+  background: linear-gradient(155deg, rgba(200, 162, 90, 0.22), rgba(155, 99, 109, 0.16));
+  border-color: rgba(229, 202, 145, 0.58);
+}
+
+.pay-method-tile__icon {
+  width: 40px;
+  height: 40px;
+  border-radius: 12px;
+  background: rgba(229, 202, 145, 0.14);
+  border: 1px solid rgba(229, 202, 145, 0.34);
+  color: var(--gold-light);
+  display: grid;
+  place-items: center;
+}
+
+.pay-method-tile h3 {
+  font-family: var(--font-display);
+  font-size: 1.42rem;
+  font-weight: 600;
+  color: var(--ivory);
+}
+
+.pay-method-tile p {
+  font-size: 0.82rem;
+  color: rgba(250, 247, 242, 0.76);
+}
+
+@media (max-width: 960px) {
+  .pay-methods-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 560px) {
+  .pay-methods-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
 /* ---------- Booking & Contact ---------- */
 
 .booking-grid {

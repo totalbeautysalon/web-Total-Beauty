@@ -19,7 +19,7 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Generate galeria-manifest.json
+      - name: Generate galeria-manifest.json and galeria-manifest.js
         run: |
           python3 - <<'EOF'
           import json
@@ -52,18 +52,23 @@ jobs:
               "academia": scan("galeriaAcademia"),
               "salon": scan("galeriaSalon"),
           }
+          json_str = json.dumps(manifest, indent=2, ensure_ascii=False)
           (assets_root / "galeria-manifest.json").write_text(
-              json.dumps(manifest, indent=2, ensure_ascii=False) + "\n",
+              json_str + "\n",
+              encoding="utf-8"
+          )
+          (assets_root / "galeria-manifest.js").write_text(
+              f"window.TOTAL_BEAUTY_MANIFEST = {json_str};\n",
               encoding="utf-8"
           )
           EOF
 
-      - name: Commit updated manifest if changed
+      - name: Commit updated manifests if changed
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
-          if ! git diff --quiet assets/galeria-manifest.json; then
-            git add assets/galeria-manifest.json
-            git commit -m "chore: actualizar manifiesto de galerías automáticamente"
+          if ! git diff --quiet assets/galeria-manifest.json assets/galeria-manifest.js; then
+            git add assets/galeria-manifest.json assets/galeria-manifest.js
+            git commit -m "chore: actualizar manifiestos de galerías automáticamente"
             git push
           fi

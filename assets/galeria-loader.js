@@ -5,7 +5,7 @@
   const REPO_NAME = "web-Total-Beauty";
   const BRANCH = "main";
   const IMAGE_EXT_RE = /\.(jpe?g|png|webp|gif|avif)$/i;
-  const CACHE_TTL_MS = 5 * 60 * 1000;
+  const CACHE_TTL_MS = 60 * 1000;
 
   const CATEGORY_LABELS = {
     pestanas: "Pestañas",
@@ -24,19 +24,23 @@
       .join("/");
   }
 
-  function inferCategory(relPathFromFolder, defaultLabel) {
-    const parts = relPathFromFolder.split("/").filter(Boolean);
-    if (parts.length > 1) {
-      const cat = parts[0].toLowerCase();
+  function formatItems(rawList, folderName, defaultLabel) {
+    return rawList.map((it) => {
+      const cat = (it.category || "general").toLowerCase();
+      const label = CATEGORY_LABELS[cat] || (cat === "general" ? defaultLabel : cat);
+      const src = it.path ? `../${it.path}` : `../assets/Servicios en foto/${folderName}/${it.relPath}`;
       return {
+        src,
         category: cat,
-        label: CATEGORY_LABELS[cat] || parts[0]
+        label,
+        caption: `${label} — Total Beauty`
       };
-    }
-    return {
-      category: "general",
-      label: defaultLabel
-    };
+    });
+  }
+
+  function inferCategory(relPathFromFolder) {
+    const parts = relPathFromFolder.split("/").filter(Boolean);
+    return parts.length > 1 ? parts[0].toLowerCase() : "general";
   }
 
   async function scanLocalDirectory(folderUrl, relPrefix = "", depth = 0) {
@@ -75,7 +79,7 @@
         } else if (IMAGE_EXT_RE.test(cleanHref)) {
           const fileName = cleanHref.split("/").pop();
           const relPath = relPrefix ? `${relPrefix}/${fileName}` : fileName;
-          items.push({ relPath, name: fileName.replace(/\.[^.]+$/, "") });
+          items.push({ relPath, category: inferCategory(relPath) });
         }
       }
       return items;
@@ -102,14 +106,14 @@
         items.push(...nested);
       } else if (entry.type === "file" && IMAGE_EXT_RE.test(entry.name)) {
         const relPath = subPath ? `${subPath}/${entry.name}` : entry.name;
-        items.push({ relPath, name: entry.name.replace(/\.[^.]+$/, "") });
+        items.push({ relPath, category: inferCategory(relPath) });
       }
     }
     return items;
   }
 
   async function loadFromGitHub(folderName, defaultLabel) {
-    const cacheKey = `tb_gallery_v1_${folderName}`;
+    const cacheKey = `tb_gallery_v2_${folderName}`;
     try {
       const cached = sessionStorage.getItem(cacheKey);
       if (cached) {
@@ -123,15 +127,7 @@
     }
 
     const raw = await scanGitHubFolder(folderName);
-    const formatted = raw.map((it) => {
-      const meta = inferCategory(it.relPath, defaultLabel);
-      return {
-        src: `../assets/Servicios en foto/${folderName}/${it.relPath}`,
-        category: meta.category,
-        label: meta.label,
-        caption: `${meta.label} — Total Beauty`
-      };
-    });
+    const formatted = formatItems(raw, folderName, defaultLabel);
 
     try {
       sessionStorage.setItem(cacheKey, JSON.stringify({ ts: Date.now(), items: formatted }));
@@ -141,21 +137,12 @@
     return formatted;
   }
 
-  async function loadFromManifest(type, defaultLabel) {
+  async function loadFromManifest(type, folderName, defaultLabel) {
     const res = await fetch("../assets/galeria-manifest.json", { cache: "no-store" });
     if (!res.ok) return null;
     const data = await res.json();
     const list = Array.isArray(data[type]) ? data[type] : [];
-    return list.map((it) => {
-      const cat = (it.category || "general").toLowerCase();
-      const label = CATEGORY_LABELS[cat] || (cat === "general" ? defaultLabel : cat);
-      return {
-        src: `../${it.path}`,
-        category: cat,
-        label,
-        caption: `${label} — Total Beauty`
-      };
-    });
+    return formatItems(list, folderName, defaultLabel);
   }
 
   async function load(type) {
@@ -168,47 +155,45 @@
       location.hostname === "127.0.0.1" ||
       location.hostname === "::1";
 
-    // 1. If running on a local dev server that exposes directory listings, prefer live local files
+    // 1. Local dev server directory listing
     if (isLocalHost) {
       const baseDirUrl = new URL(`../assets/Servicios en foto/${folderName}/`, location.href).href;
       const localItems = await scanLocalDirectory(baseDirUrl);
       if (localItems && localItems.length > 0) {
-        return localItems.map((it) => {
-          const meta = inferCategory(it.relPath, defaultLabel);
-          return {
-            src: `../assets/Servicios en foto/${folderName}/${it.relPath}`,
-            category: meta.category,
-            label: meta.label,
-            caption: `${meta.label} — Total Beauty`
-          };
-        });
+        return formatItems(localItems, folderName, defaultLabel);
       }
     }
 
-    // 2. If online (e.g. GitHub Pages), query GitHub API for live folder contents
+    // 2. Online (GitHub Pages / custom domain) -> GitHub Contents API
     if (isHttp && !isLocalHost) {
       try {
         const ghItems = await loadFromGitHub(folderName, defaultLabel);
         if (ghItems && ghItems.length > 0) return ghItems;
       } catch {
-        // Fall through to manifest
+        // Fall through to manifest JSON
       }
     }
 
-    // 3. Always try manifest JSON (works on any static server + auto-updated by GitHub Action)
-    try {
-      const manifestItems = await loadFromManifest(type, defaultLabel);
-      if (manifestItems && manifestItems.length > 0) return manifestItems;
-    } catch {
-      // Fall through to inline fallback
+    // 3. Static JSON manifest
+    if (isHttp) {
+      try {
+        const manifestItems = await loadFromManifest(type, folderName, defaultLabel);
+        if (manifestItems && manifestItems.length > 0) return manifestItems;
+      } catch {
+        // Fall through to inline JS manifest
+      }
     }
 
-    // 4. Last resort for file:// protocol when fetch is blocked by browser CORS
-    return null;
+    // 4. Offline file:// fallback via galeria-manifest.js
+    if (window.TOTAL_BEAUTY_MANIFEST && Array.isArray(window.TOTAL_BEAUTY_MANIFEST[type])) {
+      return formatItems(window.TOTAL_BEAUTY_MANIFEST[type], folderName, defaultLabel);
+    }
+
+    return [];
   }
 
   window.TotalBeautyGallery = {
     load,
-    encodeSrc: (src) => encodePath(src).replace("..%2F", "../")
+    encodeSrc: (src) => encodePath(src)
   };
 })();

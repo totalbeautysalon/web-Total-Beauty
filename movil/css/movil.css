@@ -865,6 +865,107 @@ button {
   border-radius: 999px;
 }
 
+/* ---------- Mobile Haute-Couture Accents & Payment Suite ---------- */
+
+.m-hero__card::after,
+.m-snap-card::after {
+  content: "";
+  position: absolute;
+  inset: 8px;
+  border-radius: calc(var(--radius-md) - 4px);
+  border: 1px solid rgba(229, 202, 145, 0.3);
+  pointer-events: none;
+}
+
+.m-pay-suite {
+  margin-top: 1.15rem;
+  background: linear-gradient(145deg, #161210 0%, #2b1d20 55%, #181311 100%);
+  border: 1px solid rgba(229, 202, 145, 0.45);
+  border-radius: var(--radius-lg);
+  padding: 1.35rem 1.15rem;
+  color: var(--ivory);
+  box-shadow: var(--shadow-luxury), inset 0 0 0 1px rgba(229, 202, 145, 0.16);
+}
+
+.m-pay-suite__top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  margin-bottom: 1rem;
+}
+
+.m-pay-suite__top img {
+  height: 30px;
+  width: auto;
+  border-radius: 999px;
+}
+
+.m-pay-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.6rem;
+}
+
+.m-pay-tile {
+  background: rgba(250, 247, 242, 0.06);
+  border: 1px solid rgba(229, 202, 145, 0.25);
+  border-radius: var(--radius-sm);
+  padding: 0.8rem 0.75rem;
+}
+
+.m-pay-tile--featured {
+  background: linear-gradient(145deg, rgba(200, 162, 90, 0.24), rgba(155, 99, 109, 0.16));
+  border-color: rgba(229, 202, 145, 0.56);
+}
+
+.m-pay-tile strong {
+  display: block;
+  font-family: var(--font-display);
+  font-size: 1.15rem;
+  color: var(--gold-light);
+  line-height: 1.1;
+  margin-bottom: 0.2rem;
+}
+
+.m-pay-tile span {
+  display: block;
+  font-size: 0.74rem;
+  color: rgba(250, 247, 242, 0.78);
+}
+
+.m-pay-ribbon {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  margin-top: 0.85rem;
+}
+
+.m-pay-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.34rem 0.7rem;
+  border-radius: var(--radius-pill);
+  font-size: 0.7rem;
+  font-weight: 600;
+  background: rgba(255, 253, 249, 0.92);
+  border: 1px solid rgba(200, 162, 90, 0.44);
+  color: var(--onyx);
+}
+
+.m-hero--dark .m-pay-pill {
+  background: rgba(250, 247, 242, 0.09);
+  border-color: rgba(229, 202, 145, 0.34);
+  color: var(--gold-light);
+}
+
+.m-pay-pill img {
+  height: 16px;
+  width: auto;
+  border-radius: 999px;
+}
+
 .m-card-box {
   background: var(--white-warm);
   border: 1px solid var(--border-light);
