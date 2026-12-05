@@ -33,25 +33,24 @@
     reveals.forEach((el) => el.classList.add("is-visible"));
   }
 
-  /* ---------- Service Accordions & Category Filter ---------- */
-  const accCards = document.querySelectorAll(".m-acc-card");
-  accCards.forEach((card) => {
-    const trigger = card.querySelector(".m-acc-trigger");
-    if (!trigger) return;
-    trigger.addEventListener("click", () => {
+  /* ---------- Service Accordions, Category Filter & Pick (delegated) ---------- */
+  document.addEventListener("click", (event) => {
+    const trigger = event.target.closest(".m-acc-trigger");
+    if (trigger) {
+      const card = trigger.closest(".m-acc-card");
+      if (!card) return;
       const isOpen = card.classList.toggle("is-open");
       trigger.setAttribute("aria-expanded", String(isOpen));
-    });
-  });
+      return;
+    }
 
-  const servicePills = document.querySelectorAll("[data-m-service]");
-  servicePills.forEach((pill) => {
-    pill.addEventListener("click", () => {
-      servicePills.forEach((p) => p.classList.remove("is-active"));
+    const pill = event.target.closest("[data-m-service]");
+    if (pill) {
+      document.querySelectorAll("[data-m-service]").forEach((p) => p.classList.remove("is-active"));
       pill.classList.add("is-active");
       const target = pill.getAttribute("data-m-service") || "all";
 
-      accCards.forEach((card) => {
+      document.querySelectorAll(".m-acc-card").forEach((card) => {
         const match = target === "all" || card.getAttribute("data-category") === target;
         card.classList.toggle("is-hidden", !match);
         if (target !== "all" && match) {
@@ -59,20 +58,19 @@
           card.querySelector(".m-acc-trigger")?.setAttribute("aria-expanded", "true");
         }
       });
-    });
-  });
+      return;
+    }
 
-  /* ---------- Pick Service into Mobile Booking ---------- */
-  const selectEl = document.getElementById("mSelectedService");
-  const bookSection = document.getElementById("agendar");
-  const nameEl = document.getElementById("mClientName");
-
-  document.querySelectorAll("[data-m-pick]").forEach((btn) => {
-    btn.addEventListener("click", () => {
+    const pickBtn = event.target.closest("[data-m-pick]");
+    if (pickBtn) {
+      const selectEl = document.getElementById("mSelectedService");
+      const bookSection = document.getElementById("agendar");
+      const nameEl = document.getElementById("mClientName");
       if (!selectEl) return;
-      const val = btn.getAttribute("data-m-pick") || "";
+
+      const val = pickBtn.getAttribute("data-m-pick") || "";
       let opt = Array.from(selectEl.options).find(
-        (o) => o.text.toLowerCase() === val.toLowerCase()
+        (o) => o.text.toLowerCase() === val.toLowerCase() || o.value.toLowerCase() === val.toLowerCase()
       );
       if (!opt && val) {
         opt = document.createElement("option");
@@ -83,7 +81,7 @@
       if (opt) selectEl.value = opt.value || opt.text;
       bookSection?.scrollIntoView({ behavior: "smooth", block: "start" });
       setTimeout(() => nameEl?.focus({ preventScroll: true }), 420);
-    });
+    }
   });
 
   /* ---------- Gallery Filter, Auto-Hydration & Lightbox ---------- */

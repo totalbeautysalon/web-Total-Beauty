@@ -61,17 +61,16 @@
     revealEls.forEach((el) => el.classList.add("is-visible"));
   }
 
-  /* ---------- Services Filter & Search (salon.html) ---------- */
-  const serviceFilterBtns = document.querySelectorAll("[data-service-filter]");
+  /* ---------- Services Filter & Search (salon.html, delegated) ---------- */
   const serviceSearchInput = document.getElementById("serviceSearch");
-  const serviceCards = document.querySelectorAll("#servicesGrid .service-card");
   let activeServiceCategory = "all";
 
   function applyServiceFilters() {
-    if (!serviceCards.length) return;
+    const cards = document.querySelectorAll("#servicesGrid .service-card");
+    if (!cards.length) return;
     const query = (serviceSearchInput?.value || "").trim().toLowerCase();
 
-    serviceCards.forEach((card) => {
+    cards.forEach((card) => {
       const cat = card.getAttribute("data-category");
       const matchesCat = activeServiceCategory === "all" || cat === activeServiceCategory;
       const text = card.textContent.toLowerCase();
@@ -81,52 +80,53 @@
     });
   }
 
-  serviceFilterBtns.forEach((btn) => {
-    btn.addEventListener("click", () => {
-      serviceFilterBtns.forEach((b) => b.classList.remove("is-active"));
-      btn.classList.add("is-active");
-      activeServiceCategory = btn.getAttribute("data-service-filter") || "all";
-      applyServiceFilters();
-    });
+  document.addEventListener("click", (event) => {
+    const btn = event.target.closest("[data-service-filter]");
+    if (!btn) return;
+    document.querySelectorAll("[data-service-filter]").forEach((b) => b.classList.remove("is-active"));
+    btn.classList.add("is-active");
+    activeServiceCategory = btn.getAttribute("data-service-filter") || "all";
+    applyServiceFilters();
   });
 
   if (serviceSearchInput) {
     serviceSearchInput.addEventListener("input", applyServiceFilters);
   }
 
-  /* ---------- Pick Service into Booking Form ---------- */
+  document.addEventListener("tb:siteDataLoaded", applyServiceFilters);
+
+  /* ---------- Pick Service into Booking Form (delegated) ---------- */
   const selectedServiceSelect = document.getElementById("selectedService");
   const bookingSection = document.getElementById("agendar");
   const clientNameInput = document.getElementById("clientName");
 
-  document.querySelectorAll("[data-pick]").forEach((trigger) => {
-    trigger.addEventListener("click", (event) => {
-      if (!selectedServiceSelect) return;
-      event.preventDefault();
-      const picked = trigger.getAttribute("data-pick") || "";
+  document.addEventListener("click", (event) => {
+    const trigger = event.target.closest("[data-pick]");
+    if (!trigger || !selectedServiceSelect) return;
+    event.preventDefault();
+    const picked = trigger.getAttribute("data-pick") || "";
 
-      let matched = Array.from(selectedServiceSelect.options).find(
-        (opt) => opt.text.toLowerCase() === picked.toLowerCase()
-      );
+    let matched = Array.from(selectedServiceSelect.options).find(
+      (opt) => opt.text.toLowerCase() === picked.toLowerCase() || opt.value.toLowerCase() === picked.toLowerCase()
+    );
 
-      if (!matched && picked) {
-        matched = document.createElement("option");
-        matched.textContent = picked;
-        matched.value = picked;
-        selectedServiceSelect.appendChild(matched);
-      }
+    if (!matched && picked) {
+      matched = document.createElement("option");
+      matched.textContent = picked;
+      matched.value = picked;
+      selectedServiceSelect.appendChild(matched);
+    }
 
-      if (matched) {
-        selectedServiceSelect.value = matched.value || matched.text;
-      }
+    if (matched) {
+      selectedServiceSelect.value = matched.value || matched.text;
+    }
 
-      if (bookingSection) {
-        bookingSection.scrollIntoView({ behavior: "smooth", block: "start" });
-      }
-      if (clientNameInput) {
-        setTimeout(() => clientNameInput.focus({ preventScroll: true }), 450);
-      }
-    });
+    if (bookingSection) {
+      bookingSection.scrollIntoView({ behavior: "smooth", block: "start" });
+    }
+    if (clientNameInput) {
+      setTimeout(() => clientNameInput.focus({ preventScroll: true }), 450);
+    }
   });
 
   /* ---------- Gallery Filter, Auto-Hydration & Lightbox ---------- */

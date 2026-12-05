@@ -1,0 +1,250 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Total Beauty | Portal Administrativo</title>
+  <link rel="icon" type="image/png" href="../assets/logo.png" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,500;0,600;0,700;1,500&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="css/admin.css" />
+</head>
+<body>
+
+  <!-- 1. LOGIN SCREEN -->
+  <section class="auth-screen" id="viewLogin">
+    <div class="auth-card">
+      <div class="auth-card__brand">
+        <div class="auth-card__seal">
+          <img src="../assets/logo.png" alt="Total Beauty" />
+        </div>
+        <h1 class="auth-card__title">Portal Administrativo</h1>
+        <p class="auth-card__sub">Total Beauty Salón &amp; Academia</p>
+      </div>
+
+      <form class="a-form" id="loginForm" autocomplete="off">
+        <div class="a-field">
+          <label for="loginUser">Usuario</label>
+          <input type="text" id="loginUser" placeholder="Ingresa tu usuario" required />
+        </div>
+        <div class="a-field">
+          <label for="loginPass">Contraseña</label>
+          <input type="password" id="loginPass" placeholder="••••••••" required />
+        </div>
+        <p class="a-error" id="loginError"></p>
+        <button type="submit" class="a-btn a-btn--gold">Continuar</button>
+        <a href="../index.html" class="a-btn a-btn--outline-light" style="text-align: center;">Volver al sitio</a>
+      </form>
+    </div>
+  </section>
+
+  <!-- 2. SECURITY CHALLENGE SCREEN -->
+  <section class="alert-screen is-hidden" id="viewSecurity">
+    <div class="alert-box">
+      <div class="alert-banner">
+        <span class="alert-pulse" aria-hidden="true"></span>
+        <div>
+          <h2>Alerta de Seguridad · Ingreso no autorizado detectado</h2>
+          <p>Se ha registrado la actividad del dispositivo. Ingresa la clave de acceso para verificar tu identidad.</p>
+        </div>
+      </div>
+
+      <div class="telemetry-grid" id="telemetryGrid" aria-label="Datos detectados del navegador"></div>
+
+      <form class="a-form" id="securityForm" autocomplete="off">
+        <div class="a-field">
+          <label for="securityKey" style="color: #ff99a4;">Clave de acceso de seguridad</label>
+          <input type="password" id="securityKey" placeholder="Ingresa la clave de verificación" required />
+        </div>
+        <p class="a-error" id="securityError"></p>
+        <div style="display: flex; flex-wrap: wrap; gap: 0.75rem;">
+          <button type="submit" class="a-btn a-btn--gold" style="flex: 1;">Validar clave de acceso</button>
+          <button type="button" id="cancelSecurityBtn" class="a-btn a-btn--outline-light">Salir</button>
+        </div>
+      </form>
+    </div>
+  </section>
+
+  <!-- 3. POST-LOGIN GATEWAY CHOICE -->
+  <section class="gateway-screen is-hidden" id="viewGateway">
+    <div class="gateway-wrap">
+      <img src="../assets/logoh.png" alt="Total Beauty" style="height: 42px; margin: 0 auto 1rem;" />
+      <h1 style="font-family: var(--font-display); font-size: clamp(2.1rem, 4vw, 3rem);">
+        Bienvenido, <em style="font-style: italic; color: var(--rosewood);">Francisco</em>
+      </h1>
+      <p style="color: var(--espresso-soft); margin-top: 0.35rem;">
+        ¿Qué sección deseas modificar hoy?
+      </p>
+
+      <div class="gateway-cards">
+        <button type="button" class="gateway-choice" id="chooseSalonBtn">
+          <span style="font-size: 0.72rem; letter-spacing: 0.18em; text-transform: uppercase; color: var(--gold-dark); font-weight: 700;">Total Beauty Salón</span>
+          <h3>Modificar datos del Salón</h3>
+          <p>Agregar, editar o eliminar categorías y servicios visibles en las páginas del Salón (PC y Móvil).</p>
+          <span class="a-btn a-btn--gold" style="align-self: flex-start;">Entrar a Salón →</span>
+        </button>
+
+        <button type="button" class="gateway-choice" id="chooseAcademiaBtn">
+          <span style="font-size: 0.72rem; letter-spacing: 0.18em; text-transform: uppercase; color: var(--rosewood); font-weight: 700;">Total Beauty Academia</span>
+          <h3>Modificar datos de la Academia</h3>
+          <p>Configurar, editar o eliminar los cursos oficiales que se muestran en la Academia (PC y Móvil).</p>
+          <span class="a-btn a-btn--rose" style="align-self: flex-start;">Entrar a Academia →</span>
+        </button>
+      </div>
+    </div>
+  </section>
+
+  <!-- 4. MAIN DASHBOARD -->
+  <div class="is-hidden" id="viewDashboard">
+    <header class="dash-topbar">
+      <div class="dash-topbar__left">
+        <a href="../index.html" title="Ir al sitio público">
+          <img src="../assets/logoh.png" alt="Total Beauty" />
+        </a>
+        <div class="dash-tabs" role="tablist">
+          <button type="button" class="dash-tab is-active" data-admin-tab="salon">Salón</button>
+          <button type="button" class="dash-tab" data-admin-tab="academia">Academia</button>
+        </div>
+        <button type="button" class="a-btn a-btn--outline-light a-btn--sm" id="backGatewayBtn">Elegir sección</button>
+      </div>
+
+      <div class="dash-topbar__right">
+        <a href="../pc/salon.html" target="_blank" rel="noopener" class="a-btn a-btn--outline-light a-btn--sm">Ver Salón</a>
+        <a href="../pc/academia.html" target="_blank" rel="noopener" class="a-btn a-btn--outline-light a-btn--sm">Ver Academia</a>
+        <button type="button" class="a-btn a-btn--outline-light a-btn--sm" id="downloadJsonBtn">Descargar JSON</button>
+        <button type="button" class="a-btn a-btn--gold a-btn--sm" id="openPublishModalBtn">Publicar en GitHub</button>
+        <button type="button" class="a-btn a-btn--outline-light a-btn--sm" id="logoutBtn">Cerrar sesión</button>
+      </div>
+    </header>
+
+    <main class="dash-main">
+      <div class="dash-banner">
+        <div>
+          <span class="dash-status" id="dashStatus">Cambios guardados en vista previa local de este navegador.</span>
+          <p style="font-size: 0.78rem; color: var(--espresso-soft);">
+            Tus ediciones se ven al instante en este navegador. Usa <strong>Publicar en GitHub</strong> para que todos los visitantes las vean en línea.
+          </p>
+        </div>
+        <button type="button" class="a-btn a-btn--outline a-btn--sm" id="resetDefaultBtn">Restaurar datos publicados</button>
+      </div>
+
+      <!-- TAB: SALÓN -->
+      <section id="tabSalon" class="dash-grid-2">
+        <aside class="panel">
+          <h3>Agregar servicio o categoría</h3>
+
+          <form class="a-form" id="addServiceForm">
+            <div class="a-field a-field--light">
+              <label for="srvCatSelect">Categoría</label>
+              <select id="srvCatSelect" required></select>
+            </div>
+            <div class="a-field a-field--light">
+              <label for="srvNameInput">Nombre del servicio</label>
+              <input type="text" id="srvNameInput" placeholder="Ej. Lifting de pestañas con keratina" required />
+            </div>
+            <button type="submit" class="a-btn a-btn--gold">+ Agregar servicio</button>
+          </form>
+
+          <hr style="border: none; border-top: 1px solid var(--border-light); margin: 1.4rem 0;" />
+
+          <h3 style="font-size: 1.35rem;">Nueva categoría del Salón</h3>
+          <form class="a-form" id="addCategoryForm">
+            <div class="a-field a-field--light">
+              <label for="newCatTitle">Título de categoría</label>
+              <input type="text" id="newCatTitle" placeholder="Ej. Maquillaje Social" required />
+            </div>
+            <div class="a-field a-field--light">
+              <label for="newCatBadge">Etiqueta corta</label>
+              <input type="text" id="newCatBadge" placeholder="Ej. Editorial" required />
+            </div>
+            <div class="a-field a-field--light">
+              <label for="newCatWhisper">Frase breve (opcional)</label>
+              <input type="text" id="newCatWhisper" placeholder="Ej. “Ilumina tu rostro.”" />
+            </div>
+            <button type="submit" class="a-btn a-btn--outline">+ Crear categoría</button>
+          </form>
+        </aside>
+
+        <div class="panel">
+          <div style="display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 0.75rem; margin-bottom: 1rem;">
+            <h3 style="margin-bottom: 0;">Servicios del Salón</h3>
+            <span style="font-size: 0.82rem; color: var(--espresso-soft);" id="salonCountLabel"></span>
+          </div>
+          <div id="adminSalonList"></div>
+        </div>
+      </section>
+
+      <!-- TAB: ACADEMIA -->
+      <section id="tabAcademia" class="dash-grid-2 is-hidden">
+        <aside class="panel">
+          <h3 id="courseFormTitle">Agregar curso</h3>
+          <form class="a-form" id="courseForm">
+            <input type="hidden" id="courseEditIndex" value="-1" />
+            <div class="a-field a-field--light">
+              <label for="courseTitle">Nombre del curso</label>
+              <input type="text" id="courseTitle" placeholder="Ej. Diplomado en Uñas Acrílicas" required />
+            </div>
+            <div class="a-field a-field--light">
+              <label for="courseModality">Modalidad</label>
+              <input type="text" id="courseModality" placeholder="Ej. Presencial · Práctico" />
+            </div>
+            <div class="a-field a-field--light">
+              <label for="courseDuration">Duración / Horario</label>
+              <input type="text" id="courseDuration" placeholder="Ej. 4 semanas" />
+            </div>
+            <div class="a-field a-field--light">
+              <label for="courseIncludes">Qué incluye (opcional)</label>
+              <input type="text" id="courseIncludes" placeholder="Ej. Material de práctica y reconocimiento" />
+            </div>
+            <div class="a-field a-field--light">
+              <label for="courseDesc">Descripción breve (opcional)</label>
+              <textarea id="courseDesc" rows="3" placeholder="Lo que aprenderá la alumna..."></textarea>
+            </div>
+            <div style="display: flex; gap: 0.6rem;">
+              <button type="submit" class="a-btn a-btn--rose" style="flex: 1;" id="courseSubmitBtn">+ Guardar curso</button>
+              <button type="button" class="a-btn a-btn--outline is-hidden" id="cancelCourseEditBtn">Cancelar</button>
+            </div>
+          </form>
+        </aside>
+
+        <div class="panel">
+          <div style="display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 0.75rem; margin-bottom: 1rem;">
+            <h3 style="margin-bottom: 0;">Cursos de la Academia</h3>
+            <span style="font-size: 0.82rem; color: var(--espresso-soft);" id="academiaCountLabel"></span>
+          </div>
+          <div id="adminAcademiaList"></div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- PUBLISH TO GITHUB MODAL -->
+  <div class="modal-backdrop is-hidden" id="publishModal" role="dialog" aria-modal="true" aria-label="Publicar cambios en GitHub">
+    <div class="modal-card">
+      <h3 style="font-family: var(--font-display); font-size: 1.8rem; margin-bottom: 0.4rem;">Publicar cambios en vivo</h3>
+      <p style="font-size: 0.86rem; color: var(--espresso-soft); margin-bottom: 1rem;">
+        Ingresa un <strong>Personal Access Token</strong> de GitHub con permiso <code>contents: write</code> sobre <code>totalbeautysalon/web-Total-Beauty</code> para actualizar <code>assets/site-data.json</code> y <code>assets/site-data.js</code> directamente en el sitio.
+      </p>
+      <form class="a-form" id="publishForm">
+        <div class="a-field a-field--light">
+          <label for="ghTokenInput">Token de GitHub (se guarda solo en este navegador si lo deseas)</label>
+          <input type="password" id="ghTokenInput" placeholder="github_pat_..." required />
+        </div>
+        <label style="display: flex; align-items: center; gap: 0.5rem; font-size: 0.82rem; color: var(--espresso);">
+          <input type="checkbox" id="rememberGhToken" checked />
+          Recordar token en este navegador
+        </label>
+        <p class="a-error" id="publishStatusMsg" style="color: var(--espresso);"></p>
+        <div style="display: flex; flex-wrap: wrap; gap: 0.65rem;">
+          <button type="submit" class="a-btn a-btn--gold" style="flex: 1;">Publicar ahora</button>
+          <button type="button" class="a-btn a-btn--outline" id="closePublishModalBtn">Cerrar</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <script src="../assets/site-data.js"></script>
+  <script src="js/admin.js"></script>
+</body>
+</html>
