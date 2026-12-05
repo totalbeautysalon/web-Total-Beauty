@@ -202,7 +202,7 @@
     document.addEventListener("click", (event) => {
       const item = event.target.closest(".gallery-item");
       if (!item) return;
-      const img = item.querySelector("img");
+      const img = item.querySelector("img:not(.tb-img-shield)");
       if (!img) return;
       lightboxImg.src = img.src;
       lightboxImg.alt = img.alt;

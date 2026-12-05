@@ -11,7 +11,7 @@
   <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,500;0,600;0,700;1,400;1,600&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="css/styles.css" />
 </head>
-<body class="portal-page">
+<body class="portal-page has-ad-open">
 
   <div class="page-curtain" aria-hidden="true">
     <img src="../assets/logoh.png" alt="" class="page-curtain__logo" />
@@ -110,27 +110,33 @@
     </section>
   </main>
 
-  <!-- Floating Aplazo Announcement Ad -->
-  <aside class="index-aplazo-ad" id="indexAplazoAd" aria-label="Anuncio de pago con Aplazo">
-    <button type="button" class="index-aplazo-ad__close" id="closeIndexAdBtn" aria-label="Cerrar anuncio">&times;</button>
-    <div class="index-aplazo-ad__left">
-      <img src="../assets/aplazo.png" alt="Aplazo" class="index-aplazo-ad__logo" />
-      <div>
-        <span class="index-aplazo-ad__tag">✦ Anuncio · Facilidad de pago</span>
-        <p class="index-aplazo-ad__text">
-          ¡Paga con <em>Aplazo</em> en Salón y Academia!
-        </p>
+  <!-- Centered Aplazo Spotlight Ad (blurs background until closed) -->
+  <div class="index-aplazo-backdrop" id="indexAplazoBackdrop" role="dialog" aria-modal="true" aria-label="Anuncio de pago con Aplazo">
+    <aside class="index-aplazo-ad" id="indexAplazoAd">
+      <button type="button" class="index-aplazo-ad__close" id="closeIndexAdBtn" aria-label="Cerrar anuncio">&times;</button>
+      <span class="index-aplazo-ad__tag">✦ Anuncio · Facilidad de pago</span>
+      <div class="index-aplazo-ad__logo-box">
+        <img src="../assets/aplazo.png" alt="Aplazo" class="index-aplazo-ad__logo" />
       </div>
-    </div>
-    <a
-      href="https://wa.me/525650560824?text=Hola%20Total%20Beauty%2C%20vi%20el%20anuncio%20en%20la%20p%C3%A1gina%20y%20quiero%20preguntar%20por%20el%20pago%20con%20Aplazo."
-      target="_blank"
-      rel="noopener noreferrer"
-      class="btn btn--gold index-aplazo-ad__cta"
-    >
-      Preguntar por Aplazo
-    </a>
-  </aside>
+      <p class="index-aplazo-ad__text">
+        ¡Paga con <em>Aplazo</em> en Salón y Academia!
+      </p>
+      <p class="index-aplazo-ad__sub">
+        Consiéntete o inicia tu formación hoy mismo. Pregunta cómo funciona al agendar o pedir informes.
+      </p>
+      <div class="index-aplazo-ad__actions">
+        <a
+          href="https://wa.me/525650560824?text=Hola%20Total%20Beauty%2C%20vi%20el%20anuncio%20en%20la%20p%C3%A1gina%20y%20quiero%20preguntar%20por%20el%20pago%20con%20Aplazo."
+          target="_blank"
+          rel="noopener noreferrer"
+          class="btn btn--gold"
+        >
+          Preguntar por Aplazo
+        </a>
+        <button type="button" class="btn btn--outline-light" id="continueSiteBtn">Ir al sitio</button>
+      </div>
+    </aside>
+  </div>
 
   <footer class="portal-footer-bar">
     <div>
@@ -144,16 +150,23 @@
     </div>
   </footer>
 
+  <script src="../assets/image-shield.js"></script>
   <script>
     (() => {
-      const ad = document.getElementById("indexAplazoAd");
+      const backdrop = document.getElementById("indexAplazoBackdrop");
       const closeBtn = document.getElementById("closeIndexAdBtn");
-      if (!ad || !closeBtn) return;
+      const continueBtn = document.getElementById("continueSiteBtn");
+      if (!backdrop) return;
       const dismiss = () => {
-        ad.classList.add("is-dismissed");
-        setTimeout(() => ad.remove(), 320);
+        document.body.classList.remove("has-ad-open");
+        backdrop.classList.add("is-dismissed");
+        setTimeout(() => backdrop.remove(), 340);
       };
-      closeBtn.addEventListener("click", dismiss);
+      closeBtn?.addEventListener("click", dismiss);
+      continueBtn?.addEventListener("click", dismiss);
+      backdrop.addEventListener("click", (e) => {
+        if (e.target === backdrop) dismiss();
+      });
       document.addEventListener("keydown", (e) => {
         if (e.key === "Escape") dismiss();
       });

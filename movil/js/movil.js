@@ -146,7 +146,7 @@
     document.addEventListener("click", (event) => {
       const card = event.target.closest("[data-m-gcat]");
       if (!card) return;
-      const img = card.querySelector("img");
+      const img = card.querySelector("img:not(.tb-img-shield)");
       if (!img) return;
       lbImg.src = img.src;
       lbImg.alt = img.alt;

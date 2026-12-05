@@ -11,7 +11,7 @@
   <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,500;0,600;0,700;1,400;1,600&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="css/movil.css" />
 </head>
-<body class="m-portal-body">
+<body class="m-portal-body has-ad-open">
 
   <div class="m-curtain" aria-hidden="true">
     <img src="../assets/logoh.png" alt="" />
@@ -63,37 +63,50 @@
     </section>
   </main>
 
-  <!-- Mobile Floating Aplazo Announcement Ad -->
-  <aside class="m-index-ad" id="mIndexAplazoAd" aria-label="Anuncio de pago con Aplazo">
-    <button type="button" class="m-index-ad__close" id="closeMobileAdBtn" aria-label="Cerrar anuncio">&times;</button>
-    <div class="m-index-ad__row">
-      <img src="../assets/aplazo.png" alt="Aplazo" class="m-index-ad__logo" />
-      <div>
-        <span style="display:block;font-size:0.62rem;font-weight:700;letter-spacing:0.16em;text-transform:uppercase;color:#8ee7f8;">
-          ✦ Anuncio · Facilidad de pago
-        </span>
-        <p class="m-index-ad__title">¡Paga con <em>Aplazo</em> en Salón y Academia!</p>
+  <!-- Mobile Centered Aplazo Spotlight Ad (blurs background until closed) -->
+  <div class="m-index-ad-backdrop" id="mIndexAplazoBackdrop" role="dialog" aria-modal="true" aria-label="Anuncio de pago con Aplazo">
+    <aside class="m-index-ad" id="mIndexAplazoAd">
+      <button type="button" class="m-index-ad__close" id="closeMobileAdBtn" aria-label="Cerrar anuncio">&times;</button>
+      <span style="display:block;font-size:0.65rem;font-weight:700;letter-spacing:0.18em;text-transform:uppercase;color:#8ee7f8;position:relative;z-index:2;">
+        ✦ Anuncio · Facilidad de pago
+      </span>
+      <div class="m-index-ad__logo-box">
+        <img src="../assets/aplazo.png" alt="Aplazo" class="m-index-ad__logo" />
       </div>
-    </div>
-    <a
-      href="https://wa.me/525650560824?text=Hola%20Total%20Beauty%2C%20vi%20el%20anuncio%20en%20la%20p%C3%A1gina%20y%20quiero%20preguntar%20por%20el%20pago%20con%20Aplazo."
-      target="_blank"
-      rel="noopener noreferrer"
-      class="m-btn m-btn--gold m-btn--full"
-      style="padding: 0.68rem 1rem; font-size: 0.82rem; position: relative; z-index: 2;"
-    >
-      Preguntar por Aplazo
-    </a>
-  </aside>
+      <p class="m-index-ad__title">¡Paga con <em>Aplazo</em> en Salón y Academia!</p>
+      <p style="font-size:0.84rem;color:rgba(250,247,242,0.82);margin-bottom:1rem;position:relative;z-index:2;">
+        Pregúntanos cómo pagar tu servicio o formación con Aplazo.
+      </p>
+      <div style="display:grid;gap:0.55rem;position:relative;z-index:2;">
+        <a
+          href="https://wa.me/525650560824?text=Hola%20Total%20Beauty%2C%20vi%20el%20anuncio%20en%20la%20p%C3%A1gina%20y%20quiero%20preguntar%20por%20el%20pago%20con%20Aplazo."
+          target="_blank"
+          rel="noopener noreferrer"
+          class="m-btn m-btn--gold m-btn--full"
+        >
+          Preguntar por Aplazo
+        </a>
+        <button type="button" class="m-btn m-btn--outline-light m-btn--full" id="mContinueSiteBtn">Ir al sitio</button>
+      </div>
+    </aside>
+  </div>
 
+  <script src="../assets/image-shield.js"></script>
   <script>
     (() => {
-      const ad = document.getElementById("mIndexAplazoAd");
+      const backdrop = document.getElementById("mIndexAplazoBackdrop");
       const closeBtn = document.getElementById("closeMobileAdBtn");
-      if (!ad || !closeBtn) return;
-      closeBtn.addEventListener("click", () => {
-        ad.classList.add("is-dismissed");
-        setTimeout(() => ad.remove(), 280);
+      const continueBtn = document.getElementById("mContinueSiteBtn");
+      if (!backdrop) return;
+      const dismiss = () => {
+        document.body.classList.remove("has-ad-open");
+        backdrop.classList.add("is-dismissed");
+        setTimeout(() => backdrop.remove(), 300);
+      };
+      closeBtn?.addEventListener("click", dismiss);
+      continueBtn?.addEventListener("click", dismiss);
+      backdrop.addEventListener("click", (e) => {
+        if (e.target === backdrop) dismiss();
       });
     })();
   </script>
