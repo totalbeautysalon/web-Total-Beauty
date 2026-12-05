@@ -1671,6 +1671,259 @@ button {
   }
 }
 
+/* ---------- Service Includes Modal ---------- */
+
+.tb-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 110;
+  background: rgba(16, 13, 11, 0.78);
+  backdrop-filter: blur(10px);
+  display: none;
+  align-items: center;
+  justify-content: center;
+  padding: 1.5rem;
+}
+
+.tb-modal-backdrop.is-open {
+  display: flex;
+}
+
+.tb-modal-card {
+  width: min(520px, 100%);
+  background: var(--white-warm);
+  border: 1px solid rgba(200, 162, 90, 0.55);
+  border-radius: var(--radius-lg);
+  padding: 2rem;
+  box-shadow: var(--shadow-luxury), inset 0 0 0 1px rgba(229, 202, 145, 0.25);
+  animation: modalPop 0.32s var(--ease-luxury);
+}
+
+@keyframes modalPop {
+  from { opacity: 0; transform: translateY(16px) scale(0.97); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+.tb-modal-eyebrow {
+  display: inline-block;
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+  color: var(--rosewood);
+  margin-bottom: 0.35rem;
+}
+
+.tb-modal-title {
+  font-family: var(--font-display);
+  font-size: 2rem;
+  line-height: 1.06;
+  color: var(--onyx);
+  margin-bottom: 0.75rem;
+}
+
+.tb-modal-subtitle {
+  font-size: 0.78rem;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--gold-dark);
+  padding-bottom: 0.55rem;
+  border-bottom: 1px solid var(--border-light);
+  margin-bottom: 0.9rem;
+}
+
+.tb-modal-list {
+  list-style: none;
+  display: grid;
+  gap: 0.55rem;
+  margin-bottom: 1.5rem;
+}
+
+.tb-modal-list li {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.6rem;
+  font-size: 0.94rem;
+  color: var(--espresso);
+  padding: 0.5rem 0.75rem;
+  background: var(--champagne);
+  border-radius: var(--radius-sm);
+}
+
+.tb-modal-list li::before {
+  content: "✦";
+  color: var(--gold-dark);
+  flex-shrink: 0;
+}
+
+.tb-modal-empty {
+  font-size: 0.95rem;
+  color: var(--espresso-soft);
+  margin-bottom: 0.65rem;
+}
+
+.tb-modal-note {
+  font-size: 0.84rem;
+  font-weight: 600;
+  color: var(--rosewood);
+  margin-bottom: 1.4rem;
+}
+
+.tb-modal-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+}
+
+.tb-modal-btn {
+  flex: 1;
+  min-width: 140px;
+  padding: 0.88rem 1.4rem;
+  border-radius: var(--radius-pill);
+  font-size: 0.88rem;
+  font-weight: 600;
+  text-align: center;
+  transition: transform 0.25s ease, box-shadow 0.25s ease;
+}
+
+.tb-modal-btn--gold {
+  background: var(--gold-gradient);
+  color: var(--onyx);
+  box-shadow: 0 10px 26px rgba(200, 162, 90, 0.36);
+}
+
+.tb-modal-btn--gold:hover {
+  transform: translateY(-2px);
+}
+
+.tb-modal-btn--close {
+  border: 1px solid rgba(36, 29, 25, 0.22);
+  color: var(--espresso);
+  background: var(--ivory);
+}
+
+/* ---------- Large Animated Mid-Scroll Aplazo Promo Banner ---------- */
+
+.aplazo-promo-section {
+  padding: 2.5rem 0;
+  background: linear-gradient(180deg, var(--ivory) 0%, var(--champagne) 100%);
+}
+
+.aplazo-promo-banner {
+  position: relative;
+  overflow: hidden;
+  border-radius: var(--radius-lg);
+  padding: clamp(2.2rem, 4.8vw, 3.6rem) clamp(1.8rem, 4vw, 3.4rem);
+  background: linear-gradient(125deg, #13100f 0%, #24191c 48%, #10252b 100%);
+  border: 1.5px solid rgba(229, 202, 145, 0.55);
+  box-shadow: 0 30px 75px rgba(20, 17, 15, 0.26), inset 0 0 0 1px rgba(64, 198, 226, 0.24);
+  color: var(--ivory);
+  display: grid;
+  grid-template-columns: 1.2fr 0.8fr;
+  gap: 2rem;
+  align-items: center;
+}
+
+.aplazo-promo-banner::before {
+  content: "";
+  position: absolute;
+  top: -30%;
+  left: -40%;
+  width: 55%;
+  height: 170%;
+  background: linear-gradient(105deg, transparent 20%, rgba(229, 202, 145, 0.14) 50%, rgba(64, 198, 226, 0.12) 60%, transparent 80%);
+  transform: skewX(-18deg);
+  animation: aplazoSweep 5.5s ease-in-out infinite;
+  pointer-events: none;
+}
+
+@keyframes aplazoSweep {
+  0% { left: -55%; }
+  55%, 100% { left: 125%; }
+}
+
+.aplazo-promo-banner__badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.38rem 0.95rem;
+  border-radius: var(--radius-pill);
+  background: rgba(64, 198, 226, 0.16);
+  border: 1px solid rgba(64, 198, 226, 0.45);
+  color: #8ee7f8;
+  font-size: 0.74rem;
+  font-weight: 700;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  margin-bottom: 0.85rem;
+}
+
+.aplazo-promo-banner__title {
+  font-family: var(--font-display);
+  font-size: clamp(2.2rem, 4.2vw, 3.4rem);
+  line-height: 1.02;
+  margin-bottom: 0.75rem;
+}
+
+.aplazo-promo-banner__title em {
+  font-style: italic;
+  color: var(--gold-light);
+}
+
+.aplazo-promo-banner__copy {
+  font-size: 1rem;
+  color: rgba(250, 247, 242, 0.84);
+  max-width: 46ch;
+  margin-bottom: 1.4rem;
+}
+
+.aplazo-promo-banner__visual {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1rem;
+  position: relative;
+  z-index: 2;
+}
+
+.aplazo-promo-banner__logo-wrap {
+  padding: 1.15rem 1.75rem;
+  border-radius: var(--radius-lg);
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(64, 198, 226, 0.45);
+  box-shadow: 0 0 0 0 rgba(64, 198, 226, 0.35), 0 20px 45px rgba(0, 0, 0, 0.45);
+  animation: aplazoFloatPulse 3.2s ease-in-out infinite;
+}
+
+.aplazo-promo-banner__logo-wrap img {
+  height: 58px;
+  width: auto;
+  border-radius: 999px;
+}
+
+@keyframes aplazoFloatPulse {
+  0%, 100% {
+    transform: translateY(0);
+    box-shadow: 0 0 0 0 rgba(64, 198, 226, 0.4), 0 20px 45px rgba(0, 0, 0, 0.45);
+  }
+  50% {
+    transform: translateY(-7px);
+    box-shadow: 0 0 0 14px rgba(64, 198, 226, 0), 0 28px 55px rgba(0, 0, 0, 0.55);
+  }
+}
+
+@media (max-width: 860px) {
+  .aplazo-promo-banner {
+    grid-template-columns: 1fr;
+    text-align: center;
+  }
+  .aplazo-promo-banner__copy {
+    margin-inline: auto;
+  }
+}
+
 /* ---------- Booking & Contact ---------- */
 
 .booking-grid {

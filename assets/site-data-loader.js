@@ -63,6 +63,86 @@
     }
   }
 
+  function ensureServiceModal() {
+    let modal = document.getElementById("tbServiceModal");
+    if (modal) return modal;
+
+    modal = document.createElement("div");
+    modal.id = "tbServiceModal";
+    modal.className = "tb-modal-backdrop";
+    modal.setAttribute("role", "dialog");
+    modal.setAttribute("aria-modal", "true");
+    modal.setAttribute("aria-labelledby", "tbModalTitle");
+    modal.innerHTML = `
+      <div class="tb-modal-card">
+        <span class="tb-modal-eyebrow" id="tbModalCategory"></span>
+        <h3 class="tb-modal-title" id="tbModalTitle"></h3>
+        <div class="tb-modal-subtitle">¿Qué incluye este servicio?</div>
+        <div class="tb-modal-body" id="tbModalBody"></div>
+        <div class="tb-modal-actions">
+          <button type="button" class="tb-modal-btn tb-modal-btn--gold" id="tbModalBookBtn">Agendar ahora</button>
+          <button type="button" class="tb-modal-btn tb-modal-btn--close" id="tbModalCloseBtn">Cerrar</button>
+        </div>
+      </div>
+    `;
+    document.body.appendChild(modal);
+
+    const closeModal = () => {
+      modal.classList.remove("is-open");
+      document.body.style.overflow = "";
+    };
+
+    modal.querySelector("#tbModalCloseBtn").addEventListener("click", closeModal);
+    modal.addEventListener("click", (e) => {
+      if (e.target === modal) closeModal();
+    });
+    document.addEventListener("keydown", (e) => {
+      if (e.key === "Escape" && modal.classList.contains("is-open")) {
+        closeModal();
+      }
+    });
+
+    modal.querySelector("#tbModalBookBtn").addEventListener("click", () => {
+      const pickVal = modal.getAttribute("data-current-pick") || "";
+      closeModal();
+      const selectEl = document.getElementById("selectedService") || document.getElementById("mSelectedService");
+      const sectionEl = document.getElementById("agendar");
+      const nameInput = document.getElementById("clientName") || document.getElementById("mClientName");
+      pickServiceIntoSelect(selectEl, sectionEl, nameInput, pickVal);
+    });
+
+    return modal;
+  }
+
+  function openServiceModal(title, category, pickVal, includesText) {
+    const modal = ensureServiceModal();
+    modal.setAttribute("data-current-pick", pickVal || title);
+    modal.querySelector("#tbModalCategory").textContent = category || "Total Beauty Salón";
+    modal.querySelector("#tbModalTitle").textContent = title;
+
+    const bodyEl = modal.querySelector("#tbModalBody");
+    const lines = String(includesText || "")
+      .split(/\r?\n/)
+      .map((l) => l.trim())
+      .filter(Boolean);
+
+    if (lines.length > 0) {
+      bodyEl.innerHTML = `<ul class="tb-modal-list">${lines
+        .map((line) => `<li>${escapeHtml(line)}</li>`)
+        .join("")}</ul>`;
+    } else {
+      bodyEl.innerHTML = `
+        <p class="tb-modal-empty">
+          Pregunta por los detalles exactos de este servicio directamente con nuestro equipo por WhatsApp al agendar.
+        </p>
+        <p class="tb-modal-note">✦ Realizado con productos de gamas altas.</p>
+      `;
+    }
+
+    modal.classList.add("is-open");
+    document.body.style.overflow = "hidden";
+  }
+
   function renderSalonPC(data) {
     const grid = document.getElementById("servicesGrid");
     const selectEl = document.getElementById("selectedService");
@@ -130,8 +210,12 @@
         const btn = document.createElement("button");
         btn.type = "button";
         btn.className = "service-pick-btn";
-        btn.setAttribute("data-pick", srv.pick || srv.name);
-        btn.textContent = "Elegir";
+        btn.setAttribute("data-service-info", "1");
+        btn.setAttribute("data-srv-title", srv.name);
+        btn.setAttribute("data-srv-cat", cat.title);
+        btn.setAttribute("data-srv-pick", srv.pick || srv.name);
+        btn.setAttribute("data-srv-includes", srv.includes || "");
+        btn.textContent = "Ver qué incluye";
         li.appendChild(span);
         li.appendChild(btn);
         ul.appendChild(li);
@@ -231,8 +315,12 @@
         const b = document.createElement("button");
         b.type = "button";
         b.className = "m-pick-btn";
-        b.setAttribute("data-m-pick", srv.pick || srv.name);
-        b.textContent = "Elegir";
+        b.setAttribute("data-service-info", "1");
+        b.setAttribute("data-srv-title", srv.name);
+        b.setAttribute("data-srv-cat", cat.title);
+        b.setAttribute("data-srv-pick", srv.pick || srv.name);
+        b.setAttribute("data-srv-includes", srv.includes || "");
+        b.textContent = "Ver qué incluye";
         li.appendChild(s);
         li.appendChild(b);
         ul.appendChild(li);
@@ -264,7 +352,6 @@
     const courses = Array.isArray(data.academiaCourses) ? data.academiaCourses : [];
     if (!courses.length) return;
 
-    // Update PC Academia (#cursos)
     const pcStatusBox = document.querySelector("#cursos .academia-status-box");
     if (pcStatusBox) {
       const wrap = document.createElement("div");
@@ -302,7 +389,6 @@
       pcStatusBox.replaceWith(wrap);
     }
 
-    // Update Mobile Academia (#cursos)
     const mCardBox = document.querySelector("#cursos .m-card-box");
     if (mCardBox) {
       const wrap = document.createElement("div");
@@ -333,7 +419,6 @@
       mCardBox.replaceWith(wrap);
     }
 
-    // Populate course select dropdowns
     ["studentArea", "mStudentArea"].forEach((id) => {
       const sel = document.getElementById(id);
       if (!sel) return;
@@ -364,6 +449,18 @@
   }
 
   document.addEventListener("click", (event) => {
+    const infoBtn = event.target.closest("[data-service-info]");
+    if (infoBtn) {
+      event.preventDefault();
+      openServiceModal(
+        infoBtn.getAttribute("data-srv-title") || "",
+        infoBtn.getAttribute("data-srv-cat") || "",
+        infoBtn.getAttribute("data-srv-pick") || "",
+        infoBtn.getAttribute("data-srv-includes") || ""
+      );
+      return;
+    }
+
     const courseBtn = event.target.closest("[data-course-pick]");
     if (courseBtn) {
       const val = courseBtn.getAttribute("data-course-pick");

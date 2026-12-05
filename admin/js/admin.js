@@ -252,9 +252,14 @@
           .map(
             (srv, srvIdx) => `
             <div class="srv-row">
-              <span class="srv-row__name">${escapeHtml(srv.name)}</span>
+              <div style="flex:1;min-width:200px;">
+                <span class="srv-row__name" style="display:block;">${escapeHtml(srv.name)}</span>
+                <span style="font-size:0.74rem;color:${srv.includes ? "var(--rosewood)" : "var(--espresso-soft)"};">
+                  ${srv.includes ? `Incluye: ${escapeHtml(srv.includes.replace(/\n+/g, " · "))}` : "Sin detalle “Qué incluye” aún"}
+                </span>
+              </div>
               <div class="srv-row__actions">
-                <button type="button" class="a-btn a-btn--outline a-btn--sm" data-edit-srv="${catIdx}:${srvIdx}">Editar</button>
+                <button type="button" class="a-btn a-btn--outline a-btn--sm" data-edit-srv="${catIdx}:${srvIdx}">Editar / Qué incluye</button>
                 <button type="button" class="a-btn a-btn--danger" data-del-srv="${catIdx}:${srvIdx}">Eliminar</button>
               </div>
             </div>`
@@ -326,12 +331,16 @@
     e.preventDefault();
     const catId = document.getElementById("srvCatSelect")?.value;
     const name = document.getElementById("srvNameInput")?.value.trim();
+    const includes = document.getElementById("srvIncludesInput")?.value.trim() || "";
     if (!catId || !name) return;
     const cat = siteData.salonCategories.find((c) => c.id === catId);
     if (!cat) return;
     cat.services = cat.services || [];
-    cat.services.push({ name, pick: name });
+    cat.services.push({ name, pick: name, includes });
     document.getElementById("srvNameInput").value = "";
+    if (document.getElementById("srvIncludesInput")) {
+      document.getElementById("srvIncludesInput").value = "";
+    }
     saveLocalOverride(`Servicio "${name}" agregado a ${cat.title}.`);
   });
 
@@ -360,18 +369,40 @@
     saveLocalOverride(`Categoría "${title}" creada.`);
   });
 
+  const editServiceModal = document.getElementById("editServiceModal");
+  const editServiceForm = document.getElementById("editServiceForm");
+
+  document.getElementById("closeEditServiceModalBtn")?.addEventListener("click", () => {
+    editServiceModal?.classList.add("is-hidden");
+  });
+
+  editServiceForm?.addEventListener("submit", (e) => {
+    e.preventDefault();
+    const cIdx = Number(document.getElementById("editSrvCatIdx")?.value);
+    const sIdx = Number(document.getElementById("editSrvIdx")?.value);
+    const srv = siteData.salonCategories[cIdx]?.services[sIdx];
+    if (!srv) return;
+    const newName = document.getElementById("editSrvName")?.value.trim();
+    const newIncludes = document.getElementById("editSrvIncludes")?.value.trim() || "";
+    if (!newName) return;
+    srv.name = newName;
+    srv.pick = newName;
+    srv.includes = newIncludes;
+    editServiceModal?.classList.add("is-hidden");
+    saveLocalOverride(`Servicio "${newName}" actualizado.`);
+  });
+
   document.getElementById("adminSalonList")?.addEventListener("click", (e) => {
     const editSrv = e.target.closest("[data-edit-srv]");
     if (editSrv) {
       const [cIdx, sIdx] = editSrv.getAttribute("data-edit-srv").split(":").map(Number);
       const srv = siteData.salonCategories[cIdx]?.services[sIdx];
       if (!srv) return;
-      const updated = prompt("Editar nombre del servicio:", srv.name);
-      if (updated && updated.trim()) {
-        srv.name = updated.trim();
-        srv.pick = updated.trim();
-        saveLocalOverride("Servicio actualizado.");
-      }
+      document.getElementById("editSrvCatIdx").value = String(cIdx);
+      document.getElementById("editSrvIdx").value = String(sIdx);
+      document.getElementById("editSrvName").value = srv.name || "";
+      document.getElementById("editSrvIncludes").value = srv.includes || "";
+      editServiceModal?.classList.remove("is-hidden");
       return;
     }
 
