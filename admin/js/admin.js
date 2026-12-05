@@ -165,10 +165,12 @@
     });
     document.getElementById("tabSalon")?.classList.toggle("is-hidden", tabName !== "salon");
     document.getElementById("tabAcademia")?.classList.toggle("is-hidden", tabName !== "academia");
+    document.getElementById("tabCalendar")?.classList.toggle("is-hidden", tabName !== "calendar");
   }
 
   document.getElementById("chooseSalonBtn")?.addEventListener("click", () => openDashboardTab("salon"));
   document.getElementById("chooseAcademiaBtn")?.addEventListener("click", () => openDashboardTab("academia"));
+  document.getElementById("chooseCalendarBtn")?.addEventListener("click", () => openDashboardTab("calendar"));
   document.getElementById("backGatewayBtn")?.addEventListener("click", () => showView("gateway"));
 
   document.querySelectorAll("[data-admin-tab]").forEach((btn) => {
@@ -219,10 +221,11 @@
     if (el) el.textContent = text;
   }
 
-  /* ---------- Render Salon & Academia Admin Lists ---------- */
+  /* ---------- Render Salon, Academia & Calendar Admin Lists ---------- */
   function renderAdminUI() {
     renderSalonAdmin();
     renderAcademiaAdmin();
+    renderCalendarAdmin();
   }
 
   function renderSalonAdmin() {
@@ -323,6 +326,63 @@
           </div>
         </div>`
       )
+      .join("");
+  }
+
+  function renderCalendarAdmin() {
+    const cfg = siteData.calendarConfig || {};
+    const cId = document.getElementById("calGoogleClientId");
+    const calId = document.getElementById("calCalendarId");
+    const appUrl = document.getElementById("calAppsScriptUrl");
+    const startEl = document.getElementById("calStartHour");
+    const endEl = document.getElementById("calEndHour");
+    const autoEl = document.getElementById("calAutoCreate");
+
+    if (cId) cId.value = cfg.googleClientId || "";
+    if (calId) calId.value = cfg.calendarId || "primary";
+    if (appUrl) appUrl.value = cfg.appsScriptUrl || "";
+    if (startEl) startEl.value = String(cfg.startHour ?? 9);
+    if (endEl) endEl.value = String(cfg.endHour ?? 20);
+    if (autoEl) autoEl.checked = Boolean(cfg.autoCreateEvent);
+
+    const srvSelect = document.getElementById("manualSlotService");
+    if (srvSelect) {
+      const options = [];
+      (siteData.salonCategories || []).forEach((cat) => {
+        (cat.services || []).forEach((srv) => {
+          const val = srv.pick || srv.name;
+          options.push(`<option value="${escapeAttr(val)}">${escapeHtml(srv.name)}</option>`);
+        });
+      });
+      srvSelect.innerHTML = options.join("");
+    }
+
+    const listEl = document.getElementById("adminCalendarList");
+    if (!listEl) return;
+    const slots = Array.isArray(siteData.bookedSlots) ? siteData.bookedSlots : [];
+    if (!slots.length) {
+      listEl.innerHTML = `
+        <div class="cat-block" style="text-align:center;padding:1.5rem;">
+          <p style="font-size:0.86rem;color:var(--espresso-soft);">
+            No hay horarios bloqueados o sincronizados en lista estática todavía. Inicia sesión con Google para sincronizar o configura la URL de Google Apps Script para tiempo real.
+          </p>
+        </div>`;
+      return;
+    }
+
+    listEl.innerHTML = slots
+      .map((slot, idx) => {
+        const h = Number(slot.hour);
+        const hLabel = h === 12 ? "12:00 p.m." : h > 12 ? `${h - 12}:00 p.m.` : `${h}:00 a.m.`;
+        return `
+          <div class="srv-row">
+            <div>
+              <strong>${escapeHtml(slot.date)} · ${hLabel}</strong>
+              <span style="display:block;font-size:0.8rem;color:var(--rosewood);">${escapeHtml(slot.service)}</span>
+            </div>
+            <button type="button" class="a-btn a-btn--danger" data-del-slot="${idx}">Quitar</button>
+          </div>`;
+      })
       .join("");
   }
 
@@ -513,6 +573,138 @@
         saveLocalOverride("Curso eliminado.");
       }
     }
+  });
+
+  /* ---------- Google Calendar Config, OAuth Sign-In & Slot Sync ---------- */
+  let googleAccessToken = "";
+
+  document.getElementById("calendarConfigForm")?.addEventListener("submit", (e) => {
+    e.preventDefault();
+    siteData.calendarConfig = {
+      googleClientId: document.getElementById("calGoogleClientId")?.value.trim() || "",
+      calendarId: document.getElementById("calCalendarId")?.value.trim() || "primary",
+      appsScriptUrl: document.getElementById("calAppsScriptUrl")?.value.trim() || "",
+      startHour: Number(document.getElementById("calStartHour")?.value || 9),
+      endHour: Number(document.getElementById("calEndHour")?.value || 20),
+      autoCreateEvent: Boolean(document.getElementById("calAutoCreate")?.checked)
+    };
+    saveLocalOverride("Configuración de Google Calendar guardada.");
+  });
+
+  document.getElementById("copyAppsScriptBtn")?.addEventListener("click", async () => {
+    try {
+      const res = await fetch("../assets/google-calendar-bridge.gs", { cache: "no-store" });
+      if (!res.ok) throw new Error("No se pudo leer el archivo");
+      const code = await res.text();
+      await navigator.clipboard.writeText(code);
+      alert("Código de Google Apps Script copiado al portapapeles. Pégalo en https://script.google.com y despliégalo como Aplicación web.");
+    } catch {
+      window.open("../assets/google-calendar-bridge.gs", "_blank", "noopener");
+    }
+  });
+
+  document.getElementById("googleSignInBtn")?.addEventListener("click", () => {
+    const clientId = document.getElementById("calGoogleClientId")?.value.trim();
+    const statusEl = document.getElementById("googleAuthStatus");
+    if (!clientId) {
+      alert("Primero escribe tu Google OAuth Client ID y guarda la configuración.");
+      return;
+    }
+    if (!window.google || !window.google.accounts || !window.google.accounts.oauth2) {
+      alert("No se pudo cargar Google Sign-In. Verifica tu conexión a internet.");
+      return;
+    }
+
+    const tokenClient = window.google.accounts.oauth2.initTokenClient({
+      client_id: clientId,
+      scope: "https://www.googleapis.com/auth/calendar.readonly",
+      callback: (resp) => {
+        if (resp.error) {
+          if (statusEl) statusEl.textContent = `Error al iniciar sesión: ${resp.error}`;
+          return;
+        }
+        googleAccessToken = resp.access_token;
+        if (statusEl) {
+          statusEl.style.color = "var(--success)";
+          statusEl.textContent = "Sesión de Google conectada. Ya puedes sincronizar tus citas.";
+        }
+        document.getElementById("syncCalendarNowBtn")?.classList.remove("is-hidden");
+      }
+    });
+    tokenClient.requestAccessToken({ prompt: "consent" });
+  });
+
+  document.getElementById("syncCalendarNowBtn")?.addEventListener("click", async () => {
+    if (!googleAccessToken) {
+      alert("Primero inicia sesión con Google.");
+      return;
+    }
+    const calId = encodeURIComponent(document.getElementById("calCalendarId")?.value.trim() || "primary");
+    const statusEl = document.getElementById("googleAuthStatus");
+    const now = new Date();
+    const in30Days = new Date(now.getTime() + 30 * 24 * 60 * 60 * 1000);
+
+    try {
+      if (statusEl) statusEl.textContent = "Leyendo eventos de Google Calendar...";
+      const url = `https://www.googleapis.com/calendar/v3/calendars/${calId}/events?singleEvents=true&orderBy=startTime&timeMin=${encodeURIComponent(now.toISOString())}&timeMax=${encodeURIComponent(in30Days.toISOString())}&maxResults=250`;
+      const res = await fetch(url, {
+        headers: { Authorization: `Bearer ${googleAccessToken}` }
+      });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const data = await res.json();
+      const items = Array.isArray(data.items) ? data.items : [];
+
+      const synced = [];
+      items.forEach((ev) => {
+        const dtStr = ev.start?.dateTime;
+        if (!dtStr) return;
+        const startDt = new Date(dtStr);
+        const endDt = ev.end?.dateTime ? new Date(ev.end.dateTime) : new Date(startDt.getTime() + 60 * 60 * 1000);
+        const title = ev.summary || "";
+        const service = title.split(" - ")[0].trim() || title;
+        if (!service) return;
+
+        const y = startDt.getFullYear();
+        const m = String(startDt.getMonth() + 1).padStart(2, "0");
+        const d = String(startDt.getDate()).padStart(2, "0");
+        const dateIso = `${y}-${m}-${d}`;
+
+        for (let h = startDt.getHours(); h <= Math.max(startDt.getHours(), endDt.getHours() - (endDt.getMinutes() === 0 ? 1 : 0)); h++) {
+          synced.push({ date: dateIso, hour: h, service });
+        }
+      });
+
+      siteData.bookedSlots = synced;
+      saveLocalOverride(`Sincronizados ${synced.length} horario(s) desde Google Calendar. Recuerda publicar en GitHub.`);
+      if (statusEl) statusEl.textContent = `Sincronización completada: ${synced.length} horario(s) importado(s).`;
+    } catch (err) {
+      if (statusEl) statusEl.textContent = `Error al sincronizar: ${err.message}`;
+    }
+  });
+
+  document.getElementById("manualSlotForm")?.addEventListener("submit", (e) => {
+    e.preventDefault();
+    const date = document.getElementById("manualSlotDate")?.value;
+    const hour = Number(document.getElementById("manualSlotHour")?.value);
+    const service = document.getElementById("manualSlotService")?.value;
+    if (!date || Number.isNaN(hour) || !service) return;
+    siteData.bookedSlots = siteData.bookedSlots || [];
+    siteData.bookedSlots.push({ date, hour, service });
+    saveLocalOverride(`Horario bloqueado: ${date} (${hour}:00) para ${service}.`);
+  });
+
+  document.getElementById("clearBookedSlotsBtn")?.addEventListener("click", () => {
+    if (!confirm("¿Limpiar todos los horarios sincronizados de la lista estática?")) return;
+    siteData.bookedSlots = [];
+    saveLocalOverride("Horarios sincronizados eliminados.");
+  });
+
+  document.getElementById("adminCalendarList")?.addEventListener("click", (e) => {
+    const delBtn = e.target.closest("[data-del-slot]");
+    if (!delBtn) return;
+    const idx = Number(delBtn.getAttribute("data-del-slot"));
+    siteData.bookedSlots.splice(idx, 1);
+    saveLocalOverride("Horario eliminado.");
   });
 
   /* ---------- Reset, Download & GitHub Direct Publish ---------- */

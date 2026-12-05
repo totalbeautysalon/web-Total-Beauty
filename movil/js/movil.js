@@ -160,7 +160,16 @@
     });
   }
 
-  /* ---------- WhatsApp Forms ---------- */
+  /* ---------- Calendar Availability & WhatsApp Forms ---------- */
+  if (window.TotalBeautyCalendar) {
+    window.TotalBeautyCalendar.setupBookingAvailability({
+      dateId: "mDay",
+      timeId: "mTime",
+      serviceId: "mSelectedService",
+      statusId: "mSlotAvailabilityMsg"
+    });
+  }
+
   function sendWA(msg) {
     window.open(
       `https://wa.me/${WHATSAPP_NUMBER}?text=${encodeURIComponent(msg)}`,
@@ -169,17 +178,35 @@
     );
   }
 
-  document.getElementById("mBookingForm")?.addEventListener("submit", (e) => {
+  document.getElementById("mBookingForm")?.addEventListener("submit", async (e) => {
     e.preventDefault();
     const name = document.getElementById("mClientName")?.value.trim() || "";
     const service = document.getElementById("mSelectedService")?.value.trim() || "";
     const day = document.getElementById("mDay")?.value.trim() || "";
-    const time = document.getElementById("mTime")?.value.trim() || "";
+    const timeSelect = document.getElementById("mTime");
+    const time = timeSelect?.value.trim() || "";
+    const hour24 = timeSelect?.selectedOptions?.[0]?.getAttribute("data-hour24") || "";
     const notes = document.getElementById("mNotes")?.value.trim() || "";
+
+    if (!time) {
+      alert("No hay horarios disponibles en esa fecha para este servicio. Elige otra fecha.");
+      return;
+    }
+
+    if (window.TotalBeautyCalendar && hour24) {
+      await window.TotalBeautyCalendar.recordAppointmentIfEnabled({
+        name,
+        service,
+        date: day,
+        hour: Number(hour24.split(":")[0]),
+        notes
+      });
+    }
+
     const lines = [
       `Hola Total Beauty Salón, soy ${name}.`,
       `Servicio: ${service}.`,
-      `Horario preferido: ${day} (${time}).`
+      `Fecha y horario preferido: ${day} a las ${time}.`
     ];
     if (notes) lines.push(`Nota: ${notes}`);
     sendWA(lines.join("\n"));

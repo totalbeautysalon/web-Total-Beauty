@@ -627,27 +627,17 @@
 
             <div class="form-row-2">
               <div class="field">
-                <label for="preferredDay">Día</label>
-                <select id="preferredDay" name="preferredDay">
-                  <option>Lunes</option>
-                  <option>Martes</option>
-                  <option>Miércoles</option>
-                  <option>Jueves</option>
-                  <option>Viernes</option>
-                  <option>Sábado</option>
-                  <option>Domingo</option>
-                </select>
+                <label for="preferredDay">Fecha</label>
+                <input type="date" id="preferredDay" name="preferredDay" required />
               </div>
               <div class="field">
-                <label for="preferredTime">Horario</label>
-                <select id="preferredTime" name="preferredTime">
-                  <option>Mañana (9:00 am – 12:00 pm)</option>
-                  <option>Mediodía (12:00 pm – 4:00 pm)</option>
-                  <option>Tarde (4:00 pm – 7:00 pm)</option>
-                  <option>Noche (7:00 pm – 9:00 pm)</option>
+                <label for="preferredTime">Horario disponible</label>
+                <select id="preferredTime" name="preferredTime" required>
+                  <option value="">Cargando horarios...</option>
                 </select>
               </div>
             </div>
+            <p id="slotAvailabilityMsg" style="font-size: 0.8rem; color: var(--rosewood); font-weight: 600;"></p>
 
             <div class="field">
               <label for="clientNotes">Nota (opcional)</label>
@@ -756,6 +746,7 @@
   <script src="../assets/image-shield.js"></script>
   <script src="../assets/site-data.js"></script>
   <script src="../assets/site-data-loader.js"></script>
+  <script src="../assets/calendar-availability.js"></script>
   <script src="../assets/galeria-manifest.js"></script>
   <script src="../assets/galeria-loader.js"></script>
   <script src="js/main.js"></script>

@@ -228,7 +228,16 @@
     });
   }
 
-  /* ---------- WhatsApp Form Builders ---------- */
+  /* ---------- Calendar Availability & WhatsApp Form Builders ---------- */
+  if (window.TotalBeautyCalendar) {
+    window.TotalBeautyCalendar.setupBookingAvailability({
+      dateId: "preferredDay",
+      timeId: "preferredTime",
+      serviceId: "selectedService",
+      statusId: "slotAvailabilityMsg"
+    });
+  }
+
   function openWhatsApp(message) {
     const url = `https://wa.me/${WHATSAPP_NUMBER}?text=${encodeURIComponent(message)}`;
     window.open(url, "_blank", "noopener,noreferrer");
@@ -236,18 +245,35 @@
 
   const bookingForm = document.getElementById("bookingForm");
   if (bookingForm) {
-    bookingForm.addEventListener("submit", (event) => {
+    bookingForm.addEventListener("submit", async (event) => {
       event.preventDefault();
       const name = document.getElementById("clientName")?.value.trim() || "";
       const service = document.getElementById("selectedService")?.value.trim() || "";
       const day = document.getElementById("preferredDay")?.value.trim() || "";
-      const time = document.getElementById("preferredTime")?.value.trim() || "";
+      const timeSelect = document.getElementById("preferredTime");
+      const time = timeSelect?.value.trim() || "";
+      const hour24 = timeSelect?.selectedOptions?.[0]?.getAttribute("data-hour24") || "";
       const notes = document.getElementById("clientNotes")?.value.trim() || "";
+
+      if (!time) {
+        alert("No hay horarios disponibles en esa fecha para este servicio. Elige otra fecha.");
+        return;
+      }
+
+      if (window.TotalBeautyCalendar && hour24) {
+        await window.TotalBeautyCalendar.recordAppointmentIfEnabled({
+          name,
+          service,
+          date: day,
+          hour: Number(hour24.split(":")[0]),
+          notes
+        });
+      }
 
       const lines = [
         `Hola Total Beauty Salón, soy ${name}.`,
         `Me gustaría agendar o cotizar el servicio: ${service}.`,
-        `Día y horario preferido: ${day} (${time}).`
+        `Fecha y horario preferido: ${day} a las ${time}.`
       ];
       if (notes) {
         lines.push(`Detalles adicionales: ${notes}`);

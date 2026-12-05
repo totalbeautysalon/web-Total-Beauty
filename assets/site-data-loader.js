@@ -57,6 +57,7 @@
       selectEl.appendChild(opt);
     }
     selectEl.value = opt.value || opt.text;
+    selectEl.dispatchEvent(new Event("change"));
     sectionEl?.scrollIntoView({ behavior: "smooth", block: "start" });
     if (focusInput) {
       setTimeout(() => focusInput.focus({ preventScroll: true }), 420);

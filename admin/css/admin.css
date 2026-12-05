@@ -345,8 +345,8 @@ a {
 
 .gateway-cards {
   display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 1.4rem;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 1.2rem;
   margin-top: 2rem;
 }
 
@@ -557,7 +557,8 @@ a {
 @media (max-width: 860px) {
   .gateway-cards,
   .dash-grid-2,
-  .telemetry-grid {
-    grid-template-columns: 1fr;
+  .telemetry-grid,
+  #manualSlotForm {
+    grid-template-columns: 1fr !important;
   }
 }

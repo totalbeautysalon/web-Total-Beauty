@@ -453,22 +453,17 @@
 
             <div class="m-cta-row">
               <div class="m-field">
-                <label for="mDay">Día</label>
-                <select id="mDay">
-                  <option>Lunes</option><option>Martes</option><option>Miércoles</option>
-                  <option>Jueves</option><option>Viernes</option><option>Sábado</option><option>Domingo</option>
-                </select>
+                <label for="mDay">Fecha</label>
+                <input type="date" id="mDay" required />
               </div>
               <div class="m-field">
-                <label for="mTime">Horario</label>
-                <select id="mTime">
-                  <option>9am – 12pm</option>
-                  <option>12pm – 4pm</option>
-                  <option>4pm – 7pm</option>
-                  <option>7pm – 9pm</option>
+                <label for="mTime">Horario disponible</label>
+                <select id="mTime" required>
+                  <option value="">Cargando...</option>
                 </select>
               </div>
             </div>
+            <p id="mSlotAvailabilityMsg" style="font-size: 0.78rem; color: var(--rosewood); font-weight: 600;"></p>
 
             <div class="m-field">
               <label for="mNotes">Nota (opcional)</label>
@@ -533,6 +528,7 @@
   <script src="../assets/image-shield.js"></script>
   <script src="../assets/site-data.js"></script>
   <script src="../assets/site-data-loader.js"></script>
+  <script src="../assets/calendar-availability.js"></script>
   <script src="../assets/galeria-manifest.js"></script>
   <script src="../assets/galeria-loader.js"></script>
   <script src="js/movil.js"></script>

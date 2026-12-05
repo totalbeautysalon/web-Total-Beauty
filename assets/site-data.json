@@ -228,5 +228,16 @@
                         ],
     "academiaCourses":  [
 
-                        ]
+                        ],
+    "calendarConfig":  {
+                           "appsScriptUrl":  "",
+                           "googleClientId":  "",
+                           "calendarId":  "primary",
+                           "startHour":  9,
+                           "endHour":  20,
+                           "autoCreateEvent":  false
+                       },
+    "bookedSlots":  [
+
+                    ]
 }
