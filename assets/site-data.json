@@ -1,5 +1,5 @@
 ﻿{
-    "updatedAt":  "2026-12-05T14:32:00-06:00",
+    "updatedAt":  "2026-12-06T09:53:56.3593606-06:00",
     "salonCategories":  [
                             {
                                 "id":  "pestanas",
@@ -230,7 +230,7 @@
 
                         ],
     "calendarConfig":  {
-                           "appsScriptUrl":  "",
+                           "appsScriptUrl":  "https://script.google.com/macros/s/AKfycbycifgVBHUaGGywePuEM6cC_4NShM83Els8CSZUBxbtZXTr7n_PDVXGwdK9jyuAaZQ/exec",
                            "googleClientId":  "",
                            "calendarId":  "primary",
                            "startHour":  9,
