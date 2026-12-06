@@ -1,5 +1,5 @@
 ﻿window.TOTAL_BEAUTY_SITE_DATA = {
-    "updatedAt":  "2026-12-06T09:53:56.3593606-06:00",
+    "updatedAt":  "2026-12-06T10:12:46.1378587-06:00",
     "salonCategories":  [
                             {
                                 "id":  "pestanas",
@@ -230,7 +230,7 @@
 
                         ],
     "calendarConfig":  {
-                           "appsScriptUrl":  "https://script.google.com/macros/s/AKfycbycifgVBHUaGGywePuEM6cC_4NShM83Els8CSZUBxbtZXTr7n_PDVXGwdK9jyuAaZQ/exec",
+                           "appsScriptUrl":  "https://script.google.com/macros/s/AKfycbydyXWmqhgpWEnZNWmliAPLHP2S5N4-KXgcI237I3eNdk4ZROAWeclrCs3ca8hS26aceg/exec",
                            "googleClientId":  "",
                            "calendarId":  "primary",
                            "startHour":  9,
