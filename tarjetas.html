@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Total Beauty Salon · Tarjetas Digitales de Regalo</title>
+  <script>
+    (function () {
+      var MOBILE_URL = 'https://totalbeautysalon.com.mx/movil/tarjetas.html';
+      var PC_URL = 'https://totalbeautysalon.com.mx/pc/tarjetas.html';
+
+      var ua = String(navigator.userAgent || navigator.vendor || window.opera || '');
+      var uaDataMobile = Boolean(navigator.userAgentData && navigator.userAgentData.mobile);
+      var uaMobile = /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini|Mobile|Tablet|Silk|Kindle/i.test(ua);
+      var ipadTouch = typeof navigator.maxTouchPoints === 'number' && navigator.maxTouchPoints > 1 && /Macintosh/i.test(ua);
+      var viewportW = window.innerWidth || (document.documentElement && document.documentElement.clientWidth) || 1200;
+      var narrowScreen = viewportW > 0 && viewportW <= 900;
+      var coarsePointer = typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches;
+
+      var isMobile = uaDataMobile || uaMobile || ipadTouch || coarsePointer || narrowScreen;
+      var suffix = (window.location.search || '') + (window.location.hash || '');
+      window.location.replace((isMobile ? MOBILE_URL : PC_URL) + suffix);
+    })();
+  </script>
+</head>
+<body style="margin:0; font-family:system-ui,-apple-system,sans-serif; background:#fcf6f9; color:#1b111e; display:grid; place-items:center; min-height:100vh; padding:20px; text-align:center;">
+  <noscript>
+    <div>
+      <h2>Total Beauty · Tarjetas Digitales</h2>
+      <p>Elige tu versión para continuar:</p>
+      <p>
+        <a href="https://totalbeautysalon.com.mx/movil/tarjetas" style="display:inline-block; margin:6px; padding:12px 20px; border-radius:999px; background:#7d2552; color:#fff; text-decoration:none; font-weight:700;">Versión Móvil</a>
+        <a href="https://totalbeautysalon.com.mx/pc/tarjetas" style="display:inline-block; margin:6px; padding:12px 20px; border-radius:999px; background:#2c1528; color:#fff; text-decoration:none; font-weight:700;">Versión PC</a>
+      </p>
+    </div>
+  </noscript>
+</body>
+</html>
