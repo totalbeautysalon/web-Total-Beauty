@@ -1,0 +1,903 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>Total Beauty | Enlaces Oficiales &amp; Contacto</title>
+  <meta name="description" content="Redes sociales, WhatsApp para citas, ubicación en Google Maps, correo y sitio web oficial de Total Beauty Salón y Total Beauty Academia." />
+  <link rel="icon" type="image/png" href="assets/logo.png" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,500;0,600;0,700;1,400;1,600&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --ivory: #faf7f2;
+      --champagne: #f3ece2;
+      --white-warm: #fffdf9;
+      --onyx: #120f0e;
+      --espresso: #261e1a;
+      --gold: #c8a25a;
+      --gold-light: #e5ca91;
+      --gold-dark: #997332;
+      --gold-gradient: linear-gradient(135deg, #b58c42 0%, #ead19a 48%, #ae843a 100%);
+      --rosewood: #9b636d;
+      --rosewood-light: #c38d97;
+      --rose-gradient: linear-gradient(135deg, #8b545e 0%, #b97d87 55%, #864f59 100%);
+      --border-gold: rgba(229, 202, 145, 0.34);
+      --ease-luxury: cubic-bezier(0.16, 1, 0.3, 1);
+      --font-display: "Cormorant Garamond", Georgia, serif;
+      --font-sans: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, sans-serif;
+    }
+
+    *, *::before, *::after {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    html {
+      scroll-behavior: smooth;
+    }
+
+    body {
+      min-height: 100dvh;
+      font-family: var(--font-sans);
+      background:
+        radial-gradient(circle at 86% 10%, rgba(155, 99, 109, 0.28), transparent 44%),
+        radial-gradient(circle at 12% 35%, rgba(200, 162, 90, 0.2), transparent 46%),
+        radial-gradient(circle at 80% 85%, rgba(64, 198, 226, 0.1), transparent 40%),
+        var(--onyx);
+      color: var(--ivory);
+      line-height: 1.5;
+      -webkit-font-smoothing: antialiased;
+      padding: clamp(1.2rem, 3.5vw, 2.5rem) 1rem 3.2rem;
+      overflow-x: hidden;
+    }
+
+    a {
+      color: inherit;
+      text-decoration: none;
+    }
+
+    button {
+      font-family: inherit;
+      border: none;
+      background: none;
+      cursor: pointer;
+    }
+
+    /* Ambient floating sparkles */
+    .bg-orb {
+      position: fixed;
+      border-radius: 50%;
+      filter: blur(80px);
+      pointer-events: none;
+      z-index: 0;
+      animation: orbFloat 14s ease-in-out infinite alternate;
+    }
+
+    .bg-orb--1 {
+      width: 340px;
+      height: 340px;
+      top: -90px;
+      left: -80px;
+      background: rgba(200, 162, 90, 0.16);
+    }
+
+    .bg-orb--2 {
+      width: 360px;
+      height: 360px;
+      bottom: -100px;
+      right: -90px;
+      background: rgba(155, 99, 109, 0.2);
+      animation-delay: -5s;
+    }
+
+    @keyframes orbFloat {
+      0% { transform: translate(0, 0) scale(1); }
+      100% { transform: translate(24px, -22px) scale(1.1); }
+    }
+
+    .links-shell {
+      position: relative;
+      z-index: 2;
+      width: min(560px, 100%);
+      margin-inline: auto;
+      display: grid;
+      gap: 1.35rem;
+    }
+
+    /* Top utility bar */
+    .top-actions {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.75rem;
+    }
+
+    .mini-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.45rem;
+      padding: 0.48rem 0.92rem;
+      border-radius: 999px;
+      font-size: 0.75rem;
+      font-weight: 600;
+      color: var(--gold-light);
+      background: rgba(255, 253, 249, 0.06);
+      border: 1px solid var(--border-gold);
+      backdrop-filter: blur(12px);
+      transition: transform 0.25s ease, background-color 0.25s ease, border-color 0.25s ease;
+    }
+
+    .mini-pill:hover {
+      transform: translateY(-2px);
+      background: rgba(229, 202, 145, 0.14);
+      border-color: var(--gold-light);
+    }
+
+    .mini-pill svg {
+      width: 14px;
+      height: 14px;
+    }
+
+    /* Hero Profile Card */
+    .profile-card {
+      position: relative;
+      overflow: hidden;
+      background: linear-gradient(155deg, rgba(255, 253, 249, 0.08) 0%, rgba(155, 99, 109, 0.12) 55%, rgba(20, 17, 15, 0.86) 100%);
+      border: 1px solid rgba(229, 202, 145, 0.42);
+      border-radius: 28px;
+      padding: 2rem 1.5rem 1.65rem;
+      text-align: center;
+      backdrop-filter: blur(18px);
+      box-shadow: 0 28px 70px rgba(0, 0, 0, 0.55), inset 0 0 0 1px rgba(229, 202, 145, 0.15);
+      animation: fadeRise 0.7s var(--ease-luxury) both;
+    }
+
+    .profile-card::before {
+      content: "";
+      position: absolute;
+      inset: 10px;
+      border-radius: 20px;
+      border: 1px solid rgba(229, 202, 145, 0.18);
+      pointer-events: none;
+    }
+
+    .seal-wrap {
+      position: relative;
+      width: 118px;
+      height: 118px;
+      margin: 0 auto 1rem;
+      border-radius: 50%;
+      background: radial-gradient(circle, #fffdf9 0%, #f3ece2 100%);
+      padding: 0.55rem;
+      box-shadow: 0 18px 45px rgba(0, 0, 0, 0.48), 0 0 0 1px rgba(200, 162, 90, 0.72);
+      display: grid;
+      place-items: center;
+      animation: floatSeal 5.5s ease-in-out infinite;
+    }
+
+    .seal-wrap::before {
+      content: "";
+      position: absolute;
+      inset: -9px;
+      border-radius: 50%;
+      border: 1px dashed rgba(229, 202, 145, 0.62);
+      animation: spinSlow 26s linear infinite;
+    }
+
+    .seal-wrap img {
+      width: 100%;
+      height: 100%;
+      object-fit: contain;
+    }
+
+    @keyframes floatSeal {
+      0%, 100% { transform: translateY(0); }
+      50% { transform: translateY(-5px); }
+    }
+
+    @keyframes spinSlow {
+      to { transform: rotate(360deg); }
+    }
+
+    .brand-wordmark {
+      height: 30px;
+      width: auto;
+      margin: 0 auto 0.35rem;
+    }
+
+    .profile-title {
+      font-family: var(--font-display);
+      font-size: clamp(2rem, 6vw, 2.55rem);
+      font-weight: 600;
+      line-height: 1.05;
+      color: var(--ivory);
+    }
+
+    .profile-title em {
+      font-style: italic;
+      color: var(--gold-light);
+      font-weight: 500;
+    }
+
+    .profile-whisper {
+      font-family: var(--font-display);
+      font-style: italic;
+      font-size: 1.15rem;
+      color: #f4e2c2;
+      margin: 0.45rem auto 0.95rem;
+    }
+
+    .hours-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.5rem;
+      padding: 0.4rem 0.95rem;
+      border-radius: 999px;
+      background: rgba(20, 17, 15, 0.65);
+      border: 1px solid rgba(229, 202, 145, 0.32);
+      font-size: 0.76rem;
+      font-weight: 600;
+      color: var(--champagne);
+    }
+
+    .hours-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: #4cd98c;
+      box-shadow: 0 0 0 0 rgba(76, 217, 140, 0.65);
+      animation: pulseGreen 2.2s infinite;
+    }
+
+    @keyframes pulseGreen {
+      0% { box-shadow: 0 0 0 0 rgba(76, 217, 140, 0.65); }
+      70% { box-shadow: 0 0 0 8px rgba(76, 217, 140, 0); }
+      100% { box-shadow: 0 0 0 0 rgba(76, 217, 140, 0); }
+    }
+
+    /* Quick Dual Preview Photos */
+    .preview-strip {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 0.75rem;
+      margin-top: 1.2rem;
+    }
+
+    .preview-tile {
+      position: relative;
+      border-radius: 16px;
+      overflow: hidden;
+      aspect-ratio: 16 / 10;
+      border: 1px solid rgba(229, 202, 145, 0.35);
+      display: flex;
+      align-items: flex-end;
+      padding: 0.65rem 0.8rem;
+      transition: transform 0.35s var(--ease-luxury), border-color 0.35s ease;
+    }
+
+    .preview-tile:hover {
+      transform: translateY(-3px);
+      border-color: var(--gold-light);
+    }
+
+    .preview-tile img {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      filter: brightness(0.62);
+      transition: transform 0.6s var(--ease-luxury);
+    }
+
+    .preview-tile:hover img {
+      transform: scale(1.06);
+    }
+
+    .preview-tile::after {
+      content: "";
+      position: absolute;
+      inset: 0;
+      background: linear-gradient(180deg, transparent 25%, rgba(18, 15, 14, 0.88) 100%);
+      z-index: 1;
+    }
+
+    .preview-tile__label {
+      position: relative;
+      z-index: 4;
+      text-align: left;
+    }
+
+    .preview-tile__label small {
+      display: block;
+      font-size: 0.62rem;
+      letter-spacing: 0.16em;
+      text-transform: uppercase;
+      color: var(--gold-light);
+    }
+
+    .preview-tile__label strong {
+      font-family: var(--font-display);
+      font-size: 1.2rem;
+      color: var(--ivory);
+    }
+
+    /* Section Headings */
+    .group-label {
+      display: flex;
+      align-items: center;
+      gap: 0.65rem;
+      font-size: 0.72rem;
+      font-weight: 700;
+      letter-spacing: 0.22em;
+      text-transform: uppercase;
+      color: var(--gold-light);
+      padding-left: 0.25rem;
+    }
+
+    .group-label::before {
+      content: "";
+      width: 22px;
+      height: 1px;
+      background: var(--gold);
+    }
+
+    /* Link Cards */
+    .link-stack {
+      display: grid;
+      gap: 0.75rem;
+    }
+
+    .link-card {
+      position: relative;
+      overflow: hidden;
+      display: flex;
+      align-items: center;
+      gap: 0.95rem;
+      padding: 0.95rem 1.15rem;
+      border-radius: 18px;
+      background: rgba(255, 253, 249, 0.06);
+      border: 1px solid rgba(229, 202, 145, 0.28);
+      backdrop-filter: blur(12px);
+      transition: transform 0.35s var(--ease-luxury), border-color 0.35s ease, box-shadow 0.35s ease, background-color 0.35s ease;
+      animation: fadeRise 0.65s var(--ease-luxury) both;
+    }
+
+    .link-card::after {
+      content: "";
+      position: absolute;
+      top: 0;
+      left: -120%;
+      width: 65%;
+      height: 100%;
+      background: linear-gradient(105deg, transparent, rgba(255, 255, 255, 0.18), transparent);
+      transform: skewX(-18deg);
+      transition: left 0.7s var(--ease-luxury);
+      pointer-events: none;
+    }
+
+    .link-card:hover::after {
+      left: 145%;
+    }
+
+    .link-card:hover {
+      transform: translateY(-3px);
+      border-color: var(--gold-light);
+      background: rgba(229, 202, 145, 0.11);
+      box-shadow: 0 18px 40px rgba(0, 0, 0, 0.38);
+    }
+
+    .link-card:active {
+      transform: scale(0.985);
+    }
+
+    .link-card--gold {
+      background: var(--gold-gradient);
+      color: var(--onyx);
+      border-color: rgba(255, 253, 249, 0.55);
+      box-shadow: 0 14px 34px rgba(200, 162, 90, 0.32);
+    }
+
+    .link-card--gold:hover {
+      background: var(--gold-gradient);
+      box-shadow: 0 20px 44px rgba(200, 162, 90, 0.45);
+    }
+
+    .link-card--rose {
+      background: var(--rose-gradient);
+      color: var(--white-warm);
+      border-color: rgba(229, 202, 145, 0.4);
+      box-shadow: 0 14px 32px rgba(155, 99, 109, 0.32);
+    }
+
+    .link-card--rose:hover {
+      background: var(--rose-gradient);
+    }
+
+    .link-card--ig {
+      background: linear-gradient(135deg, rgba(131, 58, 180, 0.24) 0%, rgba(225, 48, 108, 0.24) 55%, rgba(247, 119, 55, 0.2) 100%);
+      border-color: rgba(235, 130, 165, 0.45);
+    }
+
+    .link-card--fb {
+      background: linear-gradient(135deg, rgba(24, 119, 242, 0.2) 0%, rgba(35, 65, 125, 0.28) 100%);
+      border-color: rgba(120, 175, 250, 0.4);
+    }
+
+    .link-card__icon {
+      width: 44px;
+      height: 44px;
+      border-radius: 13px;
+      display: grid;
+      place-items: center;
+      flex-shrink: 0;
+      background: rgba(255, 255, 255, 0.12);
+      border: 1px solid rgba(255, 255, 255, 0.18);
+    }
+
+    .link-card--gold .link-card__icon {
+      background: rgba(18, 15, 14, 0.12);
+      border-color: rgba(18, 15, 14, 0.15);
+      color: var(--onyx);
+    }
+
+    .link-card__icon svg {
+      width: 21px;
+      height: 21px;
+    }
+
+    .link-card__text {
+      flex: 1;
+      min-width: 0;
+    }
+
+    .link-card__title {
+      display: block;
+      font-weight: 700;
+      font-size: 0.95rem;
+      line-height: 1.25;
+    }
+
+    .link-card__sub {
+      display: block;
+      font-size: 0.78rem;
+      opacity: 0.82;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .link-card__arrow {
+      flex-shrink: 0;
+      opacity: 0.75;
+      transition: transform 0.3s ease;
+    }
+
+    .link-card:hover .link-card__arrow {
+      transform: translateX(4px);
+      opacity: 1;
+    }
+
+    /* Social Quick Grid */
+    .social-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 0.75rem;
+    }
+
+    /* Payment Banner */
+    .pay-card {
+      position: relative;
+      overflow: hidden;
+      border-radius: 20px;
+      padding: 1.15rem 1.2rem;
+      background: linear-gradient(135deg, rgba(19, 16, 15, 0.92), rgba(15, 37, 44, 0.9));
+      border: 1px solid rgba(64, 198, 226, 0.42);
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.85rem;
+      animation: fadeRise 0.75s var(--ease-luxury) both;
+    }
+
+    .pay-card__left {
+      display: flex;
+      align-items: center;
+      gap: 0.85rem;
+    }
+
+    .pay-card__logo {
+      height: 32px;
+      width: auto;
+      border-radius: 999px;
+      box-shadow: 0 0 0 0 rgba(64, 198, 226, 0.45);
+      animation: aplazoGlow 2.8s ease-in-out infinite;
+    }
+
+    @keyframes aplazoGlow {
+      0%, 100% { box-shadow: 0 0 0 0 rgba(64, 198, 226, 0.45); }
+      50% { box-shadow: 0 0 0 10px rgba(64, 198, 226, 0); }
+    }
+
+    .pay-tags {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.38rem;
+      width: 100%;
+    }
+
+    .pay-tag {
+      font-size: 0.7rem;
+      font-weight: 600;
+      padding: 0.28rem 0.65rem;
+      border-radius: 999px;
+      background: rgba(250, 247, 242, 0.08);
+      border: 1px solid rgba(229, 202, 145, 0.28);
+      color: var(--gold-light);
+    }
+
+    /* Footer */
+    .links-footer {
+      text-align: center;
+      font-size: 0.78rem;
+      color: rgba(250, 247, 242, 0.56);
+      padding-top: 0.5rem;
+    }
+
+    .toast {
+      position: fixed;
+      left: 50%;
+      bottom: 1.5rem;
+      transform: translateX(-50%) translateY(20px);
+      z-index: 60;
+      padding: 0.65rem 1.2rem;
+      border-radius: 999px;
+      background: var(--gold-gradient);
+      color: var(--onyx);
+      font-size: 0.82rem;
+      font-weight: 700;
+      box-shadow: 0 14px 32px rgba(0, 0, 0, 0.45);
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.25s ease, transform 0.25s ease;
+    }
+
+    .toast.is-show {
+      opacity: 1;
+      transform: translateX(-50%) translateY(0);
+    }
+
+    @keyframes fadeRise {
+      from { opacity: 0; transform: translateY(16px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+
+    @media (max-width: 480px) {
+      .social-grid,
+      .preview-strip {
+        grid-template-columns: 1fr;
+      }
+    }
+  </style>
+</head>
+<body>
+  <div class="bg-orb bg-orb--1" aria-hidden="true"></div>
+  <div class="bg-orb bg-orb--2" aria-hidden="true"></div>
+
+  <main class="links-shell">
+    <!-- Top Quick Bar -->
+    <div class="top-actions">
+      <a href="index.html" class="mini-pill">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+          <path d="M19 12H5M12 19l-7-7 7-7" />
+        </svg>
+        Ir al sitio web
+      </a>
+      <button type="button" class="mini-pill" id="shareLinksBtn">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+          <circle cx="18" cy="5" r="3" />
+          <circle cx="6" cy="12" r="3" />
+          <circle cx="18" cy="19" r="3" />
+          <path d="m8.6 13.5 6.8 4M15.4 6.5l-6.8 4" />
+        </svg>
+        Compartir
+      </button>
+    </div>
+
+    <!-- Brand Hero Card -->
+    <section class="profile-card" aria-label="Total Beauty Salón y Academia">
+      <div class="seal-wrap">
+        <img src="assets/logo.png" alt="Total Beauty — Donde la belleza comienza" />
+      </div>
+      <img src="assets/logoh.png" alt="Total Beauty" class="brand-wordmark" />
+      <h1 class="profile-title">Salón &amp; <em>Academia</em></h1>
+      <p class="profile-whisper">“Donde la belleza comienza · Productos de gamas altas”</p>
+
+      <div class="hours-badge">
+        <span class="hours-dot" aria-hidden="true"></span>
+        Lunes a domingo · 9:00 a.m. a 9:00 p.m.
+      </div>
+
+      <div class="preview-strip">
+        <a href="index.html" data-smart-dest="salon" class="preview-tile">
+          <img src="assets/salonIndex.jpeg" alt="Total Beauty Salón" />
+          <span class="preview-tile__label">
+            <small>Entrar al</small>
+            <strong>Salón →</strong>
+          </span>
+        </a>
+        <a href="index.html" data-smart-dest="academia" class="preview-tile">
+          <img src="assets/academiaIndex.jpeg" alt="Total Beauty Academia" />
+          <span class="preview-tile__label">
+            <small>Entrar a la</small>
+            <strong>Academia →</strong>
+          </span>
+        </a>
+      </div>
+    </section>
+
+    <!-- Primary Actions (WhatsApp) -->
+    <span class="group-label">Atención inmediata por WhatsApp</span>
+    <div class="link-stack">
+      <a
+        href="https://wa.me/525650560824?text=Hola%20Total%20Beauty%20Sal%C3%B3n%2C%20me%20gustar%C3%ADa%20agendar%20una%20cita."
+        target="_blank"
+        rel="noopener noreferrer"
+        class="link-card link-card--gold"
+      >
+        <div class="link-card__icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M21 11.5a8.5 8.5 0 0 1-12.5 7.5L3 20l1.2-5.1A8.5 8.5 0 1 1 21 11.5Z" />
+          </svg>
+        </div>
+        <div class="link-card__text">
+          <span class="link-card__title">Agendar cita en Salón</span>
+          <span class="link-card__sub">WhatsApp directo · 56 5056 0824</span>
+        </div>
+        <span class="link-card__arrow" aria-hidden="true">→</span>
+      </a>
+
+      <a
+        href="https://wa.me/525650560824?text=Hola%20Total%20Beauty%20Academia%2C%20quiero%20recibir%20informes%20sobre%20los%20cursos."
+        target="_blank"
+        rel="noopener noreferrer"
+        class="link-card link-card--rose"
+      >
+        <div class="link-card__icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M12 3 2 8l10 5 10-5-10-5Z" />
+            <path d="M6 10.5V16c0 1.7 2.7 3 6 3s6-1.3 6-3v-5.5" />
+          </svg>
+        </div>
+        <div class="link-card__text">
+          <span class="link-card__title">Pedir informes de Academia</span>
+          <span class="link-card__sub">Cursos y opciones de financiamiento</span>
+        </div>
+        <span class="link-card__arrow" aria-hidden="true">→</span>
+      </a>
+    </div>
+
+    <!-- Social Media -->
+    <span class="group-label">Nuestras redes sociales</span>
+    <div class="social-grid">
+      <a
+        href="https://www.instagram.com/totalbeautysalonacademia/"
+        target="_blank"
+        rel="noopener noreferrer"
+        class="link-card link-card--ig"
+      >
+        <div class="link-card__icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9">
+            <rect x="3" y="3" width="18" height="18" rx="5" />
+            <circle cx="12" cy="12" r="4" />
+            <circle cx="17.5" cy="6.5" r="1" fill="currentColor" stroke="none" />
+          </svg>
+        </div>
+        <div class="link-card__text">
+          <span class="link-card__title">Instagram</span>
+          <span class="link-card__sub">@totalbeautysalonacademia</span>
+        </div>
+        <span class="link-card__arrow" aria-hidden="true">→</span>
+      </a>
+
+      <a
+        href="https://www.facebook.com/totalbeautysalonacademia/"
+        target="_blank"
+        rel="noopener noreferrer"
+        class="link-card link-card--fb"
+      >
+        <div class="link-card__icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9">
+            <path d="M15 3h-3a4 4 0 0 0-4 4v3H5v4h3v7h4v-7h3l1-4h-4V7a1 1 0 0 1 1-1h2V3Z" />
+          </svg>
+        </div>
+        <div class="link-card__text">
+          <span class="link-card__title">Facebook</span>
+          <span class="link-card__sub">Total Beauty Salón y Academia</span>
+        </div>
+        <span class="link-card__arrow" aria-hidden="true">→</span>
+      </a>
+    </div>
+
+    <!-- Location, Email, Phone & Web -->
+    <span class="group-label">Ubicación, contacto y web</span>
+    <div class="link-stack">
+      <a
+        href="https://maps.app.goo.gl/rnJqya4XVVbc4N8i8"
+        target="_blank"
+        rel="noopener noreferrer"
+        class="link-card"
+      >
+        <div class="link-card__icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9">
+            <path d="M12 21s7-6.2 7-12a7 7 0 1 0-14 0c0 5.8 7 12 7 12Z" />
+            <circle cx="12" cy="9" r="2.5" />
+          </svg>
+        </div>
+        <div class="link-card__text">
+          <span class="link-card__title">Cómo llegar (Google Maps)</span>
+          <span class="link-card__sub">Abre la ubicación exacta de la sucursal</span>
+        </div>
+        <span class="link-card__arrow" aria-hidden="true">→</span>
+      </a>
+
+      <a
+        href="mailto:totalbeautysalondebelleza@gmail.com"
+        class="link-card"
+      >
+        <div class="link-card__icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9">
+            <rect x="3" y="5" width="18" height="14" rx="2.5" />
+            <path d="m4 7 8 6 8-6" />
+          </svg>
+        </div>
+        <div class="link-card__text">
+          <span class="link-card__title">Correo electrónico</span>
+          <span class="link-card__sub">totalbeautysalondebelleza@gmail.com</span>
+        </div>
+        <span class="link-card__arrow" aria-hidden="true">→</span>
+      </a>
+
+      <a
+        href="tel:5650560824"
+        class="link-card"
+      >
+        <div class="link-card__icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9">
+            <path d="M22 16.9v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3.1 19.5 19.5 0 0 1-6-6 19.8 19.8 0 0 1-3.1-8.7A2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7c.1 1 .4 1.9.7 2.8a2 2 0 0 1-.4 2.1L8.1 9.9a16 16 0 0 0 6 6l1.3-1.3a2 2 0 0 1 2.1-.4c.9.3 1.8.6 2.8.7a2 2 0 0 1 1.7 2Z" />
+          </svg>
+        </div>
+        <div class="link-card__text">
+          <span class="link-card__title">Llamar por teléfono</span>
+          <span class="link-card__sub">56 5056 0824</span>
+        </div>
+        <span class="link-card__arrow" aria-hidden="true">→</span>
+      </a>
+
+      <a
+        href="index.html"
+        class="link-card"
+      >
+        <div class="link-card__icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9">
+            <circle cx="12" cy="12" r="9" />
+            <path d="M3.6 9h16.8M3.6 15h16.8M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18" />
+          </svg>
+        </div>
+        <div class="link-card__text">
+          <span class="link-card__title">Sitio web oficial · Servicios y Reservas</span>
+          <span class="link-card__sub">Explora catálogo, galería y reserva en un toque</span>
+        </div>
+        <span class="link-card__arrow" aria-hidden="true">→</span>
+      </a>
+
+      <a
+        href="tarjetas.html"
+        class="link-card"
+      >
+        <div class="link-card__icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9">
+            <rect x="3" y="6" width="18" height="13" rx="2.5" />
+            <path d="M3 10h18M7 15h4" />
+          </svg>
+        </div>
+        <div class="link-card__text">
+          <span class="link-card__title">Tarjetas Digitales de Regalo</span>
+          <span class="link-card__sub">Regala una experiencia Total Beauty</span>
+        </div>
+        <span class="link-card__arrow" aria-hidden="true">→</span>
+      </a>
+    </div>
+
+    <!-- Payment Facilities -->
+    <a
+      href="https://wa.me/525650560824?text=Hola%20Total%20Beauty%2C%20quiero%20preguntar%20por%20las%20facilidades%20de%20pago%20con%20Aplazo."
+      target="_blank"
+      rel="noopener noreferrer"
+      class="pay-card"
+    >
+      <div class="pay-card__left">
+        <img src="assets/aplazo.png" alt="Aplazo" class="pay-card__logo" />
+        <div>
+          <strong style="display:block;font-family:var(--font-display);font-size:1.25rem;color:var(--gold-light);">
+            Facilidades de pago disponibles
+          </strong>
+          <span style="font-size:0.78rem;color:rgba(250,247,242,0.8);">Pregunta por Aplazo y métodos aceptados</span>
+        </div>
+      </div>
+      <div class="pay-tags">
+        <span class="pay-tag">Aplazo</span>
+        <span class="pay-tag">Crédito</span>
+        <span class="pay-tag">Débito</span>
+        <span class="pay-tag">Transferencia</span>
+        <span class="pay-tag">Financiamiento (Academia)</span>
+      </div>
+    </a>
+
+    <footer class="links-footer">
+      Total Beauty · Donde la belleza comienza · WhatsApp 5650560824
+    </footer>
+  </main>
+
+  <div class="toast" id="copyToast" role="status" aria-live="polite">Enlace copiado</div>
+
+  <script src="assets/image-shield.js"></script>
+  <script>
+    (() => {
+      "use strict";
+
+      function isMobile() {
+        if (navigator.userAgentData && typeof navigator.userAgentData.mobile === "boolean") {
+          if (navigator.userAgentData.mobile) return true;
+        }
+        const ua = navigator.userAgent || "";
+        return /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini|Mobile/i.test(ua) || window.innerWidth <= 820;
+      }
+
+      const folder = isMobile() ? "movil" : "pc";
+      document.querySelectorAll("[data-smart-dest]").forEach((el) => {
+        const dest = el.getAttribute("data-smart-dest");
+        if (dest === "salon" || dest === "academia") {
+          el.setAttribute("href", `${folder}/${dest}.html`);
+        }
+      });
+
+      const shareBtn = document.getElementById("shareLinksBtn");
+      const toast = document.getElementById("copyToast");
+      const showToast = (msg) => {
+        if (!toast) return;
+        toast.textContent = msg;
+        toast.classList.add("is-show");
+        setTimeout(() => toast.classList.remove("is-show"), 2200);
+      };
+
+      shareBtn?.addEventListener("click", async () => {
+        const shareUrl = window.location.href;
+        if (navigator.share) {
+          try {
+            await navigator.share({
+              title: "Total Beauty | Salón & Academia",
+              text: "Nuestras redes sociales, ubicación y citas por WhatsApp:",
+              url: shareUrl
+            });
+            return;
+          } catch {
+            // Fall back to clipboard
+          }
+        }
+        try {
+          await navigator.clipboard.writeText(shareUrl);
+          showToast("¡Enlace copiado para compartir!");
+        } catch {
+          showToast("Comparte esta página desde tu navegador");
+        }
+      });
+    })();
+  </script>
+</body>
+</html>
