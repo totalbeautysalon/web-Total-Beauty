@@ -21,7 +21,9 @@
     ".m-index-ad__logo-box",
     ".pay-suite__aplazo-hero",
     ".m-curtain",
-    ".page-curtain"
+    ".page-curtain",
+    ".seal-wrap",
+    ".preview-tile"
   ].join(",");
 
   function injectStyles() {
@@ -83,8 +85,11 @@
     const framedHost = img.closest(FRAMED_SELECTOR);
     if (framedHost && framedHost === parent) {
       if (parent.querySelector(":scope > .tb-img-shield")) return;
-      const isPortalPane = parent.classList.contains("portal-pane") || parent.classList.contains("m-portal__pane");
-      const shield = createShield(isPortalPane ? 2 : 3);
+      const isBgOverlay =
+        parent.classList.contains("portal-pane") ||
+        parent.classList.contains("m-portal__pane") ||
+        parent.classList.contains("preview-tile");
+      const shield = createShield(isBgOverlay ? 2 : 3);
       img.insertAdjacentElement("afterend", shield);
       return;
     }
