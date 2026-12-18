@@ -2172,7 +2172,217 @@
     return { ok: true, amount, transferRecord, prodMove };
   }
 
-  // Resumen unificado de las 3 Cajas Separadas
+  // CAJA 4 (AISLADA): Caja Paquetes (dinero separado de todas las demás cajas hasta retiro por Admin/Gerente)
+  const PAQUETES_CASH_MOVES_KEY = 'tb_pkg_cash_moves';
+
+  function readPaquetesCashMoves() {
+    const parsed = safeParse(localStorage.getItem(PAQUETES_CASH_MOVES_KEY));
+    return Array.isArray(parsed) ? parsed : [];
+  }
+
+  function savePaquetesCashMoves(arr) {
+    try {
+      localStorage.setItem(PAQUETES_CASH_MOVES_KEY, JSON.stringify(Array.isArray(arr) ? arr : []));
+    } catch {
+      // Ignore storage errors
+    }
+  }
+
+  function computePaquetesBoxSummary() {
+    const moves = readPaquetesCashMoves();
+    let totalIngresos = 0;
+    let totalRetiros = 0;
+    const byMethod = { Efectivo: 0, Tarjeta: 0, Transferencia: 0, Aplazo: 0 };
+
+    moves.forEach((m) => {
+      if (!m) return;
+      const amt = roundMoney(Number(m.amount || 0));
+      if (amt <= 0) return;
+      if (m.type === 'retiro') {
+        totalRetiros = roundMoney(totalRetiros + amt);
+      } else {
+        totalIngresos = roundMoney(totalIngresos + amt);
+        const meth = m.method || m.paymentMethod || 'Efectivo';
+        const key = byMethod[meth] !== undefined ? meth : 'Efectivo';
+        byMethod[key] = roundMoney(byMethod[key] + amt);
+      }
+    });
+
+    const saldoActual = Math.max(0, roundMoney(totalIngresos - totalRetiros));
+    return {
+      totalIngresos,
+      totalRetiros,
+      saldoActual,
+      byMethod,
+      moves,
+    };
+  }
+
+  function recordPaquetesIncome(params = {}, userObj = null) {
+    const amount = roundMoney(Number(params.amount || 0));
+    if (amount <= 0) {
+      return { ok: false, error: 'El monto a ingresar en Caja Paquetes debe ser mayor a $0.00.' };
+    }
+    const now = new Date();
+    const todayKey = getLocalDateKey(now);
+    const move = {
+      id: `pkgmv_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
+      type: 'ingreso',
+      amount,
+      method: params.method || 'Efectivo',
+      contractId: params.contractId || '',
+      contractFolio: params.contractFolio || '',
+      clientName: params.clientName || '',
+      concept: params.concept || `Pago de paquete (${params.contractFolio || 'Contrato'})`,
+      dateKey: todayKey,
+      timestamp: now.toISOString(),
+      registeredByUsername: (userObj && userObj.username) || 'sistema',
+      registeredByName: (userObj && (userObj.name || userObj.username)) || 'Sistema',
+      registeredByRole: (userObj && userObj.role) || 'Usuario',
+    };
+    const moves = readPaquetesCashMoves();
+    moves.unshift(move);
+    savePaquetesCashMoves(moves);
+    return { ok: true, move, summary: computePaquetesBoxSummary() };
+  }
+
+  function withdrawPaquetesBox(params = {}, userObj = null) {
+    const role = (userObj && userObj.role) || '';
+    if (role !== 'Administrador' && role !== 'Gerente') {
+      return { ok: false, error: 'Solo Administrador o Gerente puede retirar dinero de Caja Paquetes.' };
+    }
+    const box = computePaquetesBoxSummary();
+    const amount = roundMoney(Number(params.amount || 0));
+    if (amount <= 0) {
+      return { ok: false, error: 'Ingresa un monto válido mayor a $0.00.' };
+    }
+    if (amount > box.saldoActual + 0.001) {
+      return { ok: false, error: `El monto excede el saldo disponible en Caja Paquetes ($${box.saldoActual.toFixed(2)}).` };
+    }
+
+    const destination = String(params.destination || 'cuenta');
+    const method = String(params.method || 'Efectivo');
+    const now = new Date();
+    const todayKey = getLocalDateKey(now);
+    const moveId = `pkgwd_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
+    const concept = String(params.concept || '').trim();
+    const destLabels = {
+      ventas: 'Caja Ventas del Día',
+      apartados: 'Caja Apartados',
+      productos: 'Caja Productos',
+      cuenta: 'Retiro a Cuenta',
+    };
+    const destinationLabel = destLabels[destination] || 'Retiro a Cuenta';
+    let targetRecordId = '';
+
+    if (destination === 'ventas') {
+      const sales = safeParse(localStorage.getItem('tb_pv_sales')) || [];
+      const arr = Array.isArray(sales) ? sales : [];
+      targetRecordId = `sale_pkg_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 5)}`;
+      arr.unshift({
+        id: targetRecordId,
+        folio: `PKG-${String(arr.length + 1).padStart(4, '0')}`,
+        dateKey: todayKey,
+        timestamp: now.toISOString(),
+        client: 'Traspaso Caja Paquetes',
+        items: [{
+          name: concept || 'Ingreso traspasado desde Caja Paquetes',
+          price: amount,
+          unitPrice: amount,
+          salonAmount: amount,
+          qty: 1,
+          total: amount,
+        }],
+        totalSale: amount,
+        totalSalon: amount,
+        total: amount,
+        salonAmount: amount,
+        paymentMethod: method,
+        isPaquetesBoxTransfer: true,
+        sourcePaquetesMoveId: moveId,
+        registeredByUsername: (userObj && userObj.username) || '',
+        registeredByName: (userObj && (userObj.name || userObj.username)) || '',
+      });
+      localStorage.setItem('tb_pv_sales', JSON.stringify(arr));
+    } else if (destination === 'apartados') {
+      const apts = safeParse(localStorage.getItem('tb_pv_apartados')) || [];
+      const arr = Array.isArray(apts) ? apts : [];
+      targetRecordId = `apt_pkg_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 5)}`;
+      arr.unshift({
+        id: targetRecordId,
+        folio: `PKA-${String(arr.length + 1).padStart(4, '0')}`,
+        dateKey: todayKey,
+        createdDateKey: todayKey,
+        createdAt: now.toISOString(),
+        client: 'Traspaso Caja Paquetes',
+        serviceName: concept || 'Ingreso traspasado desde Caja Paquetes',
+        totalSale: amount,
+        totalSalon: amount,
+        total: amount,
+        paidTotal: amount,
+        salonPaid: amount,
+        paymentMethod: method,
+        payments: [{
+          id: `pay_${Date.now().toString(36)}`,
+          amount,
+          salonAmount: amount,
+          method,
+          dateKey: todayKey,
+          timestamp: now.toISOString(),
+        }],
+        status: 'scheduled',
+        isPaquetesBoxTransfer: true,
+        sourcePaquetesMoveId: moveId,
+      });
+      localStorage.setItem('tb_pv_apartados', JSON.stringify(arr));
+    } else if (destination === 'productos') {
+      const moves = safeParse(localStorage.getItem('tb_prod_cash_moves')) || [];
+      const arr = Array.isArray(moves) ? moves : [];
+      targetRecordId = `pmove_pkg_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 5)}`;
+      arr.unshift({
+        id: targetRecordId,
+        type: 'ingreso',
+        amount,
+        dateKey: todayKey,
+        timestamp: now.toISOString(),
+        concept: concept || 'Traspaso recibido desde Caja Paquetes',
+        notes: `Método: ${method}`,
+        registeredByUsername: (userObj && userObj.username) || '',
+        registeredByName: (userObj && (userObj.name || userObj.username)) || '',
+        registeredByRole: role,
+        source: 'paquetes_box_transfer',
+        sourcePaquetesMoveId: moveId,
+      });
+      localStorage.setItem('tb_prod_cash_moves', JSON.stringify(arr));
+    }
+
+    const withdrawMove = {
+      id: moveId,
+      type: 'retiro',
+      amount,
+      destination,
+      destinationLabel,
+      method,
+      concept: concept || `Retiro hacia ${destinationLabel}`,
+      targetRecordId,
+      dateKey: todayKey,
+      timestamp: now.toISOString(),
+      registeredByUsername: (userObj && userObj.username) || '',
+      registeredByName: (userObj && (userObj.name || userObj.username)) || '',
+      registeredByRole: role,
+    };
+    const pkgMoves = readPaquetesCashMoves();
+    pkgMoves.unshift(withdrawMove);
+    savePaquetesCashMoves(pkgMoves);
+
+    return {
+      ok: true,
+      withdrawMove,
+      summary: computePaquetesBoxSummary(),
+    };
+  }
+
+  // Resumen unificado de las 3 Cajas Separadas (+ Caja Paquetes aislada)
   function computeThreeBoxesOverview(refDateOrKey) {
     const weeklySalesBox = computeWeeklySalesBox(refDateOrKey);
     const apartadosBox = computeApartadosBoxSummary(refDateOrKey);
@@ -2202,6 +2412,7 @@
         totalEgresos: prodEgresos,
         saldoActual: roundMoney(prodIngresos - prodEgresos),
       },
+      paquetesBox: computePaquetesBoxSummary(),
     };
   }
 
@@ -2217,6 +2428,11 @@
     computeApartadosBoxSummary,
     transferCancelledApartadosToProductos,
     computeThreeBoxesOverview,
+    readPaquetesCashMoves,
+    savePaquetesCashMoves,
+    computePaquetesBoxSummary,
+    recordPaquetesIncome,
+    withdrawPaquetesBox,
     readApartadosWeeklyTransfers,
     readCashLedger,
     reconcileCashLedger,

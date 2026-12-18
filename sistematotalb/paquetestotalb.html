@@ -59,6 +59,8 @@
         </div>
         <div class="topbar-right" style="display:flex; align-items:center; gap:10px;">
           <span class="datetime-chip tabular" id="current-datetime">--</span>
+          <button type="button" class="btn btn-secondary btn-sm" id="btn-pkg-sales-view" title="Ventas de paquetes y seguimiento de pagos">🧾 Ventas</button>
+          <button type="button" class="btn btn-secondary btn-sm" id="btn-pkg-cash-box" title="Caja Paquetes (toca para ver saldo y movimientos)">💰 Caja</button>
           <button type="button" class="btn btn-secondary btn-sm" id="btn-pkg-saved-quotes" title="Buscar cotizaciones y contratos guardados por teléfono o nombre">📂 Guardadas</button>
           <button type="button" class="pkg-gear-btn" id="btn-pkg-config" title="Configurar paquetes, fotos y servicios adicionales">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -93,27 +95,42 @@
             </div>
 
             <div class="pkg-detail-layout">
-              <!-- Columna izquierda: Foto de Presentación para Clientas/Clientes -->
-              <article class="pkg-card-panel">
-                <div class="pkg-detail-photo" id="pkg-detail-photo-wrap" title="Toca para ver en pantalla completa">
-                  <img id="pkg-detail-img" src="" alt="Foto de presentación" />
-                  <span class="pkg-grid-badge" id="pkg-detail-badge">—</span>
-                  <button type="button" class="pkg-grid-zoom-btn" id="btn-pkg-fullscreen">🖥️ Ver Grande (Clienta)</button>
-                </div>
+              <!-- Columna izquierda: Panel flotante de cuadritos + Tarjeta del Paquete -->
+              <div class="pkg-left-column">
+                <aside class="pkg-floating-extras-panel is-hidden" id="pkg-floating-extras-panel" hidden style="display:none;"></aside>
 
-                <h2 id="pkg-detail-title" style="margin:0 0 6px; font-family:'Cormorant Garamond', Georgia, serif; font-size:30px; line-height:1.05;">—</h2>
-                <p id="pkg-detail-tagline" style="margin:0 0 12px; font-size:13.5px; color:var(--text-secondary);">—</p>
+                <article class="pkg-card-panel">
+                  <div class="pkg-detail-photo" id="pkg-detail-photo-wrap" title="Toca para ver en pantalla completa">
+                    <img id="pkg-detail-img" src="" alt="Foto de presentación" />
+                    <span class="pkg-grid-badge" id="pkg-detail-badge">—</span>
+                    <button type="button" class="pkg-grid-zoom-btn" id="btn-pkg-fullscreen">🖥️ Ver Grande (Clienta)</button>
+                  </div>
 
-                <div class="pkg-grid-price-row" id="pkg-detail-price-row" style="margin-bottom:12px;"></div>
+                  <h2 id="pkg-detail-title" style="margin:0 0 6px; font-family:'Cormorant Garamond', Georgia, serif; font-size:30px; line-height:1.05;">—</h2>
+                  <p id="pkg-detail-tagline" style="margin:0 0 12px; font-size:13.5px; color:var(--text-secondary);">—</p>
 
-                <label style="display:flex; align-items:center; gap:8px; font-size:13px; font-weight:700; margin-bottom:12px; cursor:pointer;">
-                  <input type="checkbox" id="chk-include-base-pkg" checked />
-                  <span>Incluir paquete base en la cotización</span>
-                </label>
+                  <div class="pkg-grid-price-row" id="pkg-detail-price-row" style="margin-bottom:12px;"></div>
 
-                <h3 style="margin:0 0 8px; font-size:12px; font-weight:800; text-transform:uppercase; letter-spacing:0.05em; color:var(--accent-primary);">Incluye en el paquete</h3>
-                <ul class="pkg-includes-list" id="pkg-detail-includes"></ul>
-              </article>
+                  <label style="display:flex; align-items:center; gap:8px; font-size:13px; font-weight:700; margin-bottom:10px; cursor:pointer;">
+                    <input type="checkbox" id="chk-include-base-pkg" checked />
+                    <span>Incluir paquete base en la cotización</span>
+                  </label>
+
+                  <div style="margin-bottom:12px;">
+                    <label style="display:flex; align-items:center; gap:8px; font-size:13px; font-weight:700; cursor:pointer;">
+                      <input type="checkbox" id="chk-home-service" />
+                      <span>🏠 Agregar costo de servicio a domicilio</span>
+                    </label>
+                    <div id="pkg-home-fee-wrap" hidden style="display:none; margin-top:8px;">
+                      <label class="form-label" for="pkg-home-service-fee" style="font-size:11.5px;">Costo servicio a domicilio ($ MXN)</label>
+                      <input type="number" class="form-control tabular" id="pkg-home-service-fee" min="0" step="0.01" placeholder="Ej. 500" />
+                    </div>
+                  </div>
+
+                  <h3 style="margin:0 0 8px; font-size:12px; font-weight:800; text-transform:uppercase; letter-spacing:0.05em; color:var(--accent-primary);">Incluye en el paquete</h3>
+                  <ul class="pkg-includes-list" id="pkg-detail-includes"></ul>
+                </article>
+              </div>
 
               <!-- Columna derecha: Cotizador para Varias Personas con Servicios Adicionales -->
               <article class="pkg-card-panel">
@@ -137,6 +154,10 @@
                   <div class="pkg-quote-row" id="pkg-quote-promo-row" hidden style="display:none;">
                     <span id="pkg-quote-promo-label">🎁 Promoción Especial XV Años</span>
                     <strong class="tabular" style="color:#b45309;" id="pkg-quote-promo-amount">-$0.00</strong>
+                  </div>
+                  <div class="pkg-quote-row" id="pkg-quote-home-row" hidden style="display:none;">
+                    <span>🏠 Servicio a domicilio</span>
+                    <strong class="tabular" id="pkg-quote-home-amount">$0.00</strong>
                   </div>
                   <div class="pkg-quote-row">
                     <span>Ahorro Total por Descuentos</span>
@@ -176,6 +197,40 @@
                 </div>
               </article>
             </div>
+          </div>
+
+          <!-- VISTA 3: VENTAS Y SEGUIMIENTO DE PAGOS DE PAQUETES -->
+          <div id="pkg-sales-view" hidden style="display:none;">
+            <div class="pkg-detail-topbar" style="margin-bottom:14px;">
+              <button type="button" class="btn btn-secondary" id="btn-pkg-sales-back">← Volver a Cuadrícula de Paquetes</button>
+              <span class="badge badge-paid">🧾 Ventas y Seguimiento de Pagos</span>
+            </div>
+
+            <div class="pkg-sales-kpis" id="pkg-sales-kpis">
+              <div class="pkg-sales-kpi">
+                <span>CONTRATOS EN VENTAS</span>
+                <strong class="tabular" id="pkg-sales-count">0</strong>
+              </div>
+              <div class="pkg-sales-kpi is-green">
+                <span>TOTAL COBRADO</span>
+                <strong class="tabular" id="pkg-sales-collected">$0.00</strong>
+              </div>
+              <div class="pkg-sales-kpi is-amber">
+                <span>SALDO PENDIENTE</span>
+                <strong class="tabular" id="pkg-sales-pending">$0.00</strong>
+              </div>
+            </div>
+
+            <div class="pkg-sales-toolbar">
+              <input type="search" class="form-control" id="pkg-sales-search" placeholder="Buscar por folio, teléfono, clienta o XV añera..." />
+              <div class="pkg-sales-filters" id="pkg-sales-filters">
+                <button type="button" class="pkg-cfg-tab active" data-sales-filter="all">Todas</button>
+                <button type="button" class="pkg-cfg-tab" data-sales-filter="pending">Con saldo pendiente</button>
+                <button type="button" class="pkg-cfg-tab" data-sales-filter="paid">Liquidadas</button>
+              </div>
+            </div>
+
+            <div id="pkg-sales-list"></div>
           </div>
         </section>
       </main>
@@ -370,8 +425,8 @@
                 </select>
               </div>
               <div class="form-group" style="margin:0;">
-                <label class="form-label" for="ct-payment-deadline">Fecha límite de liquidación</label>
-                <input type="date" class="form-control tabular" id="ct-payment-deadline" />
+                <label class="form-label" for="ct-payment-deadline">Fecha límite automática (máx. 7 días antes)</label>
+                <input type="date" class="form-control tabular" id="ct-payment-deadline" readonly />
               </div>
               <div class="pkg-pay-schedule-box" id="ct-payment-schedule-box"></div>
               <div class="form-group" style="margin:0;">
@@ -386,10 +441,21 @@
                 <input type="text" class="form-control" id="ct-nails-number" placeholder="Ej. #2 o #3" />
               </div>
               <div class="form-group" id="ct-address-group" style="margin:0; grid-column:1 / -1; display:none;" hidden>
-                <label class="form-label" for="ct-client-address">Domicilio completo del cliente (Opción B)</label>
-                <input type="text" class="form-control" id="ct-client-address" placeholder="Calle, número, colonia, municipio..." />
+                <div class="pkg-domicilio-grid">
+                  <div>
+                    <label class="form-label" for="ct-client-address">Domicilio completo del cliente (Opción B)</label>
+                    <input type="text" class="form-control" id="ct-client-address" placeholder="Calle, número, colonia, municipio..." />
+                  </div>
+                  <div>
+                    <label class="form-label" for="ct-home-service-fee">Costo servicio a domicilio ($ MXN)</label>
+                    <input type="number" class="form-control tabular" id="ct-home-service-fee" min="0" step="0.01" placeholder="Ej. 500" />
+                  </div>
+                </div>
               </div>
             </div>
+
+            <div class="pkg-subform-card" id="ct-extras-schedule-editor"></div>
+            <div class="pkg-subform-card" id="ct-anexo-form-editor"></div>
 
             <div class="pkg-contract-paper" id="pkg-contract-paper"></div>
           </div>
@@ -433,8 +499,97 @@
                 <button type="button" class="btn btn-secondary btn-sm" id="btn-ct-local-hair" style="flex:1;">💇‍♀️ Subir Cabello</button>
               </div>
             </div>
+
+            <div id="pkg-contract-cash-panel" style="padding:12px; border-radius:12px; background:#ffffff; border:1.5px solid rgba(22, 163, 74, 0.35); display:flex; flex-direction:column; gap:8px;">
+              <div style="font-size:12.5px; font-weight:800; color:#14532d;">💰 Cobrar / Procesar a Caja Paquetes</div>
+              <div id="ct-cash-req-status" style="font-size:11.5px; font-weight:700; color:#b91c1c;">Requiere Firma + Foto Rostro + Foto Cabello.</div>
+              <div style="display:grid; grid-template-columns:1fr 1fr; gap:6px;">
+                <div class="form-group" style="margin:0;">
+                  <label class="form-label" for="ct-cash-amount" style="font-size:11px;">Monto ($ MXN)</label>
+                  <input type="number" class="form-control tabular" id="ct-cash-amount" min="1" step="0.01" style="height:34px;" />
+                </div>
+                <div class="form-group" style="margin:0;">
+                  <label class="form-label" for="ct-cash-method" style="font-size:11px;">Método</label>
+                  <select class="form-control" id="ct-cash-method" style="height:34px;">
+                    <option value="Efectivo">Efectivo</option>
+                    <option value="Transferencia">Transferencia</option>
+                    <option value="Tarjeta">Tarjeta</option>
+                    <option value="Aplazo">Aplazo</option>
+                  </select>
+                </div>
+              </div>
+              <button type="button" class="btn btn-primary btn-sm" id="btn-contract-process-cash" style="background:linear-gradient(135deg,#16a34a,#15803d);">✅ Procesar Pago a Caja Paquetes</button>
+              <div id="ct-cash-paid-info" style="font-size:11.5px; color:var(--text-secondary);"></div>
+            </div>
           </aside>
         </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal Caja Paquetes (Dinero separado hasta retiro por Admin/Gerente) -->
+  <div class="modal-backdrop" id="pkg-cash-modal" role="dialog" aria-modal="true">
+    <div class="modal-card modal-lg">
+      <div class="modal-header">
+        <div>
+          <h3 style="margin:0;">💰 Caja Paquetes (Exclusiva)</h3>
+          <span style="font-size:12px; color:var(--text-secondary);">Este dinero no se mezcla con ninguna caja hasta su retiro autorizado por Administrador o Gerente.</span>
+        </div>
+        <button type="button" class="modal-close" id="btn-pkg-cash-close" aria-label="Cerrar">×</button>
+      </div>
+      <div class="modal-body" style="max-height:78vh; overflow-y:auto;">
+        <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(160px, 1fr)); gap:10px; margin-bottom:14px;">
+          <div style="padding:12px 14px; border-radius:14px; background:linear-gradient(135deg,#ecfdf5,#d1fae5); border:1.5px solid #10b981;">
+            <div style="font-size:11px; font-weight:800; color:#065f46;">SALDO EN CAJA PAQUETES</div>
+            <div id="pkg-cash-balance" class="tabular" style="font-size:24px; font-weight:900; color:#047857;">$0.00</div>
+          </div>
+          <div style="padding:12px 14px; border-radius:14px; background:var(--bg-surface-alt); border:1px solid var(--border-subtle);">
+            <div style="font-size:11px; font-weight:700; color:var(--text-muted);">TOTAL INGRESOS</div>
+            <div id="pkg-cash-incomes" class="tabular" style="font-size:19px; font-weight:800;">$0.00</div>
+          </div>
+          <div style="padding:12px 14px; border-radius:14px; background:var(--bg-surface-alt); border:1px solid var(--border-subtle);">
+            <div style="font-size:11px; font-weight:700; color:var(--text-muted);">TOTAL RETIRADO</div>
+            <div id="pkg-cash-withdrawals" class="tabular" style="font-size:19px; font-weight:800;">$0.00</div>
+          </div>
+        </div>
+
+        <div id="pkg-withdraw-section" style="padding:14px; border-radius:14px; background:var(--bg-surface-alt); border:1px solid var(--border-subtle); margin-bottom:14px;">
+          <h4 style="margin:0 0 8px; font-size:14px; font-weight:800;">🏦 Retirar / Transferir Dinero (Solo Administrador o Gerente)</h4>
+          <div id="pkg-withdraw-guard-msg" hidden style="padding:10px; border-radius:10px; background:#fef2f2; border:1px solid #fecaca; color:#991b1b; font-size:12.5px; font-weight:700; margin-bottom:8px;">
+            Solo un usuario con rol Administrador o Gerente puede retirar o mover dinero de Caja Paquetes.
+          </div>
+          <div id="pkg-withdraw-form-fields" style="display:grid; grid-template-columns:repeat(auto-fit, minmax(170px, 1fr)); gap:10px; align-items:end;">
+            <div class="form-group" style="margin:0;">
+              <label class="form-label" for="pkg-wd-destination">Enviar dinero a:</label>
+              <select class="form-control" id="pkg-wd-destination">
+                <option value="ventas">Caja Ventas del Día</option>
+                <option value="apartados">Caja Apartados</option>
+                <option value="productos">Caja Productos</option>
+                <option value="cuenta">Retirar a Cuenta</option>
+              </select>
+            </div>
+            <div class="form-group" style="margin:0;">
+              <label class="form-label" for="pkg-wd-amount">Monto a retirar ($ MXN)</label>
+              <input type="number" class="form-control tabular" id="pkg-wd-amount" min="1" step="0.01" placeholder="Ej. 1000" />
+            </div>
+            <div class="form-group" style="margin:0;">
+              <label class="form-label" for="pkg-wd-method">Método</label>
+              <select class="form-control" id="pkg-wd-method">
+                <option value="Efectivo">Efectivo</option>
+                <option value="Transferencia">Transferencia</option>
+                <option value="Tarjeta">Tarjeta</option>
+              </select>
+            </div>
+            <div class="form-group" style="margin:0; grid-column:1 / -1;">
+              <label class="form-label" for="pkg-wd-concept">Concepto / Referencia</label>
+              <input type="text" class="form-control" id="pkg-wd-concept" placeholder="Ej. Corte paquete XV años o envío a cuenta bancaria" />
+            </div>
+            <button type="button" class="btn btn-primary" id="btn-pkg-withdraw-submit" style="grid-column:1 / -1;">💸 Retirar / Transferir Dinero</button>
+          </div>
+        </div>
+
+        <h4 style="margin:0 0 8px; font-size:13.5px; font-weight:800;">Movimientos de Caja Paquetes</h4>
+        <div id="pkg-cash-moves-list"></div>
       </div>
     </div>
   </div>

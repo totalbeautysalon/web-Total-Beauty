@@ -103,6 +103,35 @@
     return `${d}/${m}/${y}`;
   }
 
+  function addDaysToDateKey(dateKey, days) {
+    const clean = String(dateKey || '').slice(0, 10);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(clean)) return '';
+    const d = new Date(`${clean}T12:00:00`);
+    if (Number.isNaN(d.getTime())) return '';
+    d.setDate(d.getDate() + Number(days || 0));
+    return getLocalDateKey(d);
+  }
+
+  function diffDaysBetweenKeys(startKey, endKey) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(String(startKey || '')) || !/^\d{4}-\d{2}-\d{2}$/.test(String(endKey || ''))) {
+      return 0;
+    }
+    const a = new Date(`${startKey}T12:00:00`).getTime();
+    const b = new Date(`${endKey}T12:00:00`).getTime();
+    return Math.round((b - a) / (24 * 60 * 60 * 1000));
+  }
+
+  function formatTime12hStr(hhmm) {
+    const raw = String(hhmm || '').trim();
+    const m = raw.match(/^(\d{1,2}):(\d{2})$/);
+    if (!m) return raw || '';
+    let h = parseInt(m[1], 10);
+    const min = m[2];
+    const ampm = h >= 12 ? 'PM' : 'AM';
+    h = h % 12 || 12;
+    return `${String(h).padStart(2, '0')}:${min} ${ampm}`;
+  }
+
   function normalizeWhatsappDigits(raw) {
     const digits = String(raw || '').replace(/\D/g, '');
     if (digits.length < 10) return '';
@@ -267,8 +296,12 @@
     savedQuotes: [],
     contracts: [],
     activePkgId: null,
+    activeView: 'grid',
     includeBasePackage: true,
+    homeServiceEnabled: false,
+    homeServiceFee: 0,
     people: [],
+    selectedPersonId: null,
     cfgTab: 'extras',
     currentQuoteId: null,
     clientPhone: '',
@@ -278,6 +311,8 @@
     lastQuoteDataUrl: '',
     activeContract: null,
     contractUnsubscribe: null,
+    salesFilter: 'all',
+    highlightedSaleId: null,
   };
 
   function createInitialPerson(label, locked = false) {
@@ -321,25 +356,37 @@
     });
   }
 
+  function sortExtraServicesAlphabetically(list) {
+    return (Array.isArray(list) ? list : [])
+      .slice()
+      .sort((a, b) =>
+        String((a && a.name) || '')
+          .trim()
+          .localeCompare(String((b && b.name) || '').trim(), 'es', { sensitivity: 'base' })
+      );
+  }
+
   function loadExtraServicesState() {
     try {
       const raw = localStorage.getItem(STORAGE_KEYS.extraServices);
       if (raw !== null) {
         const parsed = JSON.parse(raw);
         if (Array.isArray(parsed)) {
-          state.extraServices = parsed
-            .filter((x) => x && x.name)
-            .map((x) => ({
-              id: String(x.id || genId('ext')),
-              name: String(x.name),
-              normalPrice: Math.max(0, Number(x.normalPrice || 0)),
-              discountPrice: Math.max(0, Number(x.discountPrice != null ? x.discountPrice : x.normalPrice || 0)),
-            }));
+          state.extraServices = sortExtraServicesAlphabetically(
+            parsed
+              .filter((x) => x && x.name)
+              .map((x) => ({
+                id: String(x.id || genId('ext')),
+                name: String(x.name),
+                normalPrice: Math.max(0, Number(x.normalPrice || 0)),
+                discountPrice: Math.max(0, Number(x.discountPrice != null ? x.discountPrice : x.normalPrice || 0)),
+              }))
+          );
           return;
         }
       }
     } catch { /* fallback below */ }
-    state.extraServices = DEFAULT_EXTRA_SERVICES.map((x) => ({ ...x }));
+    state.extraServices = sortExtraServicesAlphabetically(DEFAULT_EXTRA_SERVICES.map((x) => ({ ...x })));
   }
 
   function loadSavedQuotesAndContracts() {
@@ -367,6 +414,7 @@
   }
 
   function saveExtraServicesState() {
+    state.extraServices = sortExtraServicesAlphabetically(state.extraServices);
     try {
       localStorage.setItem(STORAGE_KEYS.extraServices, JSON.stringify(state.extraServices));
     } catch {
@@ -477,11 +525,15 @@
       });
     });
 
-    const normalTotal = roundMoney(baseNormal + extrasNormal);
+    const homeServiceFee = state.homeServiceEnabled
+      ? Math.max(0, roundMoney(Number(state.homeServiceFee || 0)))
+      : 0;
+
+    const normalTotal = roundMoney(baseNormal + extrasNormal + homeServiceFee);
     const subtotalBeforePromo = roundMoney(baseDiscount + extrasDiscount);
     const promo = getXvPromoTier(pkg, subtotalBeforePromo);
     const promoDiscount = roundMoney(promo.discount);
-    const finalTotal = Math.max(0, roundMoney(subtotalBeforePromo - promoDiscount));
+    const finalTotal = Math.max(0, roundMoney(subtotalBeforePromo - promoDiscount + homeServiceFee));
     const savings = Math.max(0, roundMoney(normalTotal - finalTotal));
 
     return {
@@ -489,6 +541,7 @@
       baseDiscount: roundMoney(baseDiscount),
       extrasNormal: roundMoney(extrasNormal),
       extrasDiscount: roundMoney(extrasDiscount),
+      homeServiceFee,
       subtotalBeforePromo,
       promoDiscount,
       promoLabel: promo.label,
@@ -554,49 +607,174 @@
     }
   }
 
-  function renderQuotePeopleList() {
+  function getSelectedPerson() {
+    if (!state.selectedPersonId) return null;
+    return state.people.find((p) => p && p.id === state.selectedPersonId) || null;
+  }
+
+  let floatingCloseTimer = null;
+
+  function renderFloatingExtrasPanel(options = {}) {
+    const panelEl = document.getElementById('pkg-floating-extras-panel');
+    if (!panelEl) return;
+
+    const selected = getSelectedPerson();
+    const isActive = Boolean(selected);
+
+    if (!isActive) {
+      panelEl.classList.remove('is-active', 'is-entering', 'is-leaving');
+      panelEl.classList.add('is-hidden', 'is-inactive');
+      panelEl.hidden = true;
+      panelEl.style.display = 'none';
+      panelEl.innerHTML = '';
+      return;
+    }
+
+    if (floatingCloseTimer) {
+      clearTimeout(floatingCloseTimer);
+      floatingCloseTimer = null;
+    }
+
+    const wasHidden = panelEl.hidden || panelEl.classList.contains('is-hidden') || panelEl.style.display === 'none';
+    const shouldAnimateIn = Boolean(options.animateIn || wasHidden);
+
+    panelEl.hidden = false;
+    panelEl.style.display = 'block';
+    panelEl.classList.remove('is-hidden', 'is-inactive', 'is-leaving');
+    panelEl.classList.add('is-active');
+    if (shouldAnimateIn) {
+      panelEl.classList.remove('is-entering');
+      if (typeof panelEl.offsetWidth === 'number') { void panelEl.offsetWidth; }
+      panelEl.classList.add('is-entering');
+    }
+
+    const targetLabel = `Agregando a: ${selected.name || 'Persona'}`;
+
+    const tilesHtml =
+      state.extraServices.length > 0
+        ? state.extraServices
+            .map((srv) => {
+              const normal = Number(srv.normalPrice || 0);
+              const discount = Number(srv.discountPrice != null ? srv.discountPrice : normal);
+              const hasDisc = discount < normal - 0.001 && normal > 0;
+              const pct = hasDisc ? Math.round(((normal - discount) / normal) * 100) : 0;
+              const countForPerson = selected.items.filter((x) => x.serviceId === srv.id).length;
+              const selectedCls = countForPerson > 0 ? 'is-selected' : 'is-unselected';
+              return `
+                <button type="button" class="pkg-extra-tile ${selectedCls}" data-add-extra-tile="${escapeHtml(srv.id)}" title="Toca para agregar a ${escapeHtml(selected.name || 'Persona')}">
+                  <div class="pkg-tile-top">
+                    <span class="pkg-tile-name">${escapeHtml(srv.name)}</span>
+                    ${
+                      hasDisc && pct > 0
+                        ? `<span class="pkg-tile-badge">-${pct}%</span>`
+                        : '<span class="pkg-tile-badge is-std">Adicional</span>'
+                    }
+                  </div>
+                  <div class="pkg-tile-price-box">
+                    ${
+                      hasDisc
+                        ? `<span class="pkg-tile-normal tabular">Normal ${formatMoney(normal)}</span>`
+                        : '<span class="pkg-tile-normal" style="text-decoration:none; font-weight:700;">Tarifa fija</span>'
+                    }
+                    <span class="pkg-tile-discount tabular">${formatMoney(discount)}</span>
+                  </div>
+                  <span class="pkg-tile-tap">${countForPerson > 0 ? `✓ Agregado (${countForPerson})` : '+ Tocar para agregar'}</span>
+                </button>
+              `;
+            })
+            .join('')
+        : '<div style="font-size:12px; color:var(--text-muted); padding:8px; background:var(--bg-elevated); border-radius:10px;">Configura servicios adicionales en el engrane ⚙️ de la esquina superior.</div>';
+
+    panelEl.innerHTML = `
+      <div class="pkg-floating-header">
+        <div>
+          <div style="font-size:12px; font-weight:800; color:var(--text-primary);">✨ Servicios Adicionales</div>
+          <div style="font-size:11px; color:var(--text-secondary);">Cuadrito rojo: sin agregar · Cuadrito verde: agregado</div>
+        </div>
+        <div style="display:flex; align-items:center; gap:6px;">
+          <span class="pkg-floating-target-badge" id="pkg-floating-target-badge">✓ ${escapeHtml(targetLabel)}</span>
+          <button type="button" class="pkg-floating-close-btn" id="btn-pkg-close-floating" data-close-floating-extras="1" title="Cerrar cuadritos" aria-label="Cerrar cuadritos">×</button>
+        </div>
+      </div>
+      <div class="pkg-extra-tiles-grid">${tilesHtml}</div>
+    `;
+  }
+
+  function closeFloatingExtrasPanel() {
+    state.selectedPersonId = null;
+
+    const listEl = document.getElementById('pkg-people-list');
+    const cards = listEl && typeof listEl.querySelectorAll === 'function'
+      ? listEl.querySelectorAll('[data-person-card]')
+      : [];
+    if (cards && cards.length > 0) {
+      cards.forEach((card) => {
+        card.classList.remove('is-active-person');
+        const pill = card.querySelector('.pkg-person-select-pill');
+        if (pill) pill.textContent = 'Tocar para agregar';
+      });
+    } else if (listEl) {
+      renderQuotePeopleList({ skipFloatingRender: true });
+    }
+
+    const panelEl = document.getElementById('pkg-floating-extras-panel');
+    if (!panelEl) return;
+    if (floatingCloseTimer) clearTimeout(floatingCloseTimer);
+    panelEl.classList.remove('is-entering', 'is-active');
+    panelEl.classList.add('is-leaving');
+
+    const finishHide = () => {
+      floatingCloseTimer = null;
+      if (state.selectedPersonId) return;
+      panelEl.classList.remove('is-leaving');
+      panelEl.classList.add('is-hidden', 'is-inactive');
+      panelEl.hidden = true;
+      panelEl.style.display = 'none';
+      panelEl.innerHTML = '';
+    };
+    floatingCloseTimer = setTimeout(finishHide, 220);
+    if (floatingCloseTimer && typeof floatingCloseTimer.unref === 'function') {
+      floatingCloseTimer.unref();
+    }
+  }
+
+  function selectPersonForExtras(personId) {
+    const target = state.people.find((p) => p && p.id === personId);
+    if (!target) return;
+    const prevId = state.selectedPersonId;
+    state.selectedPersonId = target.id;
+
+    const listEl = document.getElementById('pkg-people-list');
+    const cards = listEl && typeof listEl.querySelectorAll === 'function'
+      ? listEl.querySelectorAll('[data-person-card]')
+      : [];
+    if (cards && cards.length > 0) {
+      cards.forEach((card) => {
+        const active = card.dataset.personCard === target.id;
+        card.classList.toggle('is-active-person', active);
+        const pill = card.querySelector('.pkg-person-select-pill');
+        if (pill) pill.textContent = active ? '✓ Seleccionada (Verde)' : 'Tocar para agregar';
+      });
+      renderFloatingExtrasPanel({ animateIn: !prevId || prevId !== target.id });
+    } else {
+      renderQuotePeopleList({ animateFloatingIn: !prevId || prevId !== target.id });
+    }
+  }
+
+  function renderQuotePeopleList(options = {}) {
     const listEl = document.getElementById('pkg-people-list');
     if (!listEl) return;
     const activePkg = getActivePackage();
     const isXv = activePkg && activePkg.id === 'xv';
 
+    if (state.selectedPersonId && !state.people.some((p) => p && p.id === state.selectedPersonId)) {
+      state.selectedPersonId = null;
+    }
+
     listEl.innerHTML = state.people
       .map((person, idx) => {
         const isLockedPrincipal = idx === 0 || Boolean(person.locked);
-        const tilesHtml =
-          state.extraServices.length > 0
-            ? state.extraServices
-                .map((srv) => {
-                  const normal = Number(srv.normalPrice || 0);
-                  const discount = Number(srv.discountPrice != null ? srv.discountPrice : normal);
-                  const hasDisc = discount < normal - 0.001 && normal > 0;
-                  const pct = hasDisc ? Math.round(((normal - discount) / normal) * 100) : 0;
-                  const countForPerson = person.items.filter((x) => x.serviceId === srv.id).length;
-                  const selectedCls = countForPerson > 0 ? 'is-selected' : 'is-unselected';
-                  return `
-                    <button type="button" class="pkg-extra-tile ${selectedCls}" data-add-extra-tile="${escapeHtml(srv.id)}" data-person-id="${escapeHtml(person.id)}" title="Toca para agregar a ${escapeHtml(person.name || `Persona ${idx + 1}`)}">
-                      <div class="pkg-tile-top">
-                        <span class="pkg-tile-name">${escapeHtml(srv.name)}</span>
-                        ${
-                          hasDisc && pct > 0
-                            ? `<span class="pkg-tile-badge">-${pct}%</span>`
-                            : '<span class="pkg-tile-badge is-std">Adicional</span>'
-                        }
-                      </div>
-                      <div class="pkg-tile-price-box">
-                        ${
-                          hasDisc
-                            ? `<span class="pkg-tile-normal tabular">Normal ${formatMoney(normal)}</span>`
-                            : '<span class="pkg-tile-normal" style="text-decoration:none; font-weight:700;">Tarifa fija</span>'
-                        }
-                        <span class="pkg-tile-discount tabular">${formatMoney(discount)}</span>
-                      </div>
-                      <span class="pkg-tile-tap">${countForPerson > 0 ? `✓ Agregado (${countForPerson})` : '+ Tocar para agregar'}</span>
-                    </button>
-                  `;
-                })
-                .join('')
-            : '<div style="font-size:12px; color:var(--text-muted); padding:8px; background:var(--bg-elevated); border-radius:10px;">Configura servicios adicionales en el engrane ⚙️ de la esquina superior.</div>';
+        const isSelected = person.id === state.selectedPersonId;
 
         const itemsHtml =
           person.items.length > 0
@@ -617,28 +795,24 @@
                   `;
                 })
                 .join('')}</div>`
-            : '<div style="font-size:12px; color:var(--text-muted); padding:4px 2px;">Sin servicios adicionales agregados para esta persona.</div>';
+            : '<div style="font-size:12px; color:var(--text-muted); padding:4px 2px;">Toca esta tarjeta para activar los cuadritos de la izquierda y agregar servicios.</div>';
 
         const placeholder = isLockedPrincipal && isXv
           ? 'Nombre de la Quinceañera (Ej. Sofía)'
           : 'Nombre de la persona (Ej. Mamá, Dama, Invitada)';
 
         return `
-          <div class="pkg-person-card" data-person-card="${escapeHtml(person.id)}">
+          <div class="pkg-person-card ${isSelected ? 'is-active-person' : ''}" data-person-card="${escapeHtml(person.id)}">
             <div class="pkg-person-top">
               <span class="pkg-person-badge" title="${isLockedPrincipal ? 'Titular protegida (no eliminable)' : ''}">${isLockedPrincipal && isXv ? '👑' : idx + 1}</span>
               <input type="text" class="form-control" value="${escapeHtml(person.name)}" data-person-name="${escapeHtml(person.id)}" placeholder="${escapeHtml(placeholder)}" style="flex:1; height:36px;" />
+              <span class="pkg-person-select-pill">${isSelected ? '✓ Seleccionada (Verde)' : 'Tocar para agregar'}</span>
               ${
                 isLockedPrincipal
                   ? '<span class="badge badge-station" style="font-size:11px;">Titular fija</span>'
                   : `<button type="button" class="btn-danger-ghost" data-remove-person="${escapeHtml(person.id)}" title="Quitar persona">Eliminar</button>`
               }
             </div>
-            <div class="pkg-extra-tiles-label">
-              <span>Toca un cuadrito para agregar adicional</span>
-              <span>${state.extraServices.length} disponibles</span>
-            </div>
-            <div class="pkg-extra-tiles-grid">${tilesHtml}</div>
             <div class="pkg-added-tiles-label">
               <span>Agregados (${person.items.length})</span>
             </div>
@@ -649,6 +823,9 @@
       .join('');
 
     updateAddPersonButton();
+    if (!options.skipFloatingRender) {
+      renderFloatingExtrasPanel({ animateIn: Boolean(options.animateFloatingIn) });
+    }
     renderQuoteTotals();
   }
 
@@ -663,10 +840,23 @@
     const promoLabel = document.getElementById('pkg-quote-promo-label');
     const promoAmount = document.getElementById('pkg-quote-promo-amount');
     const promoBanner = document.getElementById('pkg-xv-promo-banner');
+    const homeRow = document.getElementById('pkg-quote-home-row');
+    const homeAmount = document.getElementById('pkg-quote-home-amount');
 
     if (nEl) nEl.textContent = formatMoney(totals.normalTotal);
     if (sEl) sEl.textContent = `-${formatMoney(totals.savings)}`;
     if (fEl) fEl.textContent = formatMoney(totals.finalTotal);
+
+    if (homeRow && homeAmount) {
+      if (totals.homeServiceFee > 0) {
+        homeRow.hidden = false;
+        homeRow.style.display = 'flex';
+        homeAmount.textContent = formatMoney(totals.homeServiceFee);
+      } else {
+        homeRow.hidden = true;
+        homeRow.style.display = 'none';
+      }
+    }
 
     if (promoRow && promoAmount) {
       if (totals.promoDiscount > 0) {
@@ -695,31 +885,41 @@
     }
   }
 
-  function renderDetailView() {
-    const pkg = getActivePackage();
+  function setMainViewVisibility(view) {
     const gridView = document.getElementById('pkg-grid-view');
     const detailView = document.getElementById('pkg-detail-view');
+    const salesView = document.getElementById('pkg-sales-view');
+    if (gridView) {
+      gridView.hidden = view !== 'grid';
+      gridView.style.display = view === 'grid' ? 'block' : 'none';
+    }
+    if (detailView) {
+      detailView.hidden = view !== 'detail';
+      detailView.style.display = view === 'detail' ? 'block' : 'none';
+    }
+    if (salesView) {
+      salesView.hidden = view !== 'sales';
+      salesView.style.display = view === 'sales' ? 'block' : 'none';
+    }
+  }
 
-    if (!pkg) {
-      if (gridView) {
-        gridView.hidden = false;
-        gridView.style.display = 'block';
-      }
-      if (detailView) {
-        detailView.hidden = true;
-        detailView.style.display = 'none';
-      }
+  function renderDetailView() {
+    if (state.activeView === 'sales') {
+      setMainViewVisibility('sales');
+      renderSalesView();
       return;
     }
 
-    if (gridView) {
-      gridView.hidden = true;
-      gridView.style.display = 'none';
+    const pkg = getActivePackage();
+
+    if (!pkg) {
+      state.activeView = 'grid';
+      setMainViewVisibility('grid');
+      return;
     }
-    if (detailView) {
-      detailView.hidden = false;
-      detailView.style.display = 'block';
-    }
+
+    state.activeView = 'detail';
+    setMainViewVisibility('detail');
 
     const photoSrc = getActivePhotoSrc(pkg);
     const badgeEl = document.getElementById('pkg-detail-active-badge');
@@ -730,6 +930,9 @@
     const priceRowEl = document.getElementById('pkg-detail-price-row');
     const incEl = document.getElementById('pkg-detail-includes');
     const chkBase = document.getElementById('chk-include-base-pkg');
+    const chkHome = document.getElementById('chk-home-service');
+    const homeWrap = document.getElementById('pkg-home-fee-wrap');
+    const homeFeeIn = document.getElementById('pkg-home-service-fee');
     const honLabel = document.getElementById('pkg-honoree-label');
 
     if (badgeEl) badgeEl.textContent = pkg.badge;
@@ -743,6 +946,14 @@
     if (priceRowEl) priceRowEl.innerHTML = buildPriceRowHtml(pkg.normalPrice, pkg.discountPrice);
     if (incEl) incEl.innerHTML = (pkg.includes || []).map((line) => `<li>${escapeHtml(line)}</li>`).join('');
     if (chkBase) chkBase.checked = state.includeBasePackage;
+    if (chkHome) chkHome.checked = Boolean(state.homeServiceEnabled);
+    if (homeWrap) {
+      homeWrap.hidden = !state.homeServiceEnabled;
+      homeWrap.style.display = state.homeServiceEnabled ? 'block' : 'none';
+    }
+    if (homeFeeIn && document.activeElement !== homeFeeIn) {
+      homeFeeIn.value = state.homeServiceFee > 0 ? String(state.homeServiceFee) : '';
+    }
     if (honLabel) {
       honLabel.textContent = pkg.id === 'xv' ? 'Nombre de la XV añera' : (pkg.id === 'boda' ? 'Nombre de la Novia' : 'Nombre de la Festejada');
     }
@@ -760,15 +971,20 @@
   function enterPackage(pkgId) {
     const pkg = state.packages.find((p) => p.id === pkgId);
     if (!pkg) return;
+    state.activeView = 'detail';
     state.activePkgId = pkg.id;
     state.includeBasePackage = true;
+    state.homeServiceEnabled = false;
+    state.homeServiceFee = 0;
     state.currentQuoteId = null;
+    state.selectedPersonId = null;
     const defaultLabel = pkg.id === 'boda' ? 'Novia / Titular' : (pkg.id === 'xv' ? 'Quinceañera' : 'Persona 1');
     state.people = [createInitialPerson(defaultLabel, true)];
     renderDetailView();
   }
 
   function returnToGridMenu() {
+    state.activeView = 'grid';
     state.activePkgId = null;
     renderAll();
   }
@@ -869,10 +1085,11 @@
     const clientBoxH = state.clientName || state.clientPhone || state.honoreeName ? 72 : 42;
     const basePkgH = state.includeBasePackage ? 58 : 0;
     const rowsH = peopleRows.reduce((acc, r) => acc + (r.type === 'person' ? 28 : 26), 0);
+    const homeRowH = totals.homeServiceFee > 0 ? 34 : 0;
     const promoH = totals.promoDiscount > 0 ? 34 : 0;
     const totalBoxH = 112;
     const footerH = 48;
-    const totalH = headerH + 14 + clientBoxH + 12 + basePkgH + rowsH + 14 + promoH + totalBoxH + footerH;
+    const totalH = headerH + 14 + clientBoxH + 12 + basePkgH + rowsH + 14 + homeRowH + promoH + totalBoxH + footerH;
 
     const canvas = document.createElement('canvas');
     canvas.width = width * scale;
@@ -997,6 +1214,21 @@
     });
 
     y += 10;
+    if (totals.homeServiceFee > 0) {
+      drawRoundedRect(ctx, padX, y, contentW, 28, 8);
+      ctx.fillStyle = '#fefce8';
+      ctx.fill();
+      ctx.strokeStyle = '#eab308';
+      ctx.stroke();
+      ctx.textAlign = 'left';
+      ctx.fillStyle = '#713f12';
+      ctx.font = '800 11.5px "Plus Jakarta Sans", Arial, sans-serif';
+      ctx.fillText('🏠 Servicio a domicilio', padX + 10, y + 18);
+      ctx.textAlign = 'right';
+      ctx.fillText(formatMoney(totals.homeServiceFee), width - padX - 10, y + 18);
+      y += homeRowH;
+    }
+
     if (totals.promoDiscount > 0) {
       drawRoundedRect(ctx, padX, y, contentW, 28, 8);
       ctx.fillStyle = '#ecfdf5';
@@ -1173,6 +1405,10 @@
       lines.push('', `*Servicios Adicionales:*`, ...peopleLines);
     }
 
+    if (totals.homeServiceFee > 0) {
+      lines.push(`🏠 *Servicio a domicilio:* ${formatMoney(totals.homeServiceFee)}`);
+    }
+
     lines.push('', `Precio Normal: ${formatMoney(totals.normalTotal)}`);
     if (totals.promoDiscount > 0) {
       lines.push(`🎁 *${totals.promoLabel}:* -${formatMoney(totals.promoDiscount)}`);
@@ -1292,6 +1528,8 @@
       pkgId: pkg.id,
       pkgTitle: pkg.title,
       includeBasePackage: state.includeBasePackage,
+      homeServiceEnabled: Boolean(state.homeServiceEnabled),
+      homeServiceFee: state.homeServiceEnabled ? Math.max(0, roundMoney(Number(state.homeServiceFee || 0))) : 0,
       clientPhone: state.clientPhone,
       clientName: state.clientName,
       honoreeName: state.honoreeName || (state.people[0] ? state.people[0].name : ''),
@@ -1320,8 +1558,11 @@
     const q = state.savedQuotes.find((x) => x && x.id === quoteId);
     if (!q) return;
     const pkg = state.packages.find((p) => p.id === q.pkgId) || state.packages[0];
+    state.activeView = 'detail';
     state.activePkgId = pkg ? pkg.id : q.pkgId;
     state.includeBasePackage = q.includeBasePackage !== false;
+    state.homeServiceEnabled = Boolean(q.homeServiceEnabled || Number(q.homeServiceFee || 0) > 0);
+    state.homeServiceFee = Math.max(0, roundMoney(Number(q.homeServiceFee || 0)));
     state.currentQuoteId = q.id;
     state.clientPhone = q.clientPhone || '';
     state.clientName = q.clientName || '';
@@ -1415,21 +1656,66 @@
   // CONTRATO AUTOCOMPLETADO + QR FIRMA Y FOTOS DE ROSTRO / CABELLO
   // =========================================================================
 
-  function buildContractQrUrl(contractId) {
+  function resolvePublicPageUrl(filename) {
     const isHttp = typeof window !== 'undefined' && window.location && (window.location.protocol === 'http:' || window.location.protocol === 'https:');
     const hostLower = (typeof window !== 'undefined' && window.location && String(window.location.hostname || '').toLowerCase()) || '';
     const isLocalHost = !hostLower || hostLower === 'localhost' || hostLower === '127.0.0.1' || hostLower === '0.0.0.0';
 
-    let baseUrl = `${KUBO_PUBLIC_BASE_URL}contrato-qr.html`;
+    let baseUrl = `${KUBO_PUBLIC_BASE_URL}${filename}`;
     if (isHttp && !isLocalHost) {
       try {
         const isMovil = String(window.location.pathname || '').toLowerCase().includes('/movil/');
-        baseUrl = new URL(isMovil ? '../contrato-qr.html' : 'contrato-qr.html', window.location.href).href.split('?')[0];
+        baseUrl = new URL(isMovil ? `../${filename}` : filename, window.location.href).href.split('?')[0];
       } catch {
-        baseUrl = `${KUBO_PUBLIC_BASE_URL}contrato-qr.html`;
+        baseUrl = `${KUBO_PUBLIC_BASE_URL}${filename}`;
       }
     }
-    return `${baseUrl}?c=${encodeURIComponent(contractId)}`;
+    return baseUrl;
+  }
+
+  function buildContractQrUrl(contractId) {
+    return `${resolvePublicPageUrl('contrato-qr.html')}?c=${encodeURIComponent(contractId)}`;
+  }
+
+  function buildClientPortalUrl(contractId) {
+    return `${resolvePublicPageUrl('mi-paquete.html')}?c=${encodeURIComponent(contractId)}`;
+  }
+
+  function buildClientPortalWhatsappMessage(ct, lastPayment) {
+    const portalUrl = buildClientPortalUrl(ct.id);
+    const total = roundMoney(Number(ct.finalTotal || 0));
+    const paid = roundMoney(Number(ct.paidInPkgBox || 0));
+    const pending = Math.max(0, roundMoney(total - paid));
+    const greetName = ct.clientName || ct.honoreeName || 'Clienta';
+    const lines = [
+      `✨ *Total Beauty Salón · ${ct.pkgTitle || 'Paquete'}* ✨`,
+      `Hola *${greetName}*, te compartimos el enlace de tu paquete (*${ct.folio || 'Contrato'}*) para que consultes tu contrato, el seguimiento e historial de tus pagos y toda la información de tu paquete${ct.honoreeName ? ` (*${ct.honoreeName}*)` : ''}:`,
+      '',
+      `💎 *Total del paquete:* ${formatMoney(total)} MXN`,
+      lastPayment && Number(lastPayment.amount || 0) > 0
+        ? `✅ *Pago recibido:* ${formatMoney(lastPayment.amount)} MXN (${lastPayment.method || 'Efectivo'})`
+        : '',
+      `💰 *Total abonado:* ${formatMoney(paid)} MXN`,
+      `⏳ *Saldo pendiente:* ${formatMoney(pending)} MXN`,
+      ct.eventDate ? `📅 *Fecha del evento:* ${formatDateDMY(ct.eventDate)}` : '',
+      '',
+      `🔗 *Ver mi contrato, paquete y pagos:*`,
+      portalUrl,
+    ].filter((l) => l !== '');
+    return { text: lines.join('\n'), portalUrl };
+  }
+
+  function openContractClientPortalWhatsapp(ct, lastPayment) {
+    if (!ct || !ct.id) return { waUrl: '', portalUrl: '' };
+    const { text, portalUrl } = buildClientPortalWhatsappMessage(ct, lastPayment);
+    const digits = normalizeWhatsappDigits(ct.clientPhone);
+    const waUrl = digits
+      ? `https://wa.me/${digits}?text=${encodeURIComponent(text)}`
+      : `https://wa.me/?text=${encodeURIComponent(text)}`;
+    if (typeof window !== 'undefined' && typeof window.open === 'function') {
+      window.open(waUrl, '_blank', 'noopener');
+    }
+    return { waUrl, portalUrl };
   }
 
   async function saveContractDirectToFirestore(contract) {
@@ -1532,8 +1818,40 @@
     const deposit = roundMoney(Number((ct && ct.depositAmount) || 0));
     const pending = Math.max(0, roundMoney(total - deposit));
 
+    // Fechas calculadas automáticamente por el sistema; liquidación máxima 1 semana (7 días) antes del evento
+    const eventKey = String((ct && ct.eventDate) || '').slice(0, 10);
+    const contractStartKey = ct && ct.contractDateIso
+      ? getLocalDateKey(new Date(ct.contractDateIso))
+      : getLocalDateKey(new Date());
+    const autoDeadline = /^\d{4}-\d{2}-\d{2}$/.test(eventKey)
+      ? addDaysToDateKey(eventKey, -7)
+      : '';
+
+    const autoDates = [];
+    if (autoDeadline) {
+      if (count === 1) {
+        autoDates.push(autoDeadline);
+      } else {
+        const span = diffDaysBetweenKeys(contractStartKey, autoDeadline);
+        if (span <= 0) {
+          for (let i = 0; i < count; i += 1) autoDates.push(autoDeadline);
+        } else {
+          for (let i = 1; i <= count; i += 1) {
+            const offset = i === count ? span : Math.max(0, Math.round((span * i) / count));
+            autoDates.push(addDaysToDateKey(contractStartKey, offset));
+          }
+        }
+      }
+      if (ct) {
+        ct.paymentDeadline = autoDeadline;
+        ct.paymentDates = [...autoDates];
+      }
+    }
+
     const eachBase = count > 0 ? Math.floor((pending / count) * 100) / 100 : pending;
-    const savedDates = Array.isArray(ct && ct.paymentDates) ? ct.paymentDates : [];
+    const savedDates = autoDates.length > 0
+      ? autoDates
+      : (Array.isArray(ct && ct.paymentDates) ? ct.paymentDates : []);
     const installments = [];
     let accumulated = 0;
     for (let i = 0; i < count; i += 1) {
@@ -1555,6 +1873,7 @@
       total,
       deposit,
       pending,
+      autoDeadline,
       totalDivided: count > 0 ? roundMoney(total / count) : total,
       pendingPerPayment: count > 0 ? roundMoney(pending / count) : pending,
       installments,
@@ -1573,6 +1892,7 @@
       name: srvName,
       included: 'Sí',
       date: '',
+      time: '',
       isManual: false,
     }));
 
@@ -1586,6 +1906,8 @@
         name: it.name,
         normalPrice: Number(it.normalPrice || 0),
         discountPrice: Number(it.discountPrice != null ? it.discountPrice : it.normalPrice || 0),
+        date: '',
+        time: '',
       })),
     }));
 
@@ -1595,7 +1917,12 @@
       ? existing.folio
       : `CT-${String(state.contracts.length + 1).padStart(4, '0')}`;
 
-    return {
+    const initialServiceLocation = (existing && existing.serviceLocation) || (state.homeServiceEnabled ? 'B' : 'A');
+    const initialHomeFee = existing && existing.homeServiceFee != null
+      ? Math.max(0, roundMoney(Number(existing.homeServiceFee || 0)))
+      : (state.homeServiceEnabled ? Math.max(0, roundMoney(Number(state.homeServiceFee || 0))) : 0);
+
+    const ct = {
       id: existing ? existing.id : `ct_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 5)}`,
       folio,
       quoteId: state.currentQuoteId || null,
@@ -1610,14 +1937,16 @@
       paymentOption: (existing && existing.paymentOption) || 'A',
       paymentDates: Array.isArray(existing && existing.paymentDates) ? [...existing.paymentDates] : ['', '', '', ''],
       paymentDeadline: (existing && existing.paymentDeadline) || '',
-      serviceLocation: (existing && existing.serviceLocation) || 'A',
+      serviceLocation: initialServiceLocation,
       clientAddress: (existing && existing.clientAddress) || '',
+      homeServiceFee: initialHomeFee,
       nailsNumber: (existing && existing.nailsNumber) || '#3',
       depositAmount: existing && existing.depositAmount != null ? Number(existing.depositAmount) : 1000,
       basePackagePrice: state.includeBasePackage ? totals.baseDiscount : 0,
       extrasFinalPrice: roundMoney(totals.extrasDiscount - totals.promoDiscount),
       promoDiscount: totals.promoDiscount,
       promoLabel: totals.promoLabel,
+      normalServicesTotal: roundMoney(totals.normalTotal - totals.homeServiceFee),
       normalTotal: totals.normalTotal,
       finalTotal: totals.finalTotal,
       savings: totals.savings,
@@ -1627,14 +1956,40 @@
       signatureDataUrl: (existing && existing.signatureDataUrl) || '',
       facePhotoDataUrl: (existing && existing.facePhotoDataUrl) || '',
       hairPhotoDataUrl: (existing && existing.hairPhotoDataUrl) || '',
+      payments: Array.isArray(existing && existing.payments) ? [...existing.payments] : [],
+      paidInPkgBox: Number((existing && existing.paidInPkgBox) || 0),
+      cashProcessed: Boolean(existing && existing.cashProcessed),
+      soldAt: (existing && existing.soldAt) || '',
       contractDateIso: (existing && existing.contractDateIso) || now.toISOString(),
       updatedAt: now.toISOString(),
       createdBy: activeUser.name || activeUser.username,
     };
+    return recalculateContractTotals(ct);
   }
 
-  function renderContractDocumentHtml(ct, options = {}) {
-    const forPrintOnly = Boolean(options.forPrintOnly);
+  function getEffectiveHomeFee(ct) {
+    if (!ct || ct.serviceLocation !== 'B') return 0;
+    return Math.max(0, roundMoney(Number(ct.homeServiceFee || 0)));
+  }
+
+  function recalculateContractTotals(ct) {
+    if (!ct) return ct;
+    const base = roundMoney(Number(ct.basePackagePrice || 0));
+    const extras = roundMoney(Number(ct.extrasFinalPrice || 0));
+    const homeFee = getEffectiveHomeFee(ct);
+    const prevHome = Math.max(0, roundMoney(Number(ct._appliedHomeFee || 0)));
+    const baseNormalRef = ct.normalServicesTotal != null
+      ? roundMoney(Number(ct.normalServicesTotal || 0))
+      : Math.max(0, roundMoney(Number(ct.normalTotal || 0) - prevHome));
+    ct.normalServicesTotal = baseNormalRef;
+    ct._appliedHomeFee = homeFee;
+    ct.normalTotal = roundMoney(baseNormalRef + homeFee);
+    ct.finalTotal = Math.max(0, roundMoney(base + extras + homeFee));
+    ct.savings = Math.max(0, roundMoney(ct.normalTotal - ct.finalTotal));
+    return ct;
+  }
+
+  function renderContractDocumentHtml(ct) {
     const dt = ct.contractDateIso ? new Date(ct.contractDateIso) : new Date();
     const dayStr = String(dt.getDate()).padStart(2, '0');
     const monthNames = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
@@ -1665,7 +2020,7 @@
         <tr>
           <td><strong>${schedule.count === 1 ? 'Pago único (1 sola exhibición)' : `Parcialidad ${inst.index} de ${schedule.count}`}</strong></td>
           <td class="tabular"><strong>${formatMoney(inst.amount)} MXN</strong></td>
-          <td class="tabular">${inst.date ? escapeHtml(formatDateDMY(inst.date)) : 'Por definir'}</td>
+          <td class="tabular">${inst.date ? escapeHtml(formatDateDMY(inst.date)) : 'Selecciona fecha del evento'}</td>
         </tr>
       `)
       .join('');
@@ -1675,20 +2030,26 @@
       const person = (ct.people && ct.people[i]) || null;
       const pName = person ? person.name : '';
       const items = (person && Array.isArray(person.items) ? person.items : []).slice(0, 6);
-      while (items.length < 6) items.push({ name: '', discountPrice: '' });
+      while (items.length < 6) items.push({ name: '', discountPrice: '', date: '', time: '' });
 
       extrasSlots.push(`
         <div class="pkg-contract-extras-person">
           <div><strong>${i + 1}. Nombre:</strong> <span class="pkg-fill-val" style="min-width:260px;">${escapeHtml(pName)}</span></div>
-          <div style="font-size:11.5px; margin-top:3px;">Servicios adicionales:</div>
+          <div style="font-size:11.5px; margin-top:3px;">Servicios adicionales (con fecha y hora):</div>
           <div class="pkg-contract-extras-grid">
             ${items
-              .map((it) => `
-                <div class="pkg-contract-extra-row">
-                  <span>${escapeHtml(it.name || '')}</span>
-                  <strong class="tabular">${it.discountPrice !== '' ? formatMoney(it.discountPrice) : '$_______'}</strong>
-                </div>
-              `)
+              .map((it) => {
+                const whenParts = [];
+                if (it.date) whenParts.push(formatDateDMY(it.date));
+                if (it.time) whenParts.push(formatTime12hStr(it.time));
+                const whenTxt = whenParts.length ? ` <small style="color:#6b7280;">(${escapeHtml(whenParts.join(' '))})</small>` : '';
+                return `
+                  <div class="pkg-contract-extra-row">
+                    <span>${escapeHtml(it.name || '')}${whenTxt}</span>
+                    <strong class="tabular">${it.discountPrice !== '' ? formatMoney(it.discountPrice) : '$_______'}</strong>
+                  </div>
+                `;
+              })
               .join('')}
           </div>
         </div>
@@ -1701,36 +2062,12 @@
         const displayTitle = idx === 0 && /uñas/i.test(row.name)
           ? `Uñas acrílicas ${escapeHtml(ct.nailsNumber || '#___')}`
           : escapeHtml(row.name);
-        if (forPrintOnly) {
-          return `
-            <tr>
-              <td>${displayTitle}</td>
-              <td style="text-align:center;"><strong>${isIncluded ? 'Sí' : 'No'}</strong></td>
-              <td style="text-align:center;" class="tabular">${isIncluded ? (row.date ? escapeHtml(formatDateDMY(row.date)) : 'Por agendar') : 'No incluido'}</td>
-            </tr>
-          `;
-        }
         return `
           <tr>
-            <td>
-              <div style="display:flex; align-items:center; justify-content:space-between; gap:6px;">
-                <span>${displayTitle}</span>
-                ${row.isManual ? `<button type="button" class="btn-danger-ghost pkg-no-print" data-del-anexo-row="${idx}" title="Quitar servicio manual" style="padding:0 6px;">×</button>` : ''}
-              </div>
-            </td>
-            <td style="text-align:center;">
-              <select class="form-control" data-anexo-included="${idx}" style="height:28px; font-size:11.5px; padding:2px 6px;">
-                <option value="Sí" ${isIncluded ? 'selected' : ''}>Sí</option>
-                <option value="No" ${!isIncluded ? 'selected' : ''}>No</option>
-              </select>
-            </td>
-            <td style="text-align:center;">
-              ${
-                isIncluded
-                  ? `<input type="date" class="form-control tabular" data-anexo-date="${idx}" value="${escapeHtml(row.date || '')}" style="height:28px; font-size:11.5px; text-align:center;" />`
-                  : '<span style="color:#9ca3af; font-size:11.5px;">No incluido</span>'
-              }
-            </td>
+            <td>${displayTitle}</td>
+            <td style="text-align:center;"><strong>${isIncluded ? 'Sí' : 'No'}</strong></td>
+            <td style="text-align:center;" class="tabular">${isIncluded ? (row.date ? escapeHtml(formatDateDMY(row.date)) : 'Por agendar') : 'No incluido'}</td>
+            <td style="text-align:center;" class="tabular">${isIncluded ? (row.time ? escapeHtml(formatTime12hStr(row.time)) : 'Por definir') : '—'}</td>
           </tr>
         `;
       })
@@ -1824,7 +2161,8 @@
         <span><strong>${locBCheck} Opción B: Domicilio del cliente</strong></span><br/>
         ${
           ct.serviceLocation === 'B'
-            ? `Domicilio completo: <span class="pkg-fill-val" style="min-width:280px;">${escapeHtml(ct.clientAddress)}</span><br/>`
+            ? `Domicilio completo: <span class="pkg-fill-val" style="min-width:280px;">${escapeHtml(ct.clientAddress)}</span><br/>
+               Costo servicio a domicilio: <strong class="tabular">${formatMoney(getEffectiveHomeFee(ct))} MXN</strong><br/>`
             : ''
         }
         <strong>2.</strong> EL/LA CLIENTE se compromete a presentarse puntualmente en las fechas y horarios previamente establecidos.<br/>
@@ -1867,6 +2205,7 @@
         <div><strong>Paquete contratado:</strong> ${escapeHtml(ct.pkgTitle)}.</div>
         <div><strong>Precio del paquete:</strong> <span class="tabular">${formatMoney(ct.basePackagePrice)}</span> MXN.</div>
         <div><strong>Precio de servicios adicionales:</strong> <span class="tabular">${formatMoney(ct.extrasFinalPrice)}</span> MXN.${ct.promoDiscount > 0 ? ` <em>(Incluye bono promoción XV Años de -${formatMoney(ct.promoDiscount)})</em>` : ''}</div>
+        ${getEffectiveHomeFee(ct) > 0 ? `<div><strong>Servicio a domicilio:</strong> <span class="tabular">${formatMoney(getEffectiveHomeFee(ct))}</span> MXN.</div>` : ''}
         <div><strong>Total del contrato:</strong> <strong class="tabular">${formatMoney(ct.finalTotal)} MXN</strong>.</div>
         <div><strong>Anticipo:</strong> <span class="tabular">${formatMoney(ct.depositAmount)}</span> MXN.</div>
         <div><strong>Saldo pendiente:</strong> <strong class="tabular">${formatMoney(pendingBalance)} MXN</strong> (${escapeHtml(schedule.label)} · ${formatMoney(schedule.pendingPerPayment)} por pago).</div>
@@ -1884,7 +2223,7 @@
           <div class="pkg-sign-slot-img">
             <img src="${escapeHtml(logoSrc)}" alt="Sello Total Beauty" style="opacity:0.85; max-height:60px;" />
           </div>
-          <div class="pkg-sign-line">Nombre y Firma<br/>TOTAL BEAUTY SALÓN Y ACADEMIA</div>
+          <div class="pkg-sign-line">Sello<br/>TOTAL BEAUTY SALÓN Y ACADEMIA</div>
         </div>
         <div>
           <div class="pkg-sign-slot-img">
@@ -1905,32 +2244,15 @@
         <thead>
           <tr>
             <th>Servicio</th>
-            <th style="width:92px;">Incluido</th>
-            <th style="width:170px;">Fecha Servicio</th>
+            <th style="width:76px;">Incluido</th>
+            <th style="width:120px;">Fecha Servicio</th>
+            <th style="width:110px;">Hora Servicio</th>
           </tr>
         </thead>
         <tbody>
           ${anexoRowsHtml}
         </tbody>
       </table>
-
-      ${
-        forPrintOnly
-          ? ''
-          : `
-            <div class="pkg-anexo-manual-bar pkg-no-print">
-              <div class="form-group" style="margin:0;">
-                <label class="form-label" for="ct-anexo-manual-name">Agregar servicio manual a Anexo 1 (se marcará Incluido: Sí)</label>
-                <input type="text" class="form-control" id="ct-anexo-manual-name" placeholder="Ej. Retoque de pestañas o Tratamiento capilar" />
-              </div>
-              <div class="form-group" style="margin:0;">
-                <label class="form-label" for="ct-anexo-manual-date">Fecha Servicio</label>
-                <input type="date" class="form-control tabular" id="ct-anexo-manual-date" />
-              </div>
-              <button type="button" class="btn btn-primary btn-sm" id="btn-ct-add-anexo-manual" style="height:38px;">+ Agregar a Anexo 1</button>
-            </div>
-          `
-      }
 
       <h4 style="margin-top:16px;">EVIDENCIA VISUAL (${festejadaLabel})</h4>
       <div class="pkg-contract-photos-grid">
@@ -1959,23 +2281,120 @@
     if (!box) return;
     const sched = computePaymentSchedule(ct);
     const itemsHtml = sched.installments
-      .map((inst, idx) => `
+      .map((inst) => `
         <div class="pkg-pay-installment-card">
           <div style="display:flex; justify-content:space-between; align-items:center; gap:6px;">
             <strong>${sched.count === 1 ? 'Pago único' : `Pago ${inst.index} de ${sched.count}`}</strong>
             <strong class="tabular" style="color:var(--accent-primary);">${formatMoney(inst.amount)}</strong>
           </div>
-          <input type="date" class="form-control tabular" data-pay-date="${idx}" value="${escapeHtml(inst.date || '')}" style="height:32px; font-size:12px;" />
+          <div class="tabular" style="font-size:12px; font-weight:700; color:${inst.date ? '#15803d' : '#9ca3af'};">
+            📅 ${inst.date ? escapeHtml(formatDateDMY(inst.date)) : 'Selecciona Fecha del evento'}
+          </div>
         </div>
       `)
       .join('');
 
     box.innerHTML = `
       <div style="display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:8px; font-size:12px;">
-        <span><strong>${escapeHtml(sched.label)}:</strong> Saldo a liquidar <strong class="tabular">${formatMoney(sched.pending)}</strong> ÷ ${sched.count} = <strong class="tabular" style="color:#15803d;">${formatMoney(sched.pendingPerPayment)} c/u</strong></span>
-        <span style="color:var(--text-muted);" class="tabular">(Total ${formatMoney(sched.total)} ÷ ${sched.count} = ${formatMoney(sched.totalDivided)})</span>
+        <span><strong>${escapeHtml(sched.label)}:</strong> Saldo <strong class="tabular">${formatMoney(sched.pending)}</strong> ÷ ${sched.count} = <strong class="tabular" style="color:#15803d;">${formatMoney(sched.pendingPerPayment)} c/u</strong></span>
+        <span style="color:var(--text-muted); font-size:11.5px;">${sched.autoDeadline ? `Liquidación máx.: ${escapeHtml(formatDateDMY(sched.autoDeadline))} (7 días antes)` : 'Define la fecha del evento para generar fechas automáticas'}</span>
       </div>
       <div class="pkg-pay-schedule-grid">${itemsHtml}</div>
+    `;
+  }
+
+  function renderExtrasScheduleForm(ct) {
+    const el = document.getElementById('ct-extras-schedule-editor');
+    if (!el) return;
+    const peopleWithExtras = (ct.people || [])
+      .map((p, pIdx) => ({ p, pIdx }))
+      .filter(({ p }) => p && Array.isArray(p.items) && p.items.length > 0);
+
+    if (peopleWithExtras.length === 0) {
+      el.innerHTML = `
+        <h4 class="pkg-subform-title">🗓️ Fecha y Hora de Servicios Adicionales (Cláusula Octava)</h4>
+        <div style="font-size:12px; color:var(--text-muted);">No se agregaron servicios adicionales en esta cotización.</div>
+      `;
+      return;
+    }
+
+    const blocksHtml = peopleWithExtras
+      .map(({ p, pIdx }) => {
+        const rowsHtml = p.items
+          .map((it, iIdx) => `
+            <div class="pkg-extra-sched-row">
+              <div>
+                <strong>${escapeHtml(it.name)}</strong>
+                <span class="tabular" style="color:var(--accent-primary); margin-left:6px; font-weight:700;">${formatMoney(it.discountPrice)}</span>
+              </div>
+              <input type="date" class="form-control tabular" data-extra-date="${pIdx}:${iIdx}" value="${escapeHtml(it.date || '')}" aria-label="Fecha servicio adicional" style="height:32px; font-size:12px;" />
+              <input type="time" class="form-control tabular" data-extra-time="${pIdx}:${iIdx}" value="${escapeHtml(it.time || '')}" aria-label="Hora servicio adicional" style="height:32px; font-size:12px;" />
+            </div>
+          `)
+          .join('');
+        return `
+          <div style="margin-bottom:8px;">
+            <div style="font-size:12px; font-weight:800; color:var(--text-secondary); margin-bottom:4px;">👤 ${pIdx + 1}. ${escapeHtml(p.name)}</div>
+            ${rowsHtml}
+          </div>
+        `;
+      })
+      .join('');
+
+    el.innerHTML = `
+      <h4 class="pkg-subform-title">🗓️ Fecha y Hora de Servicios Adicionales (Cláusula Octava · Hasta 8 Personas)</h4>
+      ${blocksHtml}
+    `;
+  }
+
+  function renderAnexoFormEditor(ct) {
+    const el = document.getElementById('ct-anexo-form-editor');
+    if (!el) return;
+    const rowsHtml = (ct.anexoRows || [])
+      .map((row, idx) => {
+        const isInc = String(row.included || 'Sí') !== 'No';
+        const displayTitle = idx === 0 && /uñas/i.test(row.name)
+          ? `Uñas acrílicas ${escapeHtml(ct.nailsNumber || '#___')}`
+          : escapeHtml(row.name);
+        return `
+          <div class="pkg-anexo-form-row">
+            <div style="display:flex; align-items:center; justify-content:space-between; gap:6px;">
+              <strong>${displayTitle}</strong>
+              ${row.isManual ? `<button type="button" class="btn-danger-ghost" data-del-anexo-row="${idx}" title="Quitar servicio manual" style="padding:0 6px;">×</button>` : ''}
+            </div>
+            <select class="form-control" data-anexo-included="${idx}" style="height:32px; font-size:12px; padding:2px 6px;">
+              <option value="Sí" ${isInc ? 'selected' : ''}>Sí</option>
+              <option value="No" ${!isInc ? 'selected' : ''}>No</option>
+            </select>
+            ${
+              isInc
+                ? `<input type="date" class="form-control tabular" data-anexo-date="${idx}" value="${escapeHtml(row.date || '')}" style="height:32px; font-size:12px;" />
+                   <input type="time" class="form-control tabular" data-anexo-time="${idx}" value="${escapeHtml(row.time || '')}" style="height:32px; font-size:12px;" />`
+                : '<span style="grid-column:span 2; font-size:12px; color:var(--text-muted); text-align:center;">No incluido (sin fecha ni hora)</span>'
+            }
+          </div>
+        `;
+      })
+      .join('');
+
+    el.innerHTML = `
+      <h4 class="pkg-subform-title">📋 ANEXO 1 · Programación de Servicios (Incluido, Fecha y Hora)</h4>
+      ${rowsHtml}
+      <div class="pkg-anexo-manual-bar">
+        <div class="form-group" style="margin:0;">
+          <label class="form-label" for="ct-anexo-manual-name">Agregar servicio manual (Incluido: Sí)</label>
+          <input type="text" class="form-control" id="ct-anexo-manual-name" placeholder="Ej. Retoque de pestañas o Tratamiento" style="height:34px;" />
+        </div>
+        <div class="form-group" style="margin:0;">
+          <label class="form-label" for="ct-anexo-manual-date">Fecha</label>
+          <input type="date" class="form-control tabular" id="ct-anexo-manual-date" style="height:34px;" />
+        </div>
+        <div class="form-group" style="margin:0;">
+          <label class="form-label" for="ct-anexo-manual-time">Hora</label>
+          <input type="time" class="form-control tabular" id="ct-anexo-manual-time" style="height:34px;" />
+        </div>
+        <button type="button" class="btn btn-primary btn-sm" id="btn-ct-add-anexo-manual" style="height:34px;">+ Agregar</button>
+      </div>
     `;
   }
 
@@ -2007,6 +2426,7 @@
   function renderContractModalContent() {
     const ct = state.activeContract;
     if (!ct) return;
+    recalculateContractTotals(ct);
 
     const subEl = document.getElementById('pkg-contract-folio-sub');
     if (subEl) subEl.textContent = `${ct.folio} · ${ct.pkgTitle} · Total ${formatMoney(ct.finalTotal)} MXN`;
@@ -2025,9 +2445,9 @@
     setVal('ct-event-place', ct.eventPlace || '');
     setVal('ct-deposit', ct.depositAmount != null ? String(ct.depositAmount) : '1000');
     setVal('ct-payment-option', ct.paymentOption || 'A');
-    setVal('ct-payment-deadline', ct.paymentDeadline || '');
     setVal('ct-service-location', ct.serviceLocation || 'A');
     setVal('ct-client-address', ct.clientAddress || '');
+    setVal('ct-home-service-fee', Number(ct.homeServiceFee || 0) > 0 ? String(ct.homeServiceFee) : '');
     setVal('ct-nails-number', ct.nailsNumber || '#3');
 
     const isHomeService = ct.serviceLocation === 'B';
@@ -2038,9 +2458,12 @@
     }
 
     renderPaymentScheduleEditor(ct);
+    setVal('ct-payment-deadline', ct.paymentDeadline || '');
+    renderExtrasScheduleForm(ct);
+    renderAnexoFormEditor(ct);
 
     const paperEl = document.getElementById('pkg-contract-paper');
-    if (paperEl) paperEl.innerHTML = renderContractDocumentHtml(ct, { forPrintOnly: false });
+    if (paperEl) paperEl.innerHTML = renderContractDocumentHtml(ct);
 
     const qrUrl = buildContractQrUrl(ct.id);
     const qrUrlEl = document.getElementById('pkg-contract-qr-url');
@@ -2056,7 +2479,432 @@
       }
     }
 
+    const cashAmtEl = document.getElementById('ct-cash-amount');
+    if (cashAmtEl && document.activeElement !== cashAmtEl && !cashAmtEl.value) {
+      cashAmtEl.value = String(ct.depositAmount != null ? ct.depositAmount : 1000);
+    }
+
     updateContractMediaStatusUi(ct);
+    updateContractCashPanelUi(ct);
+  }
+
+  function hasAllContractMediaRequirements(ct) {
+    return Boolean(ct && ct.signatureDataUrl && ct.facePhotoDataUrl && ct.hairPhotoDataUrl);
+  }
+
+  function updateContractCashPanelUi(ct) {
+    const reqEl = document.getElementById('ct-cash-req-status');
+    const procBtn = document.getElementById('btn-contract-process-cash');
+    const paidEl = document.getElementById('ct-cash-paid-info');
+    if (!ct) return;
+
+    const missing = [];
+    if (!ct.signatureDataUrl) missing.push('Firma');
+    if (!ct.facePhotoDataUrl) missing.push('Foto Rostro');
+    if (!ct.hairPhotoDataUrl) missing.push('Foto Cabello');
+    const ready = missing.length === 0;
+
+    if (reqEl) {
+      reqEl.style.color = ready ? '#15803d' : '#b91c1c';
+      reqEl.textContent = ready
+        ? '✓ Firma y 2 fotos completas. Listo para ingresar a Caja Paquetes.'
+        : `Falta: ${missing.join(', ')}. Obligatorio completar para procesar.`;
+    }
+    if (procBtn) procBtn.disabled = !ready;
+    if (paidEl) {
+      const paid = roundMoney(Number(ct.paidInPkgBox || 0));
+      paidEl.textContent = paid > 0
+        ? `Registrado en Caja Paquetes para este contrato: ${formatMoney(paid)} MXN`
+        : 'Este dinero entra exclusivamente a Caja Paquetes.';
+    }
+  }
+
+  function getPkgCashSummarySafe() {
+    if (window.TBCashLedger && typeof window.TBCashLedger.computePaquetesBoxSummary === 'function') {
+      return window.TBCashLedger.computePaquetesBoxSummary();
+    }
+    const moves = loadJsonArray('tb_pkg_cash_moves');
+    let totalIngresos = 0;
+    let totalRetiros = 0;
+    moves.forEach((m) => {
+      if (!m) return;
+      const amt = roundMoney(Number(m.amount || 0));
+      if (m.type === 'retiro') totalRetiros = roundMoney(totalRetiros + amt);
+      else totalIngresos = roundMoney(totalIngresos + amt);
+    });
+    return {
+      totalIngresos,
+      totalRetiros,
+      saldoActual: Math.max(0, roundMoney(totalIngresos - totalRetiros)),
+      moves,
+    };
+  }
+
+  function renderPkgCashBadge() {
+    // El saldo de Caja Paquetes NO se muestra en el botón de inicio; solo al abrir el modal Caja
+    const btnEl = document.getElementById('btn-pkg-cash-box');
+    if (btnEl && btnEl.textContent.includes('$')) {
+      btnEl.textContent = '💰 Caja';
+    }
+  }
+
+  function renderPkgCashModalContent() {
+    const sum = getPkgCashSummarySafe();
+    const balEl = document.getElementById('pkg-cash-balance');
+    const incEl = document.getElementById('pkg-cash-incomes');
+    const wdEl = document.getElementById('pkg-cash-withdrawals');
+    if (balEl) balEl.textContent = formatMoney(sum.saldoActual);
+    if (incEl) incEl.textContent = formatMoney(sum.totalIngresos);
+    if (wdEl) wdEl.textContent = formatMoney(sum.totalRetiros);
+
+    const isPriv = activeUser.role === 'Administrador' || activeUser.role === 'Gerente';
+    const guardEl = document.getElementById('pkg-withdraw-guard-msg');
+    const fieldsEl = document.getElementById('pkg-withdraw-form-fields');
+    const submitBtn = document.getElementById('btn-pkg-withdraw-submit');
+    if (guardEl) guardEl.hidden = isPriv;
+    if (fieldsEl) fieldsEl.style.display = isPriv ? 'grid' : 'none';
+    if (submitBtn) submitBtn.disabled = !isPriv;
+
+    const listEl = document.getElementById('pkg-cash-moves-list');
+    if (listEl) {
+      const moves = sum.moves || [];
+      if (moves.length === 0) {
+        listEl.innerHTML = '<div style="padding:14px; text-align:center; color:var(--text-muted); font-size:13px;">Aún no hay movimientos en Caja Paquetes.</div>';
+      } else {
+        listEl.innerHTML = moves
+          .slice(0, 40)
+          .map((m) => {
+            const isOut = m.type === 'retiro';
+            return `
+              <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; padding:10px 12px; border-radius:10px; border:1px solid var(--border-subtle); background:${isOut ? '#fff7f7' : '#f4fff7'}; margin-bottom:8px;">
+                <div>
+                  <div style="font-size:13px; font-weight:800; color:${isOut ? '#991b1b' : '#14532d'};">${isOut ? '📤 Retiro / Traspaso' : '📥 Ingreso de Paquete'} · ${escapeHtml(m.method || 'Efectivo')}</div>
+                  <div style="font-size:12px; color:var(--text-secondary);">${escapeHtml(m.concept || '')} ${m.destinationLabel ? `→ <strong>${escapeHtml(m.destinationLabel)}</strong>` : ''}</div>
+                  <div style="font-size:11px; color:var(--text-muted);">${escapeHtml(formatDateDMY(m.dateKey))} · ${escapeHtml(m.registeredByName || '')}</div>
+                </div>
+                <strong class="tabular" style="font-size:15px; color:${isOut ? '#b91c1c' : '#15803d'};">${isOut ? '-' : '+'}${formatMoney(m.amount)}</strong>
+              </div>
+            `;
+          })
+          .join('');
+      }
+    }
+    renderPkgCashBadge();
+  }
+
+  function openPkgCashModal() {
+    renderPkgCashModalContent();
+    const m = document.getElementById('pkg-cash-modal');
+    if (m) m.classList.add('open');
+  }
+
+  function closePkgCashModal() {
+    const m = document.getElementById('pkg-cash-modal');
+    if (m) m.classList.remove('open');
+  }
+
+  function formatCurrent12hTime(d) {
+    const h24 = d.getHours();
+    const min = String(d.getMinutes()).padStart(2, '0');
+    const ampm = h24 >= 12 ? 'PM' : 'AM';
+    const h12 = h24 % 12 || 12;
+    return `${String(h12).padStart(2, '0')}:${min} ${ampm}`;
+  }
+
+  async function recordPackageContractPayment(ct, amountRaw, methodRaw, customConcept) {
+    if (!ct) return { ok: false, error: 'No hay contrato válido.' };
+    recalculateContractTotals(ct);
+    const amount = roundMoney(Number(amountRaw || 0));
+    const method = String(methodRaw || 'Efectivo');
+    if (amount <= 0) {
+      return { ok: false, error: 'Ingresa un monto mayor a $0.00 para registrar el pago.' };
+    }
+
+    const res = window.TBCashLedger && typeof window.TBCashLedger.recordPaquetesIncome === 'function'
+      ? window.TBCashLedger.recordPaquetesIncome({
+          amount,
+          method,
+          contractId: ct.id,
+          contractFolio: ct.folio,
+          clientName: ct.clientName,
+          concept: customConcept || `Pago contrato ${ct.folio} (${ct.clientName || ct.pkgTitle})`,
+        }, activeUser)
+      : { ok: false, error: 'TBCashLedger no disponible.' };
+
+    if (!res.ok) return res;
+
+    const now = new Date();
+    const nowIso = now.toISOString();
+    if (!Array.isArray(ct.payments)) ct.payments = [];
+    const paymentEntry = {
+      id: genId('pkgpay'),
+      amount,
+      method,
+      dateIso: nowIso,
+      dateKey: getLocalDateKey(now),
+      timeLabel: formatCurrent12hTime(now),
+      concept: customConcept || (ct.payments.length === 0 ? 'Anticipo inicial' : `Abono #${ct.payments.length + 1}`),
+      registeredByName: activeUser.name || activeUser.username || 'Sistema',
+      cashMoveId: res.move && res.move.id ? res.move.id : null,
+    };
+    ct.payments.push(paymentEntry);
+    const sumPayments = ct.payments.reduce((acc, p) => roundMoney(acc + Number((p && p.amount) || 0)), 0);
+    ct.paidInPkgBox = Math.max(sumPayments, roundMoney(Number(ct.paidInPkgBox || 0) + amount));
+    ct.cashProcessed = true;
+    ct.soldAt = ct.soldAt || nowIso;
+    ct.updatedAt = nowIso;
+
+    const idx = state.contracts.findIndex((x) => x && x.id === ct.id);
+    if (idx >= 0) state.contracts[idx] = { ...ct };
+    else state.contracts.unshift({ ...ct });
+    if (state.activeContract && state.activeContract.id === ct.id) {
+      state.activeContract = { ...ct };
+    }
+    saveContractsCollection();
+    await saveContractDirectToFirestore(ct);
+    return { ...res, payment: paymentEntry, contract: ct };
+  }
+
+  function getSoldPackageContracts() {
+    return state.contracts
+      .filter((ct) => ct && (ct.cashProcessed || Number(ct.paidInPkgBox || 0) > 0 || (Array.isArray(ct.payments) && ct.payments.length > 0)))
+      .slice()
+      .sort((a, b) => String((b && (b.soldAt || b.updatedAt || b.contractDateIso)) || '').localeCompare(String((a && (a.soldAt || a.updatedAt || a.contractDateIso)) || '')));
+  }
+
+  function renderSalesView() {
+    const listEl = document.getElementById('pkg-sales-list');
+    const countEl = document.getElementById('pkg-sales-count');
+    const collectedEl = document.getElementById('pkg-sales-collected');
+    const pendingEl = document.getElementById('pkg-sales-pending');
+    if (!listEl) return;
+
+    const soldAll = getSoldPackageContracts().map((ct) => recalculateContractTotals(ct));
+    let totalCollected = 0;
+    let totalPending = 0;
+    soldAll.forEach((ct) => {
+      const total = roundMoney(Number(ct.finalTotal || 0));
+      const paid = roundMoney(Number(ct.paidInPkgBox || 0));
+      const pend = Math.max(0, roundMoney(total - paid));
+      totalCollected = roundMoney(totalCollected + paid);
+      totalPending = roundMoney(totalPending + pend);
+    });
+
+    if (countEl) countEl.textContent = String(soldAll.length);
+    if (collectedEl) collectedEl.textContent = formatMoney(totalCollected);
+    if (pendingEl) pendingEl.textContent = formatMoney(totalPending);
+
+    const searchEl = document.getElementById('pkg-sales-search');
+    const q = String((searchEl && searchEl.value) || '').trim().toLowerCase();
+
+    const filtered = soldAll.filter((ct) => {
+      const total = roundMoney(Number(ct.finalTotal || 0));
+      const paid = roundMoney(Number(ct.paidInPkgBox || 0));
+      const pend = Math.max(0, roundMoney(total - paid));
+      if (state.salesFilter === 'pending' && pend <= 0.01) return false;
+      if (state.salesFilter === 'paid' && pend > 0.01) return false;
+      if (!q) return true;
+      const hay = `${ct.folio || ''} ${ct.clientName || ''} ${ct.clientPhone || ''} ${ct.honoreeName || ''} ${ct.pkgTitle || ''}`.toLowerCase();
+      return hay.includes(q);
+    });
+
+    if (filtered.length === 0) {
+      listEl.innerHTML = '<div class="pkg-card-panel" style="text-align:center; padding:26px; color:var(--text-muted); font-size:13.5px;">Aún no hay ventas de paquetes registradas con este filtro. Al procesar un pago en el contrato pasará automáticamente aquí para dar seguimiento a sus pagos.</div>';
+      return;
+    }
+
+    listEl.innerHTML = filtered
+      .map((ct) => {
+        const total = roundMoney(Number(ct.finalTotal || 0));
+        const paid = roundMoney(Number(ct.paidInPkgBox || 0));
+        const pending = Math.max(0, roundMoney(total - paid));
+        const pct = total > 0 ? Math.min(100, Math.round((paid / total) * 100)) : 100;
+        const isPaidFull = pending <= 0.01;
+        const sched = computePaymentSchedule(ct);
+        const homeFee = getEffectiveHomeFee(ct);
+        const payments = Array.isArray(ct.payments) ? ct.payments : [];
+
+        // Determinar parcialidades cubiertas considerando que paid incluye el anticipo inicial
+        let remainingAfterDeposit = Math.max(0, roundMoney(paid - roundMoney(Number(ct.depositAmount || 0))));
+        const schedHtml = sched.installments
+          .map((inst) => {
+            const covered = remainingAfterDeposit >= inst.amount - 0.01;
+            if (covered) remainingAfterDeposit = Math.max(0, roundMoney(remainingAfterDeposit - inst.amount));
+            return `
+              <div style="display:flex; justify-content:space-between; align-items:center; gap:6px; font-size:12px; padding:4px 0; border-bottom:1px dashed var(--border-subtle);">
+                <span>${sched.count === 1 ? 'Pago único' : `Parcialidad ${inst.index}/${sched.count}`} · ${inst.date ? escapeHtml(formatDateDMY(inst.date)) : 'Por definir'}</span>
+                <span class="tabular" style="font-weight:800; color:${covered ? '#15803d' : '#b45309'};">${formatMoney(inst.amount)} ${covered ? '✓' : '⏳'}</span>
+              </div>
+            `;
+          })
+          .join('');
+
+        const histHtml = payments.length > 0
+          ? payments
+              .slice()
+              .reverse()
+              .map((p) => `
+                <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; font-size:12px; padding:5px 0; border-bottom:1px dashed var(--border-subtle);">
+                  <div>
+                    <strong>${escapeHtml(p.concept || 'Pago')}</strong> · ${escapeHtml(p.method || 'Efectivo')}
+                    <div style="font-size:11px; color:var(--text-muted);">${escapeHtml(formatDateDMY(p.dateKey))} ${escapeHtml(p.timeLabel || '')} · ${escapeHtml(p.registeredByName || '')}</div>
+                  </div>
+                  <strong class="tabular" style="color:#15803d;">+${formatMoney(p.amount)}</strong>
+                </div>
+              `)
+              .join('')
+          : '<div style="font-size:12px; color:var(--text-muted);">Sin historial detallado.</div>';
+
+        const defaultNextPay = pending > 0 ? Math.min(pending, sched.pendingPerPayment > 0 ? sched.pendingPerPayment : pending) : 0;
+
+        return `
+          <article class="pkg-sale-card ${state.highlightedSaleId === ct.id ? 'is-highlighted' : ''}" data-sale-card="${escapeHtml(ct.id)}">
+            <div class="pkg-sale-head">
+              <div>
+                <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom:4px;">
+                  <strong class="tabular" style="font-size:16px;">${escapeHtml(ct.folio || 'Contrato')}</strong>
+                  <span class="badge ${isPaidFull ? 'badge-paid' : 'badge-station'}">${isPaidFull ? '✓ Liquidado' : '⏳ Saldo Pendiente'}</span>
+                  <span style="font-size:12.5px; font-weight:700; color:var(--accent-primary);">${escapeHtml(ct.pkgTitle || 'Paquete')}</span>
+                </div>
+                <div style="font-size:13.5px; font-weight:800;">${escapeHtml(ct.clientName || 'Sin contratante')} · <span class="tabular">${escapeHtml(ct.clientPhone || 'Sin teléfono')}</span></div>
+                <div style="font-size:12px; color:var(--text-secondary);">
+                  ${ct.honoreeName ? `👑 Festejada: <strong>${escapeHtml(ct.honoreeName)}</strong> · ` : ''}
+                  ${ct.eventDate ? `📅 Evento: <strong>${escapeHtml(formatDateDMY(ct.eventDate))}</strong> · ` : ''}
+                  ${ct.serviceLocation === 'B' ? `🏠 A domicilio (${formatMoney(homeFee)})` : '📍 En Salón'}
+                </div>
+              </div>
+              <div style="text-align:right;">
+                <div style="font-size:11px; font-weight:700; color:var(--text-muted);">PROGRESO DE PAGO</div>
+                <strong class="tabular" style="font-size:18px; color:${isPaidFull ? '#15803d' : 'var(--accent-primary)'};">${pct}%</strong>
+              </div>
+            </div>
+
+            <div class="pkg-sale-progress"><div style="width:${pct}%;"></div></div>
+
+            <div class="pkg-sale-amounts">
+              <div class="pkg-sale-amt-pill">
+                <span>TOTAL CONTRATO</span>
+                <strong class="tabular">${formatMoney(total)}</strong>
+              </div>
+              <div class="pkg-sale-amt-pill" style="background:#f4fff7; border-color:#bbf7d0;">
+                <span>TOTAL ABONADO</span>
+                <strong class="tabular" style="color:#15803d;">${formatMoney(paid)}</strong>
+              </div>
+              <div class="pkg-sale-amt-pill" style="background:${isPaidFull ? '#f0fdf4' : '#fffbeb'}; border-color:${isPaidFull ? '#86efac' : '#fde68a'};">
+                <span>SALDO PENDIENTE</span>
+                <strong class="tabular" style="color:${isPaidFull ? '#15803d' : '#b45309'};">${formatMoney(pending)}</strong>
+              </div>
+              <div class="pkg-sale-amt-pill">
+                <span>LÍMITE LIQUIDACIÓN</span>
+                <strong class="tabular" style="font-size:13.5px;">${ct.paymentDeadline ? escapeHtml(formatDateDMY(ct.paymentDeadline)) : 'Antes del evento'}</strong>
+              </div>
+            </div>
+
+            <div class="pkg-sale-columns">
+              <div class="pkg-sale-box">
+                <h4>📅 Calendario (${escapeHtml(sched.label)})</h4>
+                ${schedHtml}
+              </div>
+              <div class="pkg-sale-box">
+                <h4>🧾 Historial de Pagos (${payments.length})</h4>
+                ${histHtml}
+              </div>
+            </div>
+
+            ${
+              pending > 0.01
+                ? `
+                  <div class="pkg-sale-pay-form">
+                    <div class="form-group" style="margin:0;">
+                      <label class="form-label" for="sale-pay-amt-${escapeHtml(ct.id)}" style="font-size:11px;">Registrar Abono ($ MXN)</label>
+                      <input type="number" class="form-control tabular" id="sale-pay-amt-${escapeHtml(ct.id)}" min="1" step="0.01" value="${defaultNextPay > 0 ? defaultNextPay.toFixed(2) : ''}" placeholder="Monto" />
+                    </div>
+                    <div class="form-group" style="margin:0;">
+                      <label class="form-label" for="sale-pay-meth-${escapeHtml(ct.id)}" style="font-size:11px;">Método de Pago</label>
+                      <select class="form-control" id="sale-pay-meth-${escapeHtml(ct.id)}">
+                        <option value="Efectivo">Efectivo</option>
+                        <option value="Transferencia">Transferencia</option>
+                        <option value="Tarjeta">Tarjeta</option>
+                        <option value="Aplazo">Aplazo</option>
+                      </select>
+                    </div>
+                    <button type="button" class="btn btn-primary btn-sm" data-record-sale-pay="${escapeHtml(ct.id)}" style="height:38px; background:linear-gradient(135deg,#16a34a,#15803d);">💵 Registrar Pago</button>
+                  </div>
+                `
+                : ''
+            }
+
+            <div class="pkg-sale-actions">
+              <button type="button" class="btn btn-primary btn-sm" data-sales-wa="${escapeHtml(ct.id)}" style="background:#16a34a;">📲 Enviar Link WhatsApp</button>
+              <button type="button" class="btn btn-secondary btn-sm" data-sales-copy-link="${escapeHtml(ct.id)}">🔗 Copiar Link Cliente</button>
+              <button type="button" class="btn btn-secondary btn-sm" data-sales-open-contract="${escapeHtml(ct.id)}">📝 Ver Contrato / PDF</button>
+            </div>
+          </article>
+        `;
+      })
+      .join('');
+  }
+
+  function openSalesView(highlightContractId) {
+    state.activeView = 'sales';
+    state.activePkgId = null;
+    if (highlightContractId) state.highlightedSaleId = highlightContractId;
+    setMainViewVisibility('sales');
+    renderSalesView();
+  }
+
+  async function recordSalePayment(contractId, amountRaw, methodRaw) {
+    const ct = state.contracts.find((x) => x && x.id === contractId);
+    if (!ct) return { ok: false, error: 'Contrato no encontrado.' };
+    const res = await recordPackageContractPayment(ct, amountRaw, methodRaw);
+    if (!res.ok) {
+      showToast(res.error || 'No se pudo registrar el abono.', 'error');
+      return res;
+    }
+    renderPkgCashBadge();
+    renderSalesView();
+    showToast(`✓ Abono de ${formatMoney(res.payment.amount)} registrado en ${ct.folio} y Caja Paquetes.`, 'success');
+    return res;
+  }
+
+  async function processContractPaymentToPkgBox() {
+    const ct = state.activeContract;
+    if (!ct) return { ok: false, error: 'No hay contrato activo.' };
+    if (!hasAllContractMediaRequirements(ct)) {
+      const msg = 'No se puede procesar: es obligatorio completar firma autógrafa, foto de rostro y foto de cabello.';
+      showToast(msg, 'error');
+      updateContractCashPanelUi(ct);
+      return { ok: false, error: msg };
+    }
+    const amtEl = document.getElementById('ct-cash-amount');
+    const methEl = document.getElementById('ct-cash-method');
+    const amount = roundMoney(Number((amtEl && amtEl.value) || ct.depositAmount || 0));
+    const method = (methEl && methEl.value) || 'Efectivo';
+    const isFirst = !Array.isArray(ct.payments) || ct.payments.length === 0;
+    const res = await recordPackageContractPayment(
+      ct,
+      amount,
+      method,
+      isFirst ? `Anticipo contrato ${ct.folio} (${ct.clientName || ct.pkgTitle})` : `Pago contrato ${ct.folio} (${ct.clientName || ct.pkgTitle})`
+    );
+
+    if (!res.ok) {
+      showToast(res.error || 'No se pudo procesar el ingreso.', 'error');
+      return res;
+    }
+
+    renderPkgCashBadge();
+    // Cerrar modal de contrato y pasar a Ventas dentro de Paquetes Total Beauty
+    closeContractModal();
+    openSalesView(ct.id);
+    // Abrir WhatsApp con link público donde la clienta ve contrato, historial de pagos e info de su paquete
+    const waInfo = openContractClientPortalWhatsapp(res.contract || ct, res.payment);
+    showToast(`✓ ${formatMoney(amount)} guardados en Caja Paquetes. Pasó a Ventas y se abrió WhatsApp.`, 'success');
+    return {
+      ...res,
+      clientPortalUrl: waInfo.portalUrl,
+      waUrl: waInfo.waUrl,
+    };
   }
 
   async function openContractModal(contractObj) {
@@ -2394,6 +3242,7 @@
       y += 26;
       if (ct.serviceLocation === 'B') {
         y = wrapTextCanvas(ctx, `Domicilio completo: ${ct.clientAddress || 'Por especificar'}`, 64, y, mw, 24);
+        y = wrapTextCanvas(ctx, `Costo de servicio a domicilio: ${formatMoney(getEffectiveHomeFee(ct))} MXN`, 64, y, mw, 24);
       }
       y = wrapTextCanvas(ctx, '2. EL/LA CLIENTE se compromete a presentarse puntualmente en las fechas y horarios establecidos.', 64, y, mw, 24);
       y = wrapTextCanvas(ctx, '3. Cualquier modificación de fecha u horario estará sujeta a disponibilidad de agenda autorizada por EL SALÓN.', 64, y, mw, 24);
@@ -2456,22 +3305,30 @@
         ctx.fillText(`${idx + 1}. Nombre: ${person ? person.name : '______________________________________'}`, 82, y + 30);
 
         const items = (person && Array.isArray(person.items) ? person.items : []).slice(0, 6);
-        while (items.length < 6) items.push({ name: '', discountPrice: '' });
+        while (items.length < 6) items.push({ name: '', discountPrice: '', date: '', time: '' });
         ctx.fillStyle = '#111827';
-        ctx.font = '600 16px "Plus Jakarta Sans", Arial, sans-serif';
+        ctx.font = '600 15.5px "Plus Jakarta Sans", Arial, sans-serif';
         for (let k = 0; k < 6; k += 1) {
           const colX = k % 2 === 0 ? 84 : 650;
           const rowY = y + 86 + Math.floor(k / 2) * 64;
           const it = items[k];
-          ctx.fillText(it.name ? String(it.name).slice(0, 32) : '______________________________', colX, rowY);
+          ctx.fillText(it.name ? String(it.name).slice(0, 30) : '______________________________', colX, rowY);
+          if (it.name && (it.date || it.time)) {
+            ctx.fillStyle = '#6b7280';
+            ctx.font = '500 13px "Plus Jakarta Sans", Arial, sans-serif';
+            const whenStr = [it.date ? formatDateDMY(it.date) : '', it.time ? formatTime12hStr(it.time) : ''].filter(Boolean).join(' · ');
+            ctx.fillText(whenStr, colX, rowY + 26);
+            ctx.fillStyle = '#111827';
+            ctx.font = '600 15.5px "Plus Jakarta Sans", Arial, sans-serif';
+          }
           ctx.textAlign = 'right';
           ctx.fillText(it.discountPrice !== '' ? formatMoney(it.discountPrice) : '$________', colX + 490, rowY);
           ctx.textAlign = 'left';
           ctx.strokeStyle = '#9ca3af';
           ctx.lineWidth = 1;
           ctx.beginPath();
-          ctx.moveTo(colX, rowY + 10);
-          ctx.lineTo(colX + 495, rowY + 10);
+          ctx.moveTo(colX, rowY + 8);
+          ctx.lineTo(colX + 495, rowY + 8);
           ctx.stroke();
         }
         y += boxH + 22;
@@ -2491,7 +3348,20 @@
       ctx.fillText('RESUMEN DE CONTRATACIÓN', 64, y);
       y += 22;
 
-      const cardH = 315;
+      const homeFee = getEffectiveHomeFee(ct);
+      const summaryLines = [
+        `Paquete contratado: ${ct.pkgTitle}`,
+        `Precio del paquete: ${formatMoney(ct.basePackagePrice)} MXN`,
+        `Precio de servicios adicionales: ${formatMoney(ct.extrasFinalPrice)} MXN${ct.promoDiscount > 0 ? ` (Bono XV -$${ct.promoDiscount})` : ''}`,
+      ];
+      if (homeFee > 0) summaryLines.push(`Servicio a domicilio: ${formatMoney(homeFee)} MXN`);
+      summaryLines.push(
+        `Total contratado: ${formatMoney(ct.finalTotal)} MXN`,
+        `Anticipo recibido: ${formatMoney(ct.depositAmount)} MXN`,
+        `Saldo pendiente: ${formatMoney(sched.pending)} MXN (${sched.label})`,
+        `Fecha límite de liquidación: ${deadlineText}`
+      );
+      const cardH = Math.max(315, summaryLines.length * 40 + 40);
       ctx.fillStyle = '#fffcf7';
       ctx.fillRect(64, y, w - 128, cardH);
       ctx.strokeStyle = '#c99756';
@@ -2500,17 +3370,9 @@
 
       ctx.fillStyle = '#111827';
       ctx.font = '600 19px "Plus Jakarta Sans", Arial, sans-serif';
-      const summaryLines = [
-        `Paquete contratado: ${ct.pkgTitle}`,
-        `Precio del paquete: ${formatMoney(ct.basePackagePrice)} MXN`,
-        `Precio de servicios adicionales: ${formatMoney(ct.extrasFinalPrice)} MXN${ct.promoDiscount > 0 ? ` (Bono XV -$${ct.promoDiscount})` : ''}`,
-        `Total contratado: ${formatMoney(ct.finalTotal)} MXN`,
-        `Anticipo recibido: ${formatMoney(ct.depositAmount)} MXN`,
-        `Saldo pendiente: ${formatMoney(sched.pending)} MXN (${sched.label})`,
-        `Fecha límite de liquidación: ${deadlineText}`,
-      ];
       summaryLines.forEach((ln, idx) => {
-        ctx.font = idx === 3 || idx === 5 ? 'bold 20px "Plus Jakarta Sans", Arial, sans-serif' : '600 18.5px "Plus Jakarta Sans", Arial, sans-serif';
+        const isBold = ln.startsWith('Total contratado:') || ln.startsWith('Saldo pendiente:');
+        ctx.font = isBold ? 'bold 20px "Plus Jakarta Sans", Arial, sans-serif' : '600 18.5px "Plus Jakarta Sans", Arial, sans-serif';
         ctx.fillText(ln, 92, y + 48 + idx * 40);
       });
       y += cardH + 54;
@@ -2551,7 +3413,7 @@
       ctx.stroke();
       ctx.textAlign = 'center';
       ctx.font = 'bold 17px "Plus Jakarta Sans", Arial, sans-serif';
-      ctx.fillText('Nombre y Firma', 84 + boxW / 2, sigY + boxH + 42);
+      ctx.fillText('Sello', 84 + boxW / 2, sigY + boxH + 42);
       ctx.fillText('TOTAL BEAUTY SALÓN Y ACADEMIA', 84 + boxW / 2, sigY + boxH + 66);
 
       // Right box: Client signature
@@ -2602,8 +3464,9 @@
       ctx.fillStyle = '#111827';
       ctx.font = 'bold 16.5px "Plus Jakarta Sans", Arial, sans-serif';
       ctx.fillText('Servicio', 80, y + 25);
-      ctx.fillText('Incluido', 700, y + 25);
-      ctx.fillText('Fecha Servicio', 880, y + 25);
+      ctx.fillText('Incluido', 650, y + 25);
+      ctx.fillText('Fecha Servicio', 790, y + 25);
+      ctx.fillText('Hora', 990, y + 25);
       y += rowH;
 
       const aRows = (ct.anexoRows || []).slice(0, 16);
@@ -2616,12 +3479,13 @@
         ctx.lineWidth = 1.5;
         ctx.strokeRect(64, y, mw, rowH);
         ctx.fillStyle = '#111827';
-        ctx.font = '600 15.5px "Plus Jakarta Sans", Arial, sans-serif';
-        ctx.fillText(title.slice(0, 48), 80, y + 25);
+        ctx.font = '600 15px "Plus Jakarta Sans", Arial, sans-serif';
+        ctx.fillText(title.slice(0, 44), 80, y + 25);
         ctx.fillStyle = isInc ? '#15803d' : '#991b1b';
-        ctx.fillText(isInc ? 'Sí' : 'No', 715, y + 25);
+        ctx.fillText(isInc ? 'Sí' : 'No', 665, y + 25);
         ctx.fillStyle = isInc ? '#111827' : '#9ca3af';
-        ctx.fillText(isInc ? (row.date ? formatDateDMY(row.date) : 'Por agendar') : 'No incluido', 880, y + 25);
+        ctx.fillText(isInc ? (row.date ? formatDateDMY(row.date) : 'Por agendar') : 'No incluido', 790, y + 25);
+        ctx.fillText(isInc ? (row.time ? formatTime12hStr(row.time) : 'Por definir') : '—', 990, y + 25);
         y += rowH;
       });
 
@@ -2774,12 +3638,13 @@
   function renderConfigExtrasList() {
     const listEl = document.getElementById('cfg-extras-list');
     if (!listEl) return;
-    if (state.extraServices.length === 0) {
+    const sortedExtras = sortExtraServicesAlphabetically(state.extraServices);
+    if (sortedExtras.length === 0) {
       listEl.innerHTML = '<div style="font-size:13px; color:var(--text-muted); padding:10px;">Aún no hay servicios adicionales configurados para paquetes.</div>';
       return;
     }
 
-    listEl.innerHTML = state.extraServices
+    listEl.innerHTML = sortedExtras
       .map(
         (srv) => `
           <div class="pkg-cfg-item-row" data-cfg-extra-row="${escapeHtml(srv.id)}">
@@ -2939,6 +3804,30 @@
       });
     }
 
+    const chkHome = document.getElementById('chk-home-service');
+    const homeFeeWrap = document.getElementById('pkg-home-fee-wrap');
+    const homeFeeIn = document.getElementById('pkg-home-service-fee');
+    if (chkHome) {
+      chkHome.addEventListener('change', (e) => {
+        state.homeServiceEnabled = Boolean(e.target.checked);
+        if (homeFeeWrap) {
+          homeFeeWrap.hidden = !state.homeServiceEnabled;
+          homeFeeWrap.style.display = state.homeServiceEnabled ? 'block' : 'none';
+        }
+        renderQuoteTotals();
+      });
+    }
+    if (homeFeeIn) {
+      homeFeeIn.addEventListener('input', () => {
+        state.homeServiceFee = Math.max(0, roundMoney(Number(homeFeeIn.value || 0)));
+        if (state.homeServiceFee > 0 && !state.homeServiceEnabled) {
+          state.homeServiceEnabled = true;
+          if (chkHome) chkHome.checked = true;
+        }
+        renderQuoteTotals();
+      });
+    }
+
     const clientPhoneIn = document.getElementById('pkg-client-phone');
     if (clientPhoneIn) clientPhoneIn.addEventListener('input', () => { state.clientPhone = clientPhoneIn.value; });
     const clientNameIn = document.getElementById('pkg-client-name');
@@ -2954,7 +3843,37 @@
           updateAddPersonButton();
           return;
         }
-        state.people.push(createInitialPerson(`Persona ${state.people.length + 1}`, false));
+        const newPer = createInitialPerson(`Persona ${state.people.length + 1}`, false);
+        state.people.push(newPer);
+        state.selectedPersonId = newPer.id;
+        renderQuotePeopleList();
+      });
+    }
+
+    const floatingPanelEl = document.getElementById('pkg-floating-extras-panel');
+    if (floatingPanelEl) {
+      floatingPanelEl.addEventListener('click', (e) => {
+        const closeBtn = e.target && typeof e.target.closest === 'function' ? e.target.closest('[data-close-floating-extras]') : null;
+        if (closeBtn) {
+          closeFloatingExtrasPanel();
+          return;
+        }
+        const tileBtn = e.target && typeof e.target.closest === 'function' ? e.target.closest('[data-add-extra-tile]') : null;
+        if (!tileBtn) return;
+        const p = getSelectedPerson();
+        if (!p) {
+          showToast('Toca primero a la Quinceañera o a una persona adicional para activar los cuadritos.', 'info');
+          return;
+        }
+        const srv = state.extraServices.find((s) => s.id === tileBtn.dataset.addExtraTile);
+        if (!srv) return;
+        p.items.push({
+          uid: genId('pext'),
+          serviceId: srv.id,
+          name: srv.name,
+          normalPrice: Number(srv.normalPrice || 0),
+          discountPrice: Number(srv.discountPrice != null ? srv.discountPrice : srv.normalPrice || 0),
+        });
         renderQuotePeopleList();
       });
     }
@@ -2965,30 +3884,23 @@
         const nameInput = e.target && typeof e.target.closest === 'function' ? e.target.closest('[data-person-name]') : null;
         if (!nameInput) return;
         const p = state.people.find((x) => x.id === nameInput.dataset.personName);
-        if (p) p.name = nameInput.value;
+        if (p) {
+          p.name = nameInput.value;
+          if (state.selectedPersonId !== p.id) {
+            selectPersonForExtras(p.id);
+          } else {
+            const badge = document.getElementById('pkg-floating-target-badge');
+            if (badge) badge.textContent = `✓ Agregando a: ${p.name || 'Persona'}`;
+          }
+        }
       });
       peopleListEl.addEventListener('click', (e) => {
-        const tileBtn = e.target && typeof e.target.closest === 'function' ? e.target.closest('[data-add-extra-tile]') : null;
-        if (tileBtn) {
-          const p = state.people.find((x) => x.id === tileBtn.dataset.personId);
-          const srv = state.extraServices.find((s) => s.id === tileBtn.dataset.addExtraTile);
-          if (!p || !srv) return;
-          p.items.push({
-            uid: genId('pext'),
-            serviceId: srv.id,
-            name: srv.name,
-            normalPrice: Number(srv.normalPrice || 0),
-            discountPrice: Number(srv.discountPrice != null ? srv.discountPrice : srv.normalPrice || 0),
-          });
-          renderQuotePeopleList();
-          return;
-        }
-
         const remExtraBtn = e.target && typeof e.target.closest === 'function' ? e.target.closest('[data-remove-extra]') : null;
         if (remExtraBtn) {
           const p = state.people.find((x) => x.id === remExtraBtn.dataset.personId);
           if (p) {
             p.items = p.items.filter((it) => it.uid !== remExtraBtn.dataset.removeExtra);
+            state.selectedPersonId = p.id;
             renderQuotePeopleList();
           }
           return;
@@ -3001,8 +3913,18 @@
             showToast('La titular / Quinceañera no se puede eliminar.', 'error');
             return;
           }
+          const removedId = state.people[targetIdx].id;
           state.people.splice(targetIdx, 1);
+          if (state.selectedPersonId === removedId) {
+            state.selectedPersonId = null;
+          }
           renderQuotePeopleList();
+          return;
+        }
+
+        const card = e.target && typeof e.target.closest === 'function' ? e.target.closest('[data-person-card]') : null;
+        if (card) {
+          selectPersonForExtras(card.dataset.personCard);
         }
       });
     }
@@ -3115,56 +4037,71 @@
     bindContractInput('ct-event-place', 'eventPlace');
     bindContractInput('ct-deposit', 'depositAmount', (v) => Math.max(0, Number(v || 0)));
     bindContractInput('ct-payment-option', 'paymentOption');
-    bindContractInput('ct-payment-deadline', 'paymentDeadline');
     bindContractInput('ct-service-location', 'serviceLocation');
     bindContractInput('ct-client-address', 'clientAddress');
+    bindContractInput('ct-home-service-fee', 'homeServiceFee', (v) => Math.max(0, roundMoney(Number(v || 0))));
     bindContractInput('ct-nails-number', 'nailsNumber');
 
-    const paySchedBox = document.getElementById('ct-payment-schedule-box');
-    if (paySchedBox) {
-      paySchedBox.addEventListener('input', (e) => {
-        const dIn = e.target && typeof e.target.closest === 'function' ? e.target.closest('[data-pay-date]') : null;
-        if (!dIn || !state.activeContract) return;
-        const idx = parseInt(dIn.dataset.payDate, 10);
-        if (!Array.isArray(state.activeContract.paymentDates)) state.activeContract.paymentDates = ['', '', '', ''];
-        if (Number.isFinite(idx) && idx >= 0 && idx < 4) {
-          state.activeContract.paymentDates[idx] = dIn.value;
-          persistActiveContractLocally();
-          const paperEl = document.getElementById('pkg-contract-paper');
-          if (paperEl) paperEl.innerHTML = renderContractDocumentHtml(state.activeContract, { forPrintOnly: false });
-        }
+    const extrasSchedEl = document.getElementById('ct-extras-schedule-editor');
+    if (extrasSchedEl) {
+      extrasSchedEl.addEventListener('input', (e) => {
+        const dIn = e.target && typeof e.target.closest === 'function' ? e.target.closest('[data-extra-date]') : null;
+        const tIn = e.target && typeof e.target.closest === 'function' ? e.target.closest('[data-extra-time]') : null;
+        const active = dIn || tIn;
+        if (!active || !state.activeContract) return;
+        const rawKey = dIn ? dIn.dataset.extraDate : tIn.dataset.extraTime;
+        const [pStr, iStr] = String(rawKey || '').split(':');
+        const pIdx = parseInt(pStr, 10);
+        const iIdx = parseInt(iStr, 10);
+        const item = state.activeContract.people && state.activeContract.people[pIdx] && state.activeContract.people[pIdx].items && state.activeContract.people[pIdx].items[iIdx];
+        if (!item) return;
+        if (dIn) item.date = dIn.value;
+        else item.time = tIn.value;
+        persistActiveContractLocally();
+        const paperEl = document.getElementById('pkg-contract-paper');
+        if (paperEl) paperEl.innerHTML = renderContractDocumentHtml(state.activeContract);
       });
     }
 
-    const contractPaperEl = document.getElementById('pkg-contract-paper');
-    if (contractPaperEl) {
-      contractPaperEl.addEventListener('input', (e) => {
+    const anexoFormEl = document.getElementById('ct-anexo-form-editor');
+    if (anexoFormEl) {
+      anexoFormEl.addEventListener('input', (e) => {
         const dIn = e.target && typeof e.target.closest === 'function' ? e.target.closest('[data-anexo-date]') : null;
-        if (!dIn || !state.activeContract) return;
-        const idx = parseInt(dIn.dataset.anexoDate, 10);
-        if (Number.isFinite(idx) && state.activeContract.anexoRows && state.activeContract.anexoRows[idx]) {
-          state.activeContract.anexoRows[idx].date = dIn.value;
-          persistActiveContractLocally();
-        }
+        const tIn = e.target && typeof e.target.closest === 'function' ? e.target.closest('[data-anexo-time]') : null;
+        const active = dIn || tIn;
+        if (!active || !state.activeContract) return;
+        const idx = parseInt(dIn ? dIn.dataset.anexoDate : tIn.dataset.anexoTime, 10);
+        const row = state.activeContract.anexoRows && state.activeContract.anexoRows[idx];
+        if (!row) return;
+        if (dIn) row.date = dIn.value;
+        else row.time = tIn.value;
+        persistActiveContractLocally();
+        const paperEl = document.getElementById('pkg-contract-paper');
+        if (paperEl) paperEl.innerHTML = renderContractDocumentHtml(state.activeContract);
       });
-      contractPaperEl.addEventListener('change', (e) => {
+      anexoFormEl.addEventListener('change', (e) => {
         const incSel = e.target && typeof e.target.closest === 'function' ? e.target.closest('[data-anexo-included]') : null;
         if (!incSel || !state.activeContract) return;
         const idx = parseInt(incSel.dataset.anexoIncluded, 10);
-        if (Number.isFinite(idx) && state.activeContract.anexoRows && state.activeContract.anexoRows[idx]) {
-          state.activeContract.anexoRows[idx].included = incSel.value === 'No' ? 'No' : 'Sí';
-          if (incSel.value === 'No') state.activeContract.anexoRows[idx].date = '';
-          persistActiveContractLocally();
-          renderContractModalContent();
+        const row = state.activeContract.anexoRows && state.activeContract.anexoRows[idx];
+        if (!row) return;
+        row.included = incSel.value === 'No' ? 'No' : 'Sí';
+        if (row.included === 'No') {
+          row.date = '';
+          row.time = '';
         }
+        persistActiveContractLocally();
+        renderContractModalContent();
       });
-      contractPaperEl.addEventListener('click', (e) => {
+      anexoFormEl.addEventListener('click', (e) => {
         const addBtn = e.target && typeof e.target.closest === 'function' ? e.target.closest('#btn-ct-add-anexo-manual') : null;
         if (addBtn && state.activeContract) {
           const nameIn = document.getElementById('ct-anexo-manual-name');
           const dateIn = document.getElementById('ct-anexo-manual-date');
+          const timeIn = document.getElementById('ct-anexo-manual-time');
           const srvName = String((nameIn && nameIn.value) || '').trim();
           const srvDate = String((dateIn && dateIn.value) || '').trim();
+          const srvTime = String((timeIn && timeIn.value) || '').trim();
           if (!srvName) {
             showToast('Escribe el nombre del servicio manual para agregarlo a Anexo 1.', 'error');
             if (nameIn) nameIn.focus();
@@ -3175,6 +4112,7 @@
             name: srvName,
             included: 'Sí',
             date: srvDate,
+            time: srvTime,
             isManual: true,
           });
           persistActiveContractLocally();
@@ -3278,6 +4216,99 @@
     bindLocalContractPhoto('btn-ct-local-face', 'ct-local-face-input', 'facePhotoDataUrl');
     bindLocalContractPhoto('btn-ct-local-hair', 'ct-local-hair-input', 'hairPhotoDataUrl');
 
+    const procCashBtn = document.getElementById('btn-contract-process-cash');
+    if (procCashBtn) procCashBtn.addEventListener('click', processContractPaymentToPkgBox);
+
+    const openPkgCashBtn = document.getElementById('btn-pkg-cash-box');
+    if (openPkgCashBtn) openPkgCashBtn.addEventListener('click', openPkgCashModal);
+    const closePkgCashBtn = document.getElementById('btn-pkg-cash-close');
+    if (closePkgCashBtn) closePkgCashBtn.addEventListener('click', closePkgCashModal);
+
+    // Ventas y Seguimiento de Pagos dentro de Paquetes Total Beauty
+    const openSalesBtn = document.getElementById('btn-pkg-sales-view');
+    if (openSalesBtn) openSalesBtn.addEventListener('click', () => openSalesView());
+    const salesBackBtn = document.getElementById('btn-pkg-sales-back');
+    if (salesBackBtn) salesBackBtn.addEventListener('click', returnToGridMenu);
+    const salesSearch = document.getElementById('pkg-sales-search');
+    if (salesSearch) salesSearch.addEventListener('input', renderSalesView);
+    const salesFiltersEl = document.getElementById('pkg-sales-filters');
+    if (salesFiltersEl) {
+      salesFiltersEl.addEventListener('click', (e) => {
+        const fBtn = e.target && typeof e.target.closest === 'function' ? e.target.closest('[data-sales-filter]') : null;
+        if (!fBtn) return;
+        state.salesFilter = fBtn.dataset.salesFilter || 'all';
+        salesFiltersEl.querySelectorAll('[data-sales-filter]').forEach((b) => {
+          b.classList.toggle('active', b === fBtn);
+        });
+        renderSalesView();
+      });
+    }
+    const salesListEl = document.getElementById('pkg-sales-list');
+    if (salesListEl) {
+      salesListEl.addEventListener('click', async (e) => {
+        const payBtn = e.target && typeof e.target.closest === 'function' ? e.target.closest('[data-record-sale-pay]') : null;
+        if (payBtn) {
+          const cid = payBtn.dataset.recordSalePay;
+          const amtEl = document.getElementById(`sale-pay-amt-${cid}`);
+          const methEl = document.getElementById(`sale-pay-meth-${cid}`);
+          await recordSalePayment(cid, amtEl ? Number(amtEl.value || 0) : 0, methEl ? methEl.value : 'Efectivo');
+          return;
+        }
+        const waBtn = e.target && typeof e.target.closest === 'function' ? e.target.closest('[data-sales-wa]') : null;
+        if (waBtn) {
+          const ct = state.contracts.find((x) => x && x.id === waBtn.dataset.salesWa);
+          if (ct) {
+            const lastPay = Array.isArray(ct.payments) && ct.payments.length > 0 ? ct.payments[ct.payments.length - 1] : null;
+            openContractClientPortalWhatsapp(ct, lastPay);
+          }
+          return;
+        }
+        const copyBtn = e.target && typeof e.target.closest === 'function' ? e.target.closest('[data-sales-copy-link]') : null;
+        if (copyBtn) {
+          const url = buildClientPortalUrl(copyBtn.dataset.salesCopyLink);
+          try {
+            await navigator.clipboard.writeText(url);
+            showToast('Enlace de contrato y pagos copiado al portapapeles.', 'success');
+          } catch {
+            showToast(`Enlace del cliente: ${url}`, 'info');
+          }
+          return;
+        }
+        const openCtBtn = e.target && typeof e.target.closest === 'function' ? e.target.closest('[data-sales-open-contract]') : null;
+        if (openCtBtn) {
+          const ct = state.contracts.find((x) => x && x.id === openCtBtn.dataset.salesOpenContract);
+          if (ct) openContractModal(ct);
+        }
+      });
+    }
+
+    const withdrawBtn = document.getElementById('btn-pkg-withdraw-submit');
+    if (withdrawBtn) {
+      withdrawBtn.addEventListener('click', () => {
+        const destEl = document.getElementById('pkg-wd-destination');
+        const amtEl = document.getElementById('pkg-wd-amount');
+        const methEl = document.getElementById('pkg-wd-method');
+        const conEl = document.getElementById('pkg-wd-concept');
+        const res = window.TBCashLedger && typeof window.TBCashLedger.withdrawPaquetesBox === 'function'
+          ? window.TBCashLedger.withdrawPaquetesBox({
+              destination: destEl ? destEl.value : 'cuenta',
+              amount: amtEl ? Number(amtEl.value || 0) : 0,
+              method: methEl ? methEl.value : 'Efectivo',
+              concept: conEl ? conEl.value : '',
+            }, activeUser)
+          : { ok: false, error: 'TBCashLedger no disponible.' };
+
+        if (!res.ok) {
+          showToast(res.error || 'No se pudo realizar el retiro.', 'error');
+          return;
+        }
+        if (amtEl) amtEl.value = '';
+        if (conEl) conEl.value = '';
+        renderPkgCashModalContent();
+        showToast(`✓ Retiro de ${formatMoney(res.withdrawMove.amount)} procesado hacia ${res.withdrawMove.destinationLabel}.`, 'success');
+      });
+    }
+
     // Gear configuration modal controls
     const cfgBtn = document.getElementById('btn-pkg-config');
     if (cfgBtn) cfgBtn.addEventListener('click', () => openConfigModal('extras'));
@@ -3332,6 +4363,7 @@
           target.normalPrice = normVal;
           target.discountPrice = discVal;
           saveExtraServicesState();
+          renderConfigExtrasList();
           renderDetailView();
           showToast('Servicio adicional actualizado.', 'success');
           return;
@@ -3426,11 +4458,12 @@
 
     window.addEventListener('tb:firebase-sync', (ev) => {
       const k = ev && ev.detail && ev.detail.key;
-      if (!k || k === STORAGE_KEYS.packages || k === STORAGE_KEYS.extraServices || k === STORAGE_KEYS.savedQuotes || k === STORAGE_KEYS.contracts) {
+      if (!k || k === STORAGE_KEYS.packages || k === STORAGE_KEYS.extraServices || k === STORAGE_KEYS.savedQuotes || k === STORAGE_KEYS.contracts || k === 'tb_pkg_cash_moves') {
         loadPackagesState();
         loadExtraServicesState();
         loadSavedQuotesAndContracts();
         renderAll();
+        renderPkgCashBadge();
         if (state.activeContract) {
           const updated = state.contracts.find((c) => c && c.id === state.activeContract.id);
           if (updated) {
@@ -3448,6 +4481,7 @@
     loadSavedQuotesAndContracts();
     bindEvents();
     renderAll();
+    renderPkgCashBadge();
     updateClock();
     if (typeof setInterval === 'function') {
       const clockId = setInterval(updateClock, 1000);
@@ -3460,26 +4494,44 @@
       MAX_PEOPLE,
       enterPackage,
       returnToGridMenu,
+      openSalesView,
+      recordSalePayment,
       openConfigModal,
       openFullscreenPresentation,
       getXvPromoTier,
       numeroALetrasMXN,
       computePaymentSchedule,
+      getEffectiveHomeFee,
+      recalculateContractTotals,
       buildContractPdfBytes,
       downloadContractPdf,
       printContractCleanDocument,
       saveCurrentQuote,
+      selectPersonForExtras,
+      closeFloatingExtrasPanel,
       openContractModal,
       closeContractModal,
+      openPkgCashModal,
+      closePkgCashModal,
+      processContractPaymentToPkgBox,
+      hasAllContractMediaRequirements,
       renderPackageQuoteImage,
       buildContractQrUrl,
+      buildClientPortalUrl,
+      buildClientPortalWhatsappMessage,
+      openContractClientPortalWhatsapp,
       getPackages: () => state.packages.map((p) => ({ ...p })),
       getExtraServices: () => state.extraServices.map((x) => ({ ...x })),
       getSavedQuotes: () => state.savedQuotes.map((q) => ({ ...q })),
       getContracts: () => state.contracts.map((c) => ({ ...c })),
+      getSoldContracts: () => getSoldPackageContracts().map((c) => ({ ...c })),
       getQuoteState: () => ({
         activePkgId: state.activePkgId,
+        activeView: state.activeView,
         includeBasePackage: state.includeBasePackage,
+        homeServiceEnabled: state.homeServiceEnabled,
+        homeServiceFee: state.homeServiceFee,
+        selectedPersonId: state.selectedPersonId,
         people: state.people.map((p) => ({ ...p, items: [...p.items] })),
         totals: computeQuoteTotals(getActivePackage()),
       }),

@@ -36,6 +36,7 @@
     'tb_pkg_extra_services',
     'tb_pkg_quotes',
     'tb_pkg_contracts',
+    'tb_pkg_cash_moves',
   ];
 
   const SCALAR_KEYS = [

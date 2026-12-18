@@ -1,0 +1,874 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#7d2552" />
+  <title>Mi Paquete, Contrato y Pagos · Total Beauty Salón</title>
+  <link rel="icon" type="image/png" href="imagenes/logo.png" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --wine: #7d2552;
+      --wine-dark: #4f1333;
+      --gold: #c99756;
+      --bg: #fdf7fa;
+      --card: #ffffff;
+      --text: #211527;
+      --muted: #6c5a74;
+      --border: #ecdde5;
+      --green: #15803d;
+      --amber: #b45309;
+    }
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      min-height: 100dvh;
+      font-family: "Plus Jakarta Sans", system-ui, -apple-system, sans-serif;
+      background: linear-gradient(160deg, #fff6f9 0%, #f9edf4 55%, #f4edf8 100%);
+      color: var(--text);
+      padding: 16px 12px 44px;
+      display: flex;
+      justify-content: center;
+      align-items: flex-start;
+    }
+    .mp-shell {
+      width: 100%;
+      max-width: 820px;
+      background: var(--card);
+      border: 1.5px solid var(--border);
+      border-radius: 24px;
+      overflow: hidden;
+      box-shadow: 0 22px 54px rgba(85, 22, 54, 0.14);
+    }
+    .mp-hero {
+      background: linear-gradient(135deg, #1d1221 0%, #3d162e 55%, #661b43 100%);
+      color: #ffffff;
+      padding: 22px 20px 18px;
+      border-bottom: 3px solid var(--gold);
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 14px;
+    }
+    .mp-hero-brand {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+    }
+    .mp-hero-brand img {
+      width: 58px;
+      height: 58px;
+      border-radius: 16px;
+      object-fit: cover;
+      border: 1.5px solid rgba(255, 255, 255, 0.35);
+      background: #ffffff;
+    }
+    .mp-kicker {
+      font-size: 11px;
+      font-weight: 800;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: #f0cc8f;
+    }
+    .mp-hero h1 {
+      margin: 2px 0 0;
+      font-family: "Cormorant Garamond", Georgia, serif;
+      font-size: 28px;
+      line-height: 1.08;
+    }
+    .mp-hero-badges {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      align-items: center;
+    }
+    .mp-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 5px 12px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 800;
+      background: rgba(255, 255, 255, 0.14);
+      border: 1px solid rgba(240, 204, 143, 0.45);
+      color: #fde8c8;
+    }
+    .mp-pill.is-paid {
+      background: #dcfce7;
+      border-color: #86efac;
+      color: #166534;
+    }
+    .mp-pill.is-pending {
+      background: #fef3c7;
+      border-color: #fcd34d;
+      color: #92400e;
+    }
+    .mp-nav-bar {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      padding: 12px 18px;
+      background: #faf3f7;
+      border-bottom: 1px solid var(--border);
+      position: sticky;
+      top: 0;
+      z-index: 20;
+    }
+    .mp-nav-link {
+      text-decoration: none;
+      padding: 7px 13px;
+      border-radius: 999px;
+      font-size: 12.5px;
+      font-weight: 700;
+      color: var(--wine-dark);
+      background: #ffffff;
+      border: 1px solid var(--border);
+    }
+    .mp-nav-link:hover {
+      border-color: var(--wine);
+      background: #fdf0f6;
+    }
+    .mp-body {
+      padding: 18px;
+      display: flex;
+      flex-direction: column;
+      gap: 18px;
+    }
+    .mp-card {
+      border: 1.5px solid var(--border);
+      border-radius: 18px;
+      padding: 16px;
+      background: #ffffff;
+    }
+    .mp-card-title {
+      margin: 0 0 12px;
+      font-size: 16px;
+      font-weight: 800;
+      color: var(--wine-dark);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    .mp-meta-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(175px, 1fr));
+      gap: 10px;
+    }
+    .mp-meta-item {
+      padding: 10px 12px;
+      border-radius: 12px;
+      background: #fbf7fa;
+      border: 1px solid #eedee7;
+    }
+    .mp-meta-item span {
+      display: block;
+      font-size: 10.5px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      color: var(--muted);
+    }
+    .mp-meta-item strong {
+      display: block;
+      margin-top: 2px;
+      font-size: 13.5px;
+      color: var(--text);
+    }
+    .mp-pay-kpis {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+      gap: 10px;
+      margin-bottom: 12px;
+    }
+    .mp-pay-kpi {
+      padding: 12px;
+      border-radius: 14px;
+      background: #fbf7fa;
+      border: 1px solid var(--border);
+    }
+    .mp-pay-kpi.is-green {
+      background: #f0fdf4;
+      border-color: #86efac;
+    }
+    .mp-pay-kpi.is-amber {
+      background: #fffbeb;
+      border-color: #fde68a;
+    }
+    .mp-pay-kpi span {
+      display: block;
+      font-size: 10.5px;
+      font-weight: 800;
+      color: var(--muted);
+    }
+    .mp-pay-kpi strong {
+      display: block;
+      margin-top: 3px;
+      font-size: 18px;
+      font-weight: 900;
+    }
+    .mp-progress-wrap {
+      height: 11px;
+      border-radius: 999px;
+      background: #eee4ec;
+      overflow: hidden;
+      margin-bottom: 14px;
+    }
+    .mp-progress-fill {
+      height: 100%;
+      background: linear-gradient(90deg, #16a34a, #10b981);
+      border-radius: 999px;
+    }
+    .mp-two-col {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 12px;
+    }
+    .mp-list-box {
+      padding: 12px;
+      border-radius: 14px;
+      background: #fbf7fa;
+      border: 1px solid #eedee7;
+    }
+    .mp-list-box h4 {
+      margin: 0 0 8px;
+      font-size: 12px;
+      font-weight: 800;
+      text-transform: uppercase;
+      color: var(--wine);
+    }
+    .mp-row-item {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      font-size: 12.5px;
+      padding: 6px 0;
+      border-bottom: 1px dashed #e5d6df;
+    }
+    .mp-row-item:last-child { border-bottom: none; }
+    .mp-table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 12px;
+      margin-top: 6px;
+    }
+    .mp-table th, .mp-table td {
+      border: 1px solid #dfd2dc;
+      padding: 6px 8px;
+      text-align: left;
+    }
+    .mp-table th {
+      background: #f9eff5;
+      color: var(--wine-dark);
+      font-weight: 800;
+    }
+    .mp-person-block {
+      padding: 10px 12px;
+      border-radius: 12px;
+      border: 1px solid var(--border);
+      background: #fffdfd;
+      margin-bottom: 8px;
+    }
+    .mp-btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      min-height: 40px;
+      padding: 8px 15px;
+      border-radius: 12px;
+      border: 1.5px solid var(--border);
+      background: #ffffff;
+      color: var(--text);
+      font-family: inherit;
+      font-size: 13px;
+      font-weight: 700;
+      cursor: pointer;
+      text-decoration: none;
+    }
+    .mp-btn-primary {
+      background: linear-gradient(135deg, var(--wine), var(--wine-dark));
+      border-color: transparent;
+      color: #ffffff;
+    }
+    .mp-btn-wa {
+      background: #16a34a;
+      border-color: transparent;
+      color: #ffffff;
+    }
+    .mp-contract-paper {
+      background: #ffffff;
+      color: #111827;
+      border: 1px solid #d1d5db;
+      border-radius: 12px;
+      padding: 18px;
+      font-size: 12.5px;
+      line-height: 1.52;
+    }
+    .mp-contract-paper h4 {
+      margin: 12px 0 5px;
+      font-size: 13px;
+      font-weight: 800;
+    }
+    .mp-fill-val {
+      display: inline-block;
+      border-bottom: 1px solid #374151;
+      padding: 0 5px;
+      font-weight: 700;
+    }
+    .mp-contract-services-cols,
+    .mp-contract-extras-grid,
+    .mp-contract-signatures,
+    .mp-contract-photos-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 6px 16px;
+    }
+    .mp-contract-photo-card {
+      border: 1px solid #d1d5db;
+      border-radius: 10px;
+      padding: 8px;
+      text-align: center;
+    }
+    .mp-contract-photo-card img {
+      max-width: 100%;
+      max-height: 200px;
+      object-fit: contain;
+    }
+    .mp-sign-box {
+      min-height: 68px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .mp-sign-box img { max-height: 66px; max-width: 100%; object-fit: contain; }
+    .mp-sign-line {
+      border-top: 1px solid #111827;
+      padding-top: 4px;
+      text-align: center;
+      font-size: 11px;
+      font-weight: 700;
+    }
+    .tabular { font-variant-numeric: tabular-nums; }
+    @media (max-width: 720px) {
+      .mp-two-col,
+      .mp-contract-services-cols,
+      .mp-contract-extras-grid,
+      .mp-contract-signatures,
+      .mp-contract-photos-grid {
+        grid-template-columns: 1fr;
+      }
+      .mp-body { padding: 12px; }
+      .mp-contract-paper { padding: 12px; }
+    }
+    @media print {
+      .mp-no-print { display: none !important; }
+      body { padding: 0; background: #ffffff; }
+      .mp-shell { box-shadow: none; border: none; max-width: 100%; }
+    }
+  </style>
+</head>
+<body>
+  <main class="mp-shell">
+    <header class="mp-hero">
+      <div class="mp-hero-brand">
+        <img src="imagenes/logo.png" id="mp-logo-img" alt="Total Beauty Salón" />
+        <div>
+          <div class="mp-kicker">Total Beauty Salón · Portal de Clienta</div>
+          <h1 id="mp-title">Cargando paquete...</h1>
+        </div>
+      </div>
+      <div class="mp-hero-badges">
+        <span class="mp-pill" id="mp-folio-pill">Contrato</span>
+        <span class="mp-pill" id="mp-status-pill">Consultando...</span>
+      </div>
+    </header>
+
+    <nav class="mp-nav-bar mp-no-print" aria-label="Navegación rápida">
+      <a href="#sec-pagos" class="mp-nav-link">💳 Pagos e Historial</a>
+      <a href="#sec-paquete" class="mp-nav-link">👑 Información del Paquete</a>
+      <a href="#sec-contrato" class="mp-nav-link">📄 Mi Contrato</a>
+      <button type="button" class="mp-btn" id="btn-mp-refresh" style="margin-left:auto; min-height:34px; padding:5px 12px;">🔄 Actualizar</button>
+    </nav>
+
+    <div class="mp-body" id="mp-content">
+      <div class="mp-card" style="text-align:center; padding:28px; color:var(--muted);" id="mp-loading-box">
+        Consultando la información de tu paquete, contrato y pagos en Total Beauty Salón...
+      </div>
+    </div>
+  </main>
+
+  <script src="js/logos-data.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
+  <script src="js/firebase-config.js"></script>
+  <script>
+    (function () {
+      const COL_KEY = 'tb_pkg_contracts';
+      const params = new URLSearchParams(window.location.search || '');
+      const contractId = String(params.get('c') || params.get('id') || '').trim();
+
+      const contentEl = document.getElementById('mp-content');
+      const titleEl = document.getElementById('mp-title');
+      const folioPillEl = document.getElementById('mp-folio-pill');
+      const statusPillEl = document.getElementById('mp-status-pill');
+      const logoImg = document.getElementById('mp-logo-img');
+      if (logoImg && window.TB_ASSETS && window.TB_ASSETS.logo) {
+        logoImg.src = window.TB_ASSETS.logo;
+      }
+
+      const roundMoney = (v) => Math.round((Number(v || 0) + Number.EPSILON) * 100) / 100;
+      function escapeHtml(s) {
+        return String(s == null ? '' : s)
+          .replace(/&/g, '&amp;')
+          .replace(/</g, '&lt;')
+          .replace(/>/g, '&gt;')
+          .replace(/"/g, '&quot;')
+          .replace(/'/g, '&#39;');
+      }
+      function formatMoney(v) {
+        return `$${roundMoney(v).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+      }
+      function formatDateDMY(isoOrKey) {
+        const s = String(isoOrKey || '').trim();
+        if (!s) return 'Por definir';
+        const m = s.match(/^(\d{4})-(\d{2})-(\d{2})/);
+        if (m) return `${m[3]}/${m[2]}/${m[1]}`;
+        const d = new Date(s);
+        if (Number.isNaN(d.getTime())) return s;
+        return `${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')}/${d.getFullYear()}`;
+      }
+      function formatTime12hStr(hhmm) {
+        const raw = String(hhmm || '').trim();
+        const m = raw.match(/^(\d{1,2}):(\d{2})$/);
+        if (!m) return raw || '';
+        let h = parseInt(m[1], 10);
+        const ampm = h >= 12 ? 'PM' : 'AM';
+        h = h % 12 || 12;
+        return `${String(h).padStart(2, '0')}:${m[2]} ${ampm}`;
+      }
+      function addDaysToDateKey(dateKey, delta) {
+        const m = String(dateKey || '').match(/^(\d{4})-(\d{2})-(\d{2})$/);
+        if (!m) return '';
+        const d = new Date(parseInt(m[1], 10), parseInt(m[2], 10) - 1, parseInt(m[3], 10), 12, 0, 0);
+        d.setDate(d.getDate() + Number(delta || 0));
+        return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+      }
+      function getLocalDateKey(d) {
+        const dt = d instanceof Date ? d : new Date();
+        return `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}-${String(dt.getDate()).padStart(2, '0')}`;
+      }
+      function diffDaysBetweenKeys(aKey, bKey) {
+        if (!aKey || !bKey) return 0;
+        const a = new Date(`${aKey}T12:00:00`).getTime();
+        const b = new Date(`${bKey}T12:00:00`).getTime();
+        return Math.round((b - a) / (24 * 60 * 60 * 1000));
+      }
+
+      function computeSchedule(ct) {
+        const opt = String((ct && ct.paymentOption) || 'A');
+        const count = opt === 'SINGLE' ? 1 : (opt === 'B' ? 4 : 3);
+        const label = opt === 'SINGLE'
+          ? '1 sola exhibición'
+          : (opt === 'B' ? 'Opción B: Cuatro parcialidades' : 'Opción A: Tres parcialidades');
+        const total = roundMoney(Number((ct && ct.finalTotal) || 0));
+        const deposit = roundMoney(Number((ct && ct.depositAmount) || 0));
+        const pending = Math.max(0, roundMoney(total - deposit));
+
+        const eventKey = String((ct && ct.eventDate) || '').slice(0, 10);
+        const startKey = ct && ct.contractDateIso ? getLocalDateKey(new Date(ct.contractDateIso)) : getLocalDateKey(new Date());
+        const deadline = /^\d{4}-\d{2}-\d{2}$/.test(eventKey) ? addDaysToDateKey(eventKey, -7) : (ct && ct.paymentDeadline) || '';
+
+        const dates = [];
+        if (deadline) {
+          if (count === 1) {
+            dates.push(deadline);
+          } else {
+            const span = diffDaysBetweenKeys(startKey, deadline);
+            for (let i = 1; i <= count; i += 1) {
+              const offset = span <= 0 ? 0 : (i === count ? span : Math.max(0, Math.round((span * i) / count)));
+              dates.push(span <= 0 ? deadline : addDaysToDateKey(startKey, offset));
+            }
+          }
+        } else if (Array.isArray(ct && ct.paymentDates)) {
+          for (let i = 0; i < count; i += 1) dates.push(ct.paymentDates[i] || '');
+        }
+
+        const eachBase = count > 0 ? Math.floor((pending / count) * 100) / 100 : pending;
+        const installments = [];
+        let acc = 0;
+        for (let i = 0; i < count; i += 1) {
+          const amount = i === count - 1 ? Math.max(0, roundMoney(pending - acc)) : eachBase;
+          acc = roundMoney(acc + amount);
+          installments.push({ index: i + 1, amount, date: dates[i] || '' });
+        }
+        return { opt, count, label, total, deposit, pending, deadline, installments };
+      }
+
+      function renderClientPortal(ct) {
+        if (!ct) {
+          if (titleEl) titleEl.textContent = 'Contrato no encontrado';
+          if (folioPillEl) folioPillEl.textContent = contractId || 'Sin folio';
+          if (statusPillEl) statusPillEl.textContent = 'No disponible';
+          contentEl.innerHTML = `
+            <div class="mp-card" style="text-align:center; padding:26px; color:#991b1b; font-weight:700;">
+              No pudimos localizar la información de este paquete. Verifica el enlace con Total Beauty Salón al 5650560824.
+            </div>
+          `;
+          return;
+        }
+
+        const isXv = ct.pkgId === 'xv';
+        const festejadaLabel = isXv ? 'XV Añera' : (ct.pkgId === 'boda' ? 'Novia' : 'Festejada');
+        const total = roundMoney(Number(ct.finalTotal || 0));
+        const paid = roundMoney(Number(ct.paidInPkgBox || 0));
+        const pending = Math.max(0, roundMoney(total - paid));
+        const pct = total > 0 ? Math.min(100, Math.round((paid / total) * 100)) : 100;
+        const isPaidFull = pending <= 0.01;
+        const homeFee = ct.serviceLocation === 'B' ? Math.max(0, roundMoney(Number(ct.homeServiceFee || 0))) : 0;
+        const sched = computeSchedule(ct);
+        const payments = Array.isArray(ct.payments) ? ct.payments : [];
+
+        if (titleEl) titleEl.textContent = ct.pkgTitle || 'Paquete Total Beauty';
+        if (folioPillEl) folioPillEl.textContent = ct.folio || contractId;
+        if (statusPillEl) {
+          statusPillEl.textContent = isPaidFull ? '✓ Liquidado' : `⏳ Saldo: ${formatMoney(pending)}`;
+          statusPillEl.className = `mp-pill ${isPaidFull ? 'is-paid' : 'is-pending'}`;
+        }
+
+        // Calendario de parcialidades con indicador de cubierto
+        let remainingAfterDeposit = Math.max(0, roundMoney(paid - roundMoney(Number(ct.depositAmount || 0))));
+        const schedRows = sched.installments.map((inst) => {
+          const covered = remainingAfterDeposit >= inst.amount - 0.01;
+          if (covered) remainingAfterDeposit = Math.max(0, roundMoney(remainingAfterDeposit - inst.amount));
+          return `
+            <div class="mp-row-item">
+              <span><strong>${sched.count === 1 ? 'Pago único' : `Parcialidad ${inst.index} de ${sched.count}`}</strong> · ${inst.date ? escapeHtml(formatDateDMY(inst.date)) : 'Por definir'}</span>
+              <span class="tabular" style="font-weight:800; color:${covered ? '#15803d' : '#b45309'};">${formatMoney(inst.amount)} ${covered ? '✓ Cubierto' : '⏳ Pendiente'}</span>
+            </div>
+          `;
+        }).join('');
+
+        // Historial cronológico de pagos
+        const historyRows = payments.length > 0
+          ? payments.slice().reverse().map((p) => `
+              <div class="mp-row-item">
+                <div>
+                  <strong>${escapeHtml(p.concept || 'Abono')}</strong> · ${escapeHtml(p.method || 'Efectivo')}
+                  <div style="font-size:11px; color:var(--muted);">${escapeHtml(formatDateDMY(p.dateKey || p.dateIso))} ${escapeHtml(p.timeLabel || '')}</div>
+                </div>
+                <strong class="tabular" style="color:#15803d;">+${formatMoney(p.amount)}</strong>
+              </div>
+            `).join('')
+          : '<div style="font-size:12.5px; color:var(--muted); padding:6px 0;">Aún no hay pagos registrados en este historial.</div>';
+
+        // Anexo 1 servicios del paquete
+        const anexoRows = (Array.isArray(ct.anexoRows) ? ct.anexoRows : []).map((r, idx) => {
+          const inc = String(r.included || 'Sí') !== 'No';
+          const title = idx === 0 && /uñas/i.test(r.name || '') ? `Uñas acrílicas ${escapeHtml(ct.nailsNumber || '#3')}` : escapeHtml(r.name || '');
+          return `
+            <tr>
+              <td>${title}</td>
+              <td style="text-align:center;"><strong>${inc ? 'Sí' : 'No'}</strong></td>
+              <td class="tabular">${inc ? (r.date ? escapeHtml(formatDateDMY(r.date)) : 'Por agendar') : 'No incluido'}</td>
+              <td class="tabular">${inc ? (r.time ? escapeHtml(formatTime12hStr(r.time)) : 'Por definir') : '—'}</td>
+            </tr>
+          `;
+        }).join('');
+
+        // Adicionales por persona (Octava)
+        const peopleList = Array.isArray(ct.people) ? ct.people : [];
+        const peopleHtml = peopleList.map((p, idx) => {
+          const items = Array.isArray(p && p.items) ? p.items : [];
+          return `
+            <div class="mp-person-block">
+              <div style="font-weight:800; color:var(--wine-dark); margin-bottom:4px;">${idx + 1}. ${escapeHtml((p && p.name) || `Persona ${idx + 1}`)}</div>
+              ${
+                items.length > 0
+                  ? items.map((it) => `
+                      <div class="mp-row-item">
+                        <span>• ${escapeHtml(it.name || '')}${it.date || it.time ? ` <small style="color:var(--muted);">(${escapeHtml([it.date ? formatDateDMY(it.date) : '', it.time ? formatTime12hStr(it.time) : ''].filter(Boolean).join(' · '))})</small>` : ''}</span>
+                        <strong class="tabular">${formatMoney(it.discountPrice != null ? it.discountPrice : it.normalPrice || 0)}</strong>
+                      </div>
+                    `).join('')
+                  : '<div style="font-size:12px; color:var(--muted);">Sin servicios adicionales agregados</div>'
+              }
+            </div>
+          `;
+        }).join('');
+
+        const dtContract = ct.contractDateIso ? new Date(ct.contractDateIso) : new Date();
+        const dayStr = String(dtContract.getDate()).padStart(2, '0');
+        const monthNames = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
+        const monthStr = monthNames[dtContract.getMonth()] || '____';
+        const yearShort = String(dtContract.getFullYear()).slice(-2);
+        const pkgServicesList = Array.isArray(ct.packageServices) && ct.packageServices.length > 0 ? ct.packageServices : [];
+        const assetsLogo = (window.TB_ASSETS && window.TB_ASSETS.logo) || 'imagenes/logo.png';
+
+        contentEl.innerHTML = `
+          <!-- RESUMEN GENERAL CLIENTA Y EVENTO -->
+          <section class="mp-card">
+            <h2 class="mp-card-title">✨ Resumen de tu Evento y Contratación</h2>
+            <div class="mp-meta-grid">
+              <div class="mp-meta-item">
+                <span>Contratante</span>
+                <strong>${escapeHtml(ct.clientName || 'Por confirmar')}</strong>
+              </div>
+              <div class="mp-meta-item">
+                <span>Teléfono</span>
+                <strong class="tabular">${escapeHtml(ct.clientPhone || '—')}</strong>
+              </div>
+              <div class="mp-meta-item">
+                <span>Nombre de la ${escapeHtml(festejadaLabel)}</span>
+                <strong>${escapeHtml(ct.honoreeName || 'Por confirmar')}</strong>
+              </div>
+              <div class="mp-meta-item">
+                <span>Fecha del Evento</span>
+                <strong class="tabular">${ct.eventDate ? escapeHtml(formatDateDMY(ct.eventDate)) : 'Por definir'}</strong>
+              </div>
+              <div class="mp-meta-item">
+                <span>Lugar del Evento</span>
+                <strong>${escapeHtml(ct.eventPlace || 'Por definir')}</strong>
+              </div>
+              <div class="mp-meta-item">
+                <span>Lugar de Servicios</span>
+                <strong>${ct.serviceLocation === 'B' ? `A Domicilio (${escapeHtml(ct.clientAddress || 'Dirección por definir')})` : 'Total Beauty Salón'}</strong>
+              </div>
+            </div>
+          </section>
+
+          <!-- SEGUIMIENTO E HISTORIAL DE PAGOS -->
+          <section class="mp-card" id="sec-pagos">
+            <h2 class="mp-card-title">
+              <span>💳 Seguimiento e Historial de Pagos</span>
+              <span class="tabular" style="font-size:13px; color:#15803d;">${pct}% cubierto</span>
+            </h2>
+            <div class="mp-pay-kpis">
+              <div class="mp-pay-kpi">
+                <span>TOTAL DEL PAQUETE</span>
+                <strong class="tabular">${formatMoney(total)}</strong>
+              </div>
+              <div class="mp-pay-kpi is-green">
+                <span>TOTAL ABONADO</span>
+                <strong class="tabular" style="color:#15803d;">${formatMoney(paid)}</strong>
+              </div>
+              <div class="mp-pay-kpi is-amber">
+                <span>SALDO PENDIENTE</span>
+                <strong class="tabular" style="color:${isPaidFull ? '#15803d' : '#b45309'};">${formatMoney(pending)}</strong>
+              </div>
+              <div class="mp-pay-kpi">
+                <span>LÍMITE LIQUIDACIÓN</span>
+                <strong class="tabular" style="font-size:14.5px;">${sched.deadline ? escapeHtml(formatDateDMY(sched.deadline)) : '7 días antes del evento'}</strong>
+              </div>
+            </div>
+
+            <div class="mp-progress-wrap"><div class="mp-progress-fill" style="width:${pct}%;"></div></div>
+
+            <div class="mp-two-col">
+              <div class="mp-list-box">
+                <h4>📅 Calendario (${escapeHtml(sched.label)})</h4>
+                ${schedRows}
+              </div>
+              <div class="mp-list-box">
+                <h4>🧾 Historial de Pagos (${payments.length})</h4>
+                ${historyRows}
+              </div>
+            </div>
+          </section>
+
+          <!-- INFORMACIÓN COMPLETA DEL PAQUETE DE XV AÑOS / EVENTO -->
+          <section class="mp-card" id="sec-paquete">
+            <h2 class="mp-card-title">👑 Información Completa de tu ${escapeHtml(ct.pkgTitle || 'Paquete')}</h2>
+            <div class="mp-meta-grid" style="margin-bottom:12px;">
+              <div class="mp-meta-item">
+                <span>Paquete Base</span>
+                <strong class="tabular">${formatMoney(ct.basePackagePrice || 0)}</strong>
+              </div>
+              <div class="mp-meta-item">
+                <span>Servicios Adicionales</span>
+                <strong class="tabular">${formatMoney(ct.extrasFinalPrice || 0)}${ct.promoDiscount > 0 ? ` (Incluye bono -$${ct.promoDiscount})` : ''}</strong>
+              </div>
+              ${
+                homeFee > 0
+                  ? `<div class="mp-meta-item"><span>Servicio a Domicilio</span><strong class="tabular">${formatMoney(homeFee)}</strong></div>`
+                  : ''
+              }
+              <div class="mp-meta-item">
+                <span>Número de Uñas</span>
+                <strong>${escapeHtml(ct.nailsNumber || '#3')}</strong>
+              </div>
+            </div>
+
+            <h4 style="margin:10px 0 6px; font-size:13px; color:var(--wine-dark);">Anexo 1 · Programación de Servicios del Paquete</h4>
+            <table class="mp-table">
+              <thead>
+                <tr>
+                  <th>Servicio</th>
+                  <th style="width:70px; text-align:center;">Incluido</th>
+                  <th style="width:105px;">Fecha</th>
+                  <th style="width:95px;">Hora</th>
+                </tr>
+              </thead>
+              <tbody>${anexoRows}</tbody>
+            </table>
+
+            <h4 style="margin:14px 0 6px; font-size:13px; color:var(--wine-dark);">Personas y Servicios Adicionales Contratados</h4>
+            ${peopleHtml}
+
+            <h4 style="margin:14px 0 6px; font-size:13px; color:var(--wine-dark);">Evidencia Visual Registrada</h4>
+            <div class="mp-contract-photos-grid">
+              <div class="mp-contract-photo-card">
+                <div style="font-weight:700; font-size:12px; margin-bottom:6px;">Foto de Rostro</div>
+                ${ct.facePhotoDataUrl ? `<img src="${ct.facePhotoDataUrl}" alt="Foto de Rostro" />` : '<span style="font-size:12px; color:var(--muted);">Pendiente</span>'}
+              </div>
+              <div class="mp-contract-photo-card">
+                <div style="font-weight:700; font-size:12px; margin-bottom:6px;">Foto de Cabello</div>
+                ${ct.hairPhotoDataUrl ? `<img src="${ct.hairPhotoDataUrl}" alt="Foto de Cabello" />` : '<span style="font-size:12px; color:var(--muted);">Pendiente</span>'}
+              </div>
+            </div>
+          </section>
+
+          <!-- CONTRATO COMPLETO -->
+          <section class="mp-card" id="sec-contrato">
+            <div class="mp-card-title">
+              <span>📄 Contrato Completo de Prestación de Servicios</span>
+              <button type="button" class="mp-btn mp-btn-primary mp-no-print" id="btn-mp-print">🖨️ Imprimir / Guardar PDF</button>
+            </div>
+            <div class="mp-contract-paper" id="mp-contract-paper">
+              <div style="display:flex; justify-content:space-between; align-items:center; border-bottom:2px solid #c99756; padding-bottom:8px; margin-bottom:10px;">
+                <div>
+                  <div style="font-family:Georgia,serif; font-size:20px; font-weight:bold; color:#9b6c2c;">${isXv ? 'Paquete XV Años' : escapeHtml(ct.pkgTitle)}</div>
+                  <div style="font-size:11px; color:#6b7280;">Folio: <strong>${escapeHtml(ct.folio || contractId)}</strong></div>
+                </div>
+                <img src="${escapeHtml(assetsLogo)}" alt="Total Beauty" style="height:44px;" />
+              </div>
+
+              <p style="text-align:right; margin:0 0 10px;">
+                En Tepatepec, Hidalgo, a los <span class="mp-fill-val">${escapeHtml(dayStr)}</span> días del mes de <span class="mp-fill-val">${escapeHtml(monthStr)}</span> del año 20<span class="mp-fill-val">${escapeHtml(yearShort)}</span>.
+              </p>
+              <p>
+                <strong>Total Beauty Salón</strong> (1o de mayo 2, III demarcación, 42660 Tepatepec, Hidalgo; tel. 5650560824) y el/la cliente <span class="mp-fill-val">${escapeHtml(ct.clientName || '—')}</span> (tel. <span class="mp-fill-val">${escapeHtml(ct.clientPhone || '—')}</span>), para la ${escapeHtml(festejadaLabel)}: <span class="mp-fill-val">${escapeHtml(ct.honoreeName || '—')}</span>.
+              </p>
+
+              <h4>PRIMERA. OBJETO DEL CONTRATO</h4>
+              <p>Fecha del evento: <strong>${ct.eventDate ? escapeHtml(formatDateDMY(ct.eventDate)) : 'Por definir'}</strong> · Lugar: <strong>${escapeHtml(ct.eventPlace || 'Por definir')}</strong>.</p>
+
+              <h4>SEGUNDA. DESGLOSE, ALCANCE Y COSTOS DEL PAQUETE</h4>
+              <p>Costo total contratado: <strong>${formatMoney(total)} MXN</strong>. Servicios del paquete:</p>
+              <div class="mp-contract-services-cols">
+                ${pkgServicesList.map((s, idx) => `<div>${idx + 1}. ${escapeHtml(s)}</div>`).join('')}
+              </div>
+
+              <h4>TERCERA. CONDICIONES DE PAGO, ANTICIPO Y PARCIALIDADES</h4>
+              <p>Anticipo acordado: <strong>${formatMoney(ct.depositAmount || 0)} MXN</strong> · Modalidad: <strong>${escapeHtml(sched.label)}</strong> · Límite de liquidación: <strong>${sched.deadline ? escapeHtml(formatDateDMY(sched.deadline)) : 'Antes del evento'}</strong>.</p>
+
+              <h4>CUARTA. LUGAR Y LOGÍSTICA DE LOS SERVICIOS</h4>
+              <p>
+                ${ct.serviceLocation === 'B'
+                  ? `☑ Opción B: Domicilio del cliente — Dirección: <strong>${escapeHtml(ct.clientAddress || 'Por especificar')}</strong> · Costo servicio a domicilio: <strong>${formatMoney(homeFee)} MXN</strong>.`
+                  : '☑ Opción A: Instalaciones de Total Beauty Salón.'}
+              </p>
+
+              <h4>QUINTA. POLÍTICAS DE PUNTUALIDAD Y TOLERANCIA</h4>
+              <p>Tolerancia máxima de 15 minutos sobre la hora programada; pasado ese tiempo EL SALÓN podrá ajustar tiempos, diseños o reprogramar según disponibilidad.</p>
+
+              <h4>SEXTA Y SÉPTIMA. CANCELACIÓN, FUERZA MAYOR Y CONFORMIDAD</h4>
+              <p>Cualquier cancelación deberá notificarse por escrito para elaborar el estado de cuenta correspondiente y aplicar el saldo a favor cuando proceda en servicios de Total Beauty Salón y Academia.</p>
+
+              <h4>FIRMAS DE CONFORMIDAD</h4>
+              <div class="mp-contract-signatures" style="margin-top:10px;">
+                <div>
+                  <div class="mp-sign-box"><img src="${escapeHtml(assetsLogo)}" alt="Sello" style="opacity:0.85;" /></div>
+                  <div class="mp-sign-line">Sello · TOTAL BEAUTY SALÓN Y ACADEMIA</div>
+                </div>
+                <div>
+                  <div class="mp-sign-box">${ct.signatureDataUrl ? `<img src="${ct.signatureDataUrl}" alt="Firma del cliente" />` : '<span style="font-size:11px; color:#9ca3af;">Firma pendiente</span>'}</div>
+                  <div class="mp-sign-line">Firma · ${escapeHtml(ct.clientName || 'EL/LA CLIENTE')}</div>
+                </div>
+              </div>
+            </div>
+
+            <div class="mp-no-print" style="margin-top:14px; display:flex; gap:10px; flex-wrap:wrap; justify-content:space-between; align-items:center;">
+              <span style="font-size:12px; color:var(--muted);">¿Dudas con tus horarios o pagos? Escríbenos directo:</span>
+              <a class="mp-btn mp-btn-wa" href="https://wa.me/525650560824" target="_blank" rel="noopener">💬 WhatsApp Total Beauty (5650560824)</a>
+            </div>
+          </section>
+        `;
+
+        const printBtn = document.getElementById('btn-mp-print');
+        if (printBtn) {
+          printBtn.addEventListener('click', () => {
+            if (typeof window.print === 'function') window.print();
+          });
+        }
+      }
+
+      async function loadContract() {
+        if (!contractId) {
+          renderClientPortal(null);
+          return null;
+        }
+        let found = null;
+        if (typeof firebase !== 'undefined' && window.TB_FIREBASE_CONFIG) {
+          try {
+            if (!firebase.apps.length) firebase.initializeApp(window.TB_FIREBASE_CONFIG);
+            const db = firebase.firestore();
+            const colRef = db.collection('kubo_collections').doc(COL_KEY).collection('items');
+            let snap;
+            try {
+              snap = await colRef.doc(contractId).get({ source: 'server' });
+            } catch {
+              snap = await colRef.doc(contractId).get();
+            }
+            if (snap && snap.exists) {
+              const raw = snap.data() || {};
+              found = raw.payload && typeof raw.payload === 'object' ? raw.payload : raw;
+            } else {
+              const allSnap = await colRef.get();
+              (allSnap.docs || []).some((d) => {
+                const raw = d.data() || {};
+                const rec = raw.payload && typeof raw.payload === 'object' ? raw.payload : raw;
+                if (String((rec && rec.id) || d.id) === contractId || String((rec && rec.folio) || '') === contractId) {
+                  found = rec;
+                  return true;
+                }
+                return false;
+              });
+            }
+          } catch { /* fallback to localStorage */ }
+        }
+        if (!found) {
+          try {
+            const arr = JSON.parse(localStorage.getItem(COL_KEY) || '[]');
+            if (Array.isArray(arr)) {
+              found = arr.find((x) => x && (String(x.id) === contractId || String(x._docId) === contractId || String(x.folio) === contractId)) || null;
+            }
+          } catch {
+            found = null;
+          }
+        }
+        renderClientPortal(found);
+        return found;
+      }
+
+      const refreshBtn = document.getElementById('btn-mp-refresh');
+      if (refreshBtn) refreshBtn.addEventListener('click', loadContract);
+
+      window.TBMiPaquete = {
+        loadContract,
+        renderClientPortal,
+      };
+
+      loadContract();
+    })();
+  </script>
+</body>
+</html>

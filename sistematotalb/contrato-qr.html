@@ -426,6 +426,14 @@
         }
       }
 
+      function getMissingRequirements() {
+        const missing = [];
+        if (!signatureDataUrl) missing.push('firma autógrafa');
+        if (!facePhotoDataUrl) missing.push('foto de rostro');
+        if (!hairPhotoDataUrl) missing.push('foto de cabello');
+        return missing;
+      }
+
       function updateCaptureUi() {
         const signSec = document.getElementById('sec-sign');
         const faceSec = document.getElementById('sec-face');
@@ -446,7 +454,14 @@
           document.getElementById('badge-hair').textContent = '✓ Lista';
           document.getElementById('preview-hair').innerHTML = `<img src="${hairPhotoDataUrl}" alt="Foto Cabello" />`;
         }
-        saveAllBtn.disabled = !(signatureDataUrl || facePhotoDataUrl || hairPhotoDataUrl);
+        const missing = getMissingRequirements();
+        const readyCount = 3 - missing.length;
+        saveAllBtn.disabled = missing.length > 0;
+        if (missing.length > 0) {
+          saveAllBtn.textContent = `Faltan requisitos (${readyCount}/3) · Obligatorio firma y 2 fotos`;
+        } else {
+          saveAllBtn.textContent = '💾 Guardar Firma y 2 Fotos en Contrato (3/3)';
+        }
       }
 
       async function loadContract() {
@@ -681,6 +696,12 @@
       document.getElementById('in-hair-gal').addEventListener('change', (e) => handleImagePick(e, 'hair'));
 
       saveAllBtn.addEventListener('click', async () => {
+        const missing = getMissingRequirements();
+        if (missing.length > 0) {
+          statusEl.textContent = `Requisitos obligatorios pendientes: ${missing.join(', ')}. No se puede procesar incompleto.`;
+          updateCaptureUi();
+          return;
+        }
         if (!loadedRecord) return;
         saveAllBtn.disabled = true;
         saveAllBtn.textContent = 'Guardando en contrato...';
@@ -689,9 +710,9 @@
         const nowIso = new Date().toISOString();
         const updated = {
           ...loadedRecord,
-          signatureDataUrl: signatureDataUrl || loadedRecord.signatureDataUrl || '',
-          facePhotoDataUrl: facePhotoDataUrl || loadedRecord.facePhotoDataUrl || '',
-          hairPhotoDataUrl: hairPhotoDataUrl || loadedRecord.hairPhotoDataUrl || '',
+          signatureDataUrl,
+          facePhotoDataUrl,
+          hairPhotoDataUrl,
           qrCompletedAt: nowIso,
           updatedAt: nowIso,
         };
@@ -749,7 +770,17 @@
         updateCaptureUi();
       });
 
-      window.TBContratoQR = { loadContract, updateCaptureUi };
+      window.TBContratoQR = {
+        loadContract,
+        updateCaptureUi,
+        getMissingRequirements,
+        setCaptureForTest: (s, f, h) => {
+          signatureDataUrl = s || '';
+          facePhotoDataUrl = f || '';
+          hairPhotoDataUrl = h || '';
+          updateCaptureUi();
+        },
+      };
       loadContract();
     })();
   </script>
