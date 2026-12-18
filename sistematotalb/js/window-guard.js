@@ -25,6 +25,7 @@
     'auditoria.html': 'Auditoría de Caja · Plataforma Kubo',
     'prod.html': 'Productos (POS Independiente) · Plataforma Kubo',
     'cotizacion.html': 'Cotizaciones · Plataforma Kubo',
+    'paquetestotalb.html': 'Paquetes · Plataforma Kubo',
   };
 
   function getCurrentPageFile() {

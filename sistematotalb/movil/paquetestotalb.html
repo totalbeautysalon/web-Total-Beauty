@@ -1,0 +1,447 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>Plataforma Kubo — Paquetes Total Beauty</title>
+  <link rel="icon" type="image/png" href="imagenes/logo.png" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="../css/pv.css" />
+  <link rel="stylesheet" href="../css/monthly-theme.css" />
+  <link rel="stylesheet" href="../css/paquetestotalb.css" />
+  <script src="../js/window-guard.js"></script>
+  <script src="../js/session-manager.js"></script>
+  <link rel="stylesheet" href="css/mobile-kubo.css" />
+</head>
+<body class="pkg-page">
+  <div class="page-loader" id="page-loader" aria-hidden="true">
+    <div class="loader-ambient"></div>
+    <div class="loader-stage">
+      <div class="loader-crest">
+        <div class="loader-ring loader-ring-outer"></div>
+        <div class="loader-ring loader-ring-inner"></div>
+        <img src="imagenes/kubo.png" alt="Total Beauty" class="loader-logo" />
+      </div>
+      <div class="loader-bar-track">
+        <div class="loader-bar-fill"></div>
+      </div>
+      <p class="loader-caption">Cargando Paquetes Total Beauty</p>
+    </div>
+  </div>
+
+  <div class="app-shell sidebar-collapsed" id="app-shell">
+    <aside class="sidebar" id="sidebar">
+      <div class="brand-block">
+        <img src="imagenes/logoh.png" alt="Total Beauty" class="sidebar-brand-logo" onerror="this.style.display='none'; this.nextElementSibling.style.display='block';" />
+        <div class="brand-title" style="display:none;">Plataforma Kubo</div>
+      </div>
+
+      <div class="nav-section-label">Paquetes</div>
+      <nav class="nav-list" aria-label="Navegación de paquetes">
+        <button class="nav-btn nav-btn-logout" id="btn-pkg-logout" type="button">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" />
+            <polyline points="16 17 21 12 16 7" />
+            <line x1="21" y1="12" x2="9" y2="12" />
+          </svg>
+          <span>Cerrar Sesión</span>
+        </button>
+      </nav>
+    </aside>
+    <div class="sidebar-backdrop" id="sidebar-backdrop"></div>
+
+    <div class="main-area">
+      <header class="topbar">
+        <div class="topbar-left">
+          <h1 class="topbar-title">Paquetes Total Beauty</h1>
+          <span class="topbar-subtitle">Elige un paquete para mostrar foto de presentación y cotizar adicionales</span>
+        </div>
+        <div class="topbar-right" style="display:flex; align-items:center; gap:8px;">
+          <span class="datetime-chip tabular" id="current-datetime">--</span>
+          <button type="button" class="btn btn-secondary btn-sm" id="btn-pkg-saved-quotes" title="Cotizaciones y contratos guardados">📂</button>
+          <button type="button" class="pkg-gear-btn" id="btn-pkg-config" title="Configurar paquetes, fotos y servicios adicionales">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="12" cy="12" r="3" />
+              <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z" />
+            </svg>
+            <span>⚙️</span>
+          </button>
+        </div>
+      </header>
+
+      <main class="content-area">
+        <section class="pkg-shell">
+          <div id="pkg-grid-view">
+            <div class="pkg-grid-intro" style="margin-bottom:14px;">
+              <div>
+                <h2>Selecciona el Área del Paquete</h2>
+                <p>Elige una opción para mostrar su presentación visual y cotizar servicios adicionales por persona.</p>
+              </div>
+            </div>
+            <div class="pkg-menu-grid" id="pkg-menu-grid"></div>
+          </div>
+
+          <div id="pkg-detail-view" hidden style="display:none;">
+            <div class="pkg-detail-topbar" style="margin-bottom:14px;">
+              <button type="button" class="btn btn-secondary" id="btn-pkg-back-grid">← Volver a Cuadrícula de Paquetes</button>
+              <span class="badge badge-station" id="pkg-detail-active-badge">Paquete</span>
+            </div>
+
+            <div class="pkg-detail-layout">
+              <article class="pkg-card-panel">
+                <div class="pkg-detail-photo" id="pkg-detail-photo-wrap" title="Toca para ver en pantalla completa">
+                  <img id="pkg-detail-img" src="" alt="Foto de presentación" />
+                  <span class="pkg-grid-badge" id="pkg-detail-badge">—</span>
+                  <button type="button" class="pkg-grid-zoom-btn" id="btn-pkg-fullscreen">🖥️ Ver Grande (Clienta)</button>
+                </div>
+
+                <h2 id="pkg-detail-title" style="margin:0 0 6px; font-family:'Cormorant Garamond', Georgia, serif; font-size:28px; line-height:1.05;">—</h2>
+                <p id="pkg-detail-tagline" style="margin:0 0 12px; font-size:13.5px; color:var(--text-secondary);">—</p>
+
+                <div class="pkg-grid-price-row" id="pkg-detail-price-row" style="margin-bottom:12px;"></div>
+
+                <label style="display:flex; align-items:center; gap:8px; font-size:13px; font-weight:700; margin-bottom:12px; cursor:pointer;">
+                  <input type="checkbox" id="chk-include-base-pkg" checked />
+                  <span>Incluir paquete base en la cotización</span>
+                </label>
+
+                <h3 style="margin:0 0 8px; font-size:12px; font-weight:800; text-transform:uppercase; letter-spacing:0.05em; color:var(--accent-primary);">Incluye en el paquete</h3>
+                <ul class="pkg-includes-list" id="pkg-detail-includes"></ul>
+              </article>
+
+              <article class="pkg-card-panel">
+                <div class="pkg-people-header">
+                  <div>
+                    <h3 style="margin:0; font-size:18px; font-weight:800;">Cotización por Persona y Adicionales</h3>
+                    <span style="font-size:12px; color:var(--text-secondary);">Máximo 8 personas · Cuadrito rojo: sin agregar · Cuadrito verde: agregado</span>
+                  </div>
+                  <button type="button" class="btn btn-primary btn-sm" id="btn-pkg-add-person">+ Agregar Persona (1/8)</button>
+                </div>
+
+                <div class="pkg-promo-banner" id="pkg-xv-promo-banner" hidden style="display:none;"></div>
+
+                <div id="pkg-people-list"></div>
+
+                <div class="pkg-quote-summary" id="pkg-quote-summary">
+                  <div class="pkg-quote-row">
+                    <span>Total Precio Normal</span>
+                    <span class="tabular pkg-price-strike" id="pkg-quote-normal-total">$0.00</span>
+                  </div>
+                  <div class="pkg-quote-row" id="pkg-quote-promo-row" hidden style="display:none;">
+                    <span id="pkg-quote-promo-label">🎁 Promoción Especial XV Años</span>
+                    <strong class="tabular" style="color:#b45309;" id="pkg-quote-promo-amount">-$0.00</strong>
+                  </div>
+                  <div class="pkg-quote-row">
+                    <span>Ahorro Total por Descuentos</span>
+                    <strong class="tabular" style="color:#15803d;" id="pkg-quote-savings">-$0.00</strong>
+                  </div>
+                  <div class="pkg-quote-row total">
+                    <span>Total Final con Descuento</span>
+                    <strong class="tabular" id="pkg-quote-final-total">$0.00</strong>
+                  </div>
+                </div>
+
+                <div class="pkg-client-save-box">
+                  <div style="font-size:12.5px; font-weight:800; color:var(--accent-primary);">
+                    Datos de la Clienta para Guardar Cotización o Contratar
+                  </div>
+                  <div class="pkg-client-fields-grid">
+                    <div class="form-group" style="margin:0;">
+                      <label class="form-label" for="pkg-client-phone">Teléfono (WhatsApp)</label>
+                      <input type="tel" class="form-control tabular" id="pkg-client-phone" placeholder="Ej. 5650560824" />
+                    </div>
+                    <div class="form-group" style="margin:0;">
+                      <label class="form-label" for="pkg-client-name">Nombre completo (Contratante)</label>
+                      <input type="text" class="form-control" id="pkg-client-name" placeholder="Nombre de quien cotiza / contrata" />
+                    </div>
+                    <div class="form-group" id="pkg-honoree-group" style="margin:0;">
+                      <label class="form-label" for="pkg-honoree-name" id="pkg-honoree-label">Nombre de la XV añera</label>
+                      <input type="text" class="form-control" id="pkg-honoree-name" placeholder="Nombre de la festejada" />
+                    </div>
+                  </div>
+                </div>
+
+                <div class="pkg-actions-stack">
+                  <button type="button" class="btn btn-primary" id="btn-pkg-wa">📲 Enviar Cotización WA</button>
+                  <button type="button" class="btn btn-secondary" id="btn-pkg-copy">📋 Copiar Cotización</button>
+                  <button type="button" class="btn btn-secondary" id="btn-pkg-save-quote">💾 Guardar Cotización</button>
+                  <button type="button" class="btn btn-primary" id="btn-pkg-start-contract" style="background:linear-gradient(135deg,#0f766e,#115e59);">📝 Continuar con Contratación</button>
+                </div>
+              </article>
+            </div>
+          </div>
+        </section>
+      </main>
+    </div>
+  </div>
+
+  <div class="pkg-fs-backdrop" id="pkg-fullscreen-modal" role="dialog" aria-modal="true">
+    <div class="pkg-fs-card">
+      <div class="pkg-fs-img-wrap">
+        <img id="pkg-fs-img" src="" alt="Foto de presentación Total Beauty" />
+      </div>
+      <div class="pkg-fs-info">
+        <span class="badge badge-station" id="pkg-fs-badge" style="align-self:flex-start;">Paquete</span>
+        <h2 id="pkg-fs-title">Paquete</h2>
+        <p id="pkg-fs-tagline">—</p>
+        <div id="pkg-fs-price-box" style="padding:10px 14px; border-radius:12px; background:rgba(245,208,138,0.12); border:1px solid rgba(245,208,138,0.38); color:#fde8c8; font-weight:800; font-size:15px;">—</div>
+        <ul id="pkg-fs-includes"></ul>
+      </div>
+    </div>
+    <button type="button" class="btn btn-secondary" id="btn-pkg-fs-close" style="padding:0 24px;">✕ Cerrar Vista</button>
+  </div>
+
+  <div class="modal-backdrop" id="pkg-config-modal" role="dialog" aria-modal="true">
+    <div class="modal-card modal-lg">
+      <div class="modal-header">
+        <h3>⚙️ Configuración Exclusiva de Paquetes</h3>
+        <button type="button" class="modal-close" id="btn-pkg-cfg-close" aria-label="Cerrar">×</button>
+      </div>
+      <div class="modal-body" style="max-height:74vh; overflow-y:auto;">
+        <div class="pkg-cfg-tabs">
+          <button type="button" class="pkg-cfg-tab active" data-cfg-tab="extras">Servicios Adicionales (Cotización)</button>
+          <button type="button" class="pkg-cfg-tab" data-cfg-tab="packages">Paquetes y Fotos de Presentación</button>
+        </div>
+
+        <div id="pkg-cfg-tab-extras">
+          <p style="margin:0 0 12px; font-size:12.5px; color:var(--text-secondary);">
+            Estos servicios adicionales son <strong>exclusivos para Paquetes</strong> y no se mezclan con los de Punto de Venta (pv.html). Configura su <strong>precio normal</strong> y <strong>precio con descuento</strong>.
+          </p>
+
+          <form id="form-cfg-add-extra" style="display:grid; grid-template-columns:1fr; gap:8px; padding:12px; border-radius:14px; background:var(--bg-surface-alt); border:1px solid var(--border-subtle); margin-bottom:14px;">
+            <div class="form-group" style="margin:0;">
+              <label class="form-label" for="cfg-extra-name">Nombre servicio adicional</label>
+              <input type="text" class="form-control" id="cfg-extra-name" placeholder="Ej. Maquillaje Social Extra" required />
+            </div>
+            <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px;">
+              <div class="form-group" style="margin:0;">
+                <label class="form-label" for="cfg-extra-normal">Precio normal ($)</label>
+                <input type="number" class="form-control tabular" id="cfg-extra-normal" min="0" step="0.01" placeholder="850" required />
+              </div>
+              <div class="form-group" style="margin:0;">
+                <label class="form-label" for="cfg-extra-discount">Precio descuento ($)</label>
+                <input type="number" class="form-control tabular" id="cfg-extra-discount" min="0" step="0.01" placeholder="690" required />
+              </div>
+            </div>
+            <button type="submit" class="btn btn-primary" style="height:38px;">+ Agregar Servicio Adicional</button>
+          </form>
+
+          <div id="cfg-extras-list"></div>
+        </div>
+
+        <div id="pkg-cfg-tab-packages" hidden style="display:none;">
+          <div class="form-group" style="margin-bottom:12px;">
+            <label class="form-label" for="cfg-pkg-select">Paquete a configurar</label>
+            <select class="form-control" id="cfg-pkg-select">
+              <option value="boda">Paquete de Boda</option>
+              <option value="xv">Paquete de XV años</option>
+              <option value="social">Paquete de Evento Social</option>
+            </select>
+          </div>
+
+          <div style="display:grid; grid-template-columns:1fr 1fr; gap:10px; margin-bottom:10px;">
+            <div class="form-group" style="margin:0;">
+              <label class="form-label" for="cfg-pkg-normal">Precio normal paquete ($)</label>
+              <input type="number" class="form-control tabular" id="cfg-pkg-normal" min="0" step="0.01" />
+            </div>
+            <div class="form-group" style="margin:0;">
+              <label class="form-label" for="cfg-pkg-discount">Precio con descuento ($)</label>
+              <input type="number" class="form-control tabular" id="cfg-pkg-discount" min="0" step="0.01" />
+            </div>
+          </div>
+
+          <div class="form-group" style="margin-bottom:10px;">
+            <label class="form-label" for="cfg-pkg-title">Título del paquete</label>
+            <input type="text" class="form-control" id="cfg-pkg-title" />
+          </div>
+          <div class="form-group" style="margin-bottom:10px;">
+            <label class="form-label" for="cfg-pkg-tagline">Descripción</label>
+            <input type="text" class="form-control" id="cfg-pkg-tagline" />
+          </div>
+          <div class="form-group" style="margin-bottom:12px;">
+            <label class="form-label" for="cfg-pkg-includes">Incluye (uno por línea)</label>
+            <textarea class="form-control" id="cfg-pkg-includes" rows="4"></textarea>
+          </div>
+
+          <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center; padding:12px; border-radius:12px; background:var(--bg-surface-alt); border:1px solid var(--border-subtle); margin-bottom:12px;">
+            <input type="file" id="cfg-pkg-photo-input" accept="image/*" hidden />
+            <button type="button" class="btn btn-secondary btn-sm" id="btn-cfg-upload-photo">📷 Subir / Cambiar Foto de Presentación</button>
+            <button type="button" class="btn btn-secondary btn-sm" id="btn-cfg-reset-photo">↩️ Restaurar Foto Predeterminada</button>
+            <button type="button" class="btn btn-primary btn-sm" id="btn-cfg-save-pkg">💾 Guardar Paquete</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal Cotizaciones y Contratos Guardados -->
+  <div class="modal-backdrop" id="pkg-saved-modal" role="dialog" aria-modal="true">
+    <div class="modal-card modal-lg">
+      <div class="modal-header">
+        <h3>📂 Cotizaciones y Contratos Guardados</h3>
+        <button type="button" class="modal-close" id="btn-pkg-saved-close" aria-label="Cerrar">×</button>
+      </div>
+      <div class="modal-body" style="max-height:74vh; overflow-y:auto;">
+        <div class="form-group" style="margin-bottom:12px;">
+          <input type="search" class="form-control" id="pkg-saved-search" placeholder="Buscar por teléfono, nombre de clienta, XV añera o folio..." />
+        </div>
+        <div id="pkg-saved-list"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal Vista Previa Imagen de Cotización -->
+  <div class="modal-backdrop" id="pkg-quote-preview-modal" role="dialog" aria-modal="true">
+    <div class="modal-card modal-lg">
+      <div class="modal-header">
+        <h3>🖼️ Imagen de Cotización Generada</h3>
+        <button type="button" class="modal-close" id="btn-pkg-img-close" aria-label="Cerrar">×</button>
+      </div>
+      <div class="modal-body" style="max-height:76vh; overflow-y:auto; text-align:center;">
+        <div id="pkg-quote-img-status" style="margin-bottom:10px; font-size:12.5px; font-weight:700; color:var(--accent-primary);"></div>
+        <img id="pkg-quote-img-el" class="pkg-quote-img-preview" src="" alt="Cotización Total Beauty" />
+        <div style="display:flex; gap:8px; flex-wrap:wrap; justify-content:center; margin-top:14px;">
+          <button type="button" class="btn btn-primary" id="btn-pkg-modal-copy-img">📋 Copiar Imagen</button>
+          <button type="button" class="btn btn-secondary" id="btn-pkg-modal-dl-img">⬇️ Descargar PNG</button>
+          <button type="button" class="btn btn-primary" id="btn-pkg-modal-open-wa" style="background:#16a34a;">💬 Abrir WhatsApp</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal Contrato Autocompletado + QR Firma / Fotos -->
+  <div class="modal-backdrop" id="pkg-contract-modal" role="dialog" aria-modal="true">
+    <div class="modal-card" style="width:96vw; max-width:96vw;">
+      <div class="modal-header" style="flex-wrap:wrap; gap:8px;">
+        <div>
+          <h3 id="pkg-contract-modal-title" style="margin:0;">📝 Contrato de Servicios</h3>
+          <span id="pkg-contract-folio-sub" style="font-size:12px; color:var(--text-secondary);">Autocompletado con datos del paquete</span>
+        </div>
+        <div style="display:flex; gap:6px; align-items:center; flex-wrap:wrap;">
+          <button type="button" class="btn btn-secondary btn-sm" id="btn-contract-save">💾 Guardar</button>
+          <button type="button" class="btn btn-secondary btn-sm" id="btn-contract-print-direct">🖨️ Imprimir</button>
+          <button type="button" class="btn btn-primary btn-sm" id="btn-contract-print">📄 Guardar PDF</button>
+          <button type="button" class="modal-close" id="btn-pkg-contract-close" aria-label="Cerrar">×</button>
+        </div>
+      </div>
+      <div class="modal-body" style="max-height:80vh; overflow-y:auto;">
+        <div class="pkg-contract-layout">
+          <div>
+            <div class="pkg-contract-form-grid">
+              <div class="form-group" style="margin:0;">
+                <label class="form-label" for="ct-client-name">El/la cliente (Contratante)</label>
+                <input type="text" class="form-control" id="ct-client-name" />
+              </div>
+              <div class="form-group" style="margin:0;">
+                <label class="form-label" for="ct-client-phone">Teléfono</label>
+                <input type="tel" class="form-control tabular" id="ct-client-phone" />
+              </div>
+              <div class="form-group" style="margin:0;">
+                <label class="form-label" for="ct-honoree-name" id="ct-honoree-label">Nombre de la XV añera</label>
+                <input type="text" class="form-control" id="ct-honoree-name" />
+              </div>
+              <div class="form-group" style="margin:0;">
+                <label class="form-label" for="ct-event-date">Fecha del evento</label>
+                <input type="date" class="form-control tabular" id="ct-event-date" />
+              </div>
+              <div class="form-group" style="margin:0;">
+                <label class="form-label" for="ct-event-place">Lugar del evento</label>
+                <input type="text" class="form-control" id="ct-event-place" placeholder="Salón / Jardín / Dirección del evento" />
+              </div>
+              <div class="form-group" style="margin:0;">
+                <label class="form-label" for="ct-deposit">Anticipo ($ MXN, mín. $1,000)</label>
+                <input type="number" class="form-control tabular" id="ct-deposit" min="0" step="0.01" />
+              </div>
+              <div class="form-group" style="margin:0;">
+                <label class="form-label" for="ct-payment-option">Modalidad de pago</label>
+                <select class="form-control" id="ct-payment-option">
+                  <option value="SINGLE">1 sola exhibición</option>
+                  <option value="A" selected>Opción A: Tres parcialidades</option>
+                  <option value="B">Opción B: Cuatro parcialidades</option>
+                </select>
+              </div>
+              <div class="form-group" style="margin:0;">
+                <label class="form-label" for="ct-payment-deadline">Fecha límite de liquidación</label>
+                <input type="date" class="form-control tabular" id="ct-payment-deadline" />
+              </div>
+              <div class="pkg-pay-schedule-box" id="ct-payment-schedule-box"></div>
+              <div class="form-group" style="margin:0;">
+                <label class="form-label" for="ct-service-location">Lugar de los servicios</label>
+                <select class="form-control" id="ct-service-location">
+                  <option value="A">Opción A: Instalaciones de Total Beauty Salón</option>
+                  <option value="B">Opción B: Domicilio del cliente</option>
+                </select>
+              </div>
+              <div class="form-group" style="margin:0;">
+                <label class="form-label" for="ct-nails-number">Uñas acrílicas # (Anexo 1)</label>
+                <input type="text" class="form-control" id="ct-nails-number" placeholder="Ej. #2 o #3" />
+              </div>
+              <div class="form-group" id="ct-address-group" style="margin:0; grid-column:1 / -1; display:none;" hidden>
+                <label class="form-label" for="ct-client-address">Domicilio completo del cliente (Opción B)</label>
+                <input type="text" class="form-control" id="ct-client-address" placeholder="Calle, número, colonia, municipio..." />
+              </div>
+            </div>
+
+            <div class="pkg-contract-paper" id="pkg-contract-paper"></div>
+          </div>
+
+          <aside class="pkg-qr-panel">
+            <div>
+              <h4 style="margin:0 0 4px; font-size:15px; font-weight:800; color:var(--accent-primary);">📱 QR para Teléfono</h4>
+              <p style="margin:0; font-size:12px; color:var(--text-secondary); line-height:1.4;">
+                Escanea con el teléfono para capturar la <strong>firma autógrafa</strong> y subir las fotos de <strong>rostro</strong> y <strong>cabello</strong>.
+              </p>
+            </div>
+            <div class="pkg-qr-box" id="pkg-contract-qr-svg"></div>
+            <div style="font-size:11px; word-break:break-all; color:var(--text-muted); background:#fff; padding:7px 9px; border-radius:8px; border:1px solid var(--border-subtle);" id="pkg-contract-qr-url">—</div>
+            <div style="display:flex; gap:6px; flex-wrap:wrap;">
+              <button type="button" class="btn btn-primary btn-sm" id="btn-contract-sync-qr" style="flex:1;">🔄 Actualizar Firma y Fotos</button>
+              <a href="#" target="_blank" rel="noopener" class="btn btn-secondary btn-sm" id="btn-contract-open-qr">📱 Abrir</a>
+            </div>
+            <button type="button" class="btn btn-secondary btn-sm" id="btn-contract-copy-qr-url">🔗 Copiar enlace QR</button>
+
+            <div class="pkg-media-status-grid">
+              <div class="pkg-media-pill" id="pkg-media-sign-pill">
+                <span>✍️ Firma del Cliente</span>
+                <span id="pkg-media-sign-status">Pendiente</span>
+              </div>
+              <div class="pkg-media-pill" id="pkg-media-face-pill">
+                <span>😊 Foto de Rostro</span>
+                <span id="pkg-media-face-status">Pendiente</span>
+              </div>
+              <div class="pkg-media-pill" id="pkg-media-hair-pill">
+                <span>💇‍♀️ Foto de Cabello</span>
+                <span id="pkg-media-hair-status">Pendiente</span>
+              </div>
+            </div>
+
+            <div style="padding-top:6px; border-top:1px dashed var(--border-subtle); display:flex; flex-direction:column; gap:6px;">
+              <span style="font-size:11px; font-weight:700; color:var(--text-muted);">O carga directa en este dispositivo:</span>
+              <input type="file" id="ct-local-face-input" accept="image/*" hidden />
+              <input type="file" id="ct-local-hair-input" accept="image/*" hidden />
+              <div style="display:flex; gap:6px; flex-wrap:wrap;">
+                <button type="button" class="btn btn-secondary btn-sm" id="btn-ct-local-face" style="flex:1;">📷 Subir Rostro</button>
+                <button type="button" class="btn btn-secondary btn-sm" id="btn-ct-local-hair" style="flex:1;">💇‍♀️ Subir Cabello</button>
+              </div>
+            </div>
+          </aside>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="toast-container" id="toast-container" aria-live="polite"></div>
+
+  <script src="../js/logos-data.js"></script>
+  <script src="../js/qr-generator.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
+  <script src="../js/firebase-config.js"></script>
+  <script src="../js/firebase-sync.js"></script>
+  <script src="../js/page-state.js"></script>
+  <script src="../js/monthly-theme.js"></script>
+  <script src="../js/paquetestotalb.js"></script>
+</body>
+</html>

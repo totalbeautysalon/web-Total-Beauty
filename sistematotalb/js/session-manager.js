@@ -37,6 +37,7 @@
     { key: 'tdl', label: 'Tarjeta Digital de Regalo', defaultNonAdmin: true },
     { key: 'cupon', label: 'Generador de Cupones', defaultNonAdmin: true },
     { key: 'cotizacion', label: 'Cotizaciones', defaultNonAdmin: true },
+    { key: 'paquetes', label: 'Paquetes', defaultNonAdmin: true },
     { key: 'auditoria', label: 'Auditoría de Caja', defaultNonAdmin: false },
     { key: 'dashboard', label: 'Dashboard Ejecutivo', defaultNonAdmin: false },
     { key: 'ad', label: 'Panel de Administración', defaultNonAdmin: false },
@@ -60,6 +61,7 @@
     'tdl.html': 'tdl',
     'cupon.html': 'cupon',
     'cotizacion.html': 'cotizacion',
+    'paquetestotalb.html': 'paquetes',
     'auditoria.html': 'auditoria',
     'dasboard.html': 'dashboard',
     'ad.html': 'ad',
@@ -213,7 +215,7 @@
     const active = safeParse(sessionStorage.getItem(ACTIVE_KEY)) || readPersistentSession();
     if (!active || !active.username) return false;
     const role = String(active.role || '');
-    if (sectionKey === 'cotizacion') {
+    if (sectionKey === 'cotizacion' || sectionKey === 'paquetes') {
       return true;
     }
     if (sectionKey === 'entregar') {
@@ -2394,6 +2396,7 @@
       { key: 'apartados', label: 'Apartados y Citas', href: 'pv.html?tab=apartados', icon: '<path d="M8 2v4"/><path d="M16 2v4"/><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M3 10h18"/>', section: 'pv', match: () => currentPage === 'pv.html' && urlTab === 'apartados' },
       { key: 'ventas-dia', label: 'Ventas del Día', href: 'pv.html?tab=dia', icon: '<rect width="18" height="18" x="3" y="4" rx="2"/><path d="M3 10h18"/><path d="M8 14h.01"/><path d="M12 14h.01"/><path d="M16 14h.01"/>', section: 'pv', match: () => currentPage === 'pv.html' && urlTab === 'dia' },
       { key: 'cotizacion', label: 'Cotizaciones', href: 'cotizacion.html', icon: '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8Z"/><path d="M14 2v6h6"/><path d="M9 13h6"/>', section: 'cotizacion', match: () => currentPage === 'cotizacion.html' },
+      { key: 'paquetes', label: 'Paquetes', href: 'paquetestotalb.html', icon: '<path d="M20 12v10H4V12"/><path d="M2 7h20v5H2z"/><path d="M12 22V7"/><path d="M12 7H7.5a2.5 2.5 0 0 1 0-5C11 2 12 7 12 7z"/><path d="M12 7h4.5a2.5 2.5 0 0 0 0-5C13 2 12 7 12 7z"/>', section: 'paquetes', match: () => currentPage === 'paquetestotalb.html' },
       { key: 'prod', label: 'Productos', href: 'prod.html', icon: '<path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z"/><path d="m3.3 7 8.7 5 8.7-5"/>', section: 'prod', match: () => currentPage === 'prod.html' },
       { key: 'checador', label: 'Checador', href: 'checador.html', icon: '<circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/>', section: 'checador', match: () => currentPage === 'checador.html' },
       { key: 'resdia', label: 'Resumen del Día', href: 'resdia.html', icon: '<path d="M3 3v18h18"/><path d="m19 9-5 5-4-4-3 3"/>', section: 'resdia', match: () => currentPage === 'resdia.html' },

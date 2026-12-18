@@ -56,6 +56,7 @@
     { key: 'prod', label: 'Productos (POS Independiente)', defaultNonAdmin: true },
     { key: 'cupon', label: 'Generador de Cupones', defaultNonAdmin: true },
     { key: 'cotizacion', label: 'Cotizaciones', defaultNonAdmin: true },
+    { key: 'paquetes', label: 'Paquetes', defaultNonAdmin: true },
     { key: 'auditoria', label: 'Auditoría de Caja', defaultNonAdmin: false },
     { key: 'dashboard', label: 'Dashboard Ejecutivo', defaultNonAdmin: false },
     { key: 'ad', label: 'Panel de Administración', defaultNonAdmin: false },

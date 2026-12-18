@@ -1,0 +1,757 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#7d2552" />
+  <title>Firma y Fotos de Contrato · Total Beauty</title>
+  <link rel="icon" type="image/png" href="imagenes/logo.png" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --wine: #7d2552;
+      --wine-dark: #5e193d;
+      --gold: #c99756;
+      --bg: #fdf8fa;
+      --card: #ffffff;
+      --text: #221628;
+      --muted: #6e5c75;
+      --border: #ecdde5;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      min-height: 100dvh;
+      font-family: "Plus Jakarta Sans", system-ui, -apple-system, sans-serif;
+      background: linear-gradient(160deg, #fff6f9 0%, #f9edf3 55%, #f5eef8 100%);
+      color: var(--text);
+      padding: 14px 12px 32px;
+      display: flex;
+      justify-content: center;
+      align-items: flex-start;
+    }
+    .cq-shell {
+      width: 100%;
+      max-width: 520px;
+      background: var(--card);
+      border: 1.5px solid var(--border);
+      border-radius: 24px;
+      padding: 20px 18px;
+      box-shadow: 0 20px 50px rgba(85, 22, 54, 0.14);
+    }
+    .cq-head {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      margin-bottom: 14px;
+    }
+    .cq-head img {
+      width: 44px;
+      height: 44px;
+      border-radius: 12px;
+      object-fit: cover;
+      border: 1px solid var(--border);
+    }
+    .cq-head h1 {
+      margin: 0;
+      font-family: "Cormorant Garamond", Georgia, serif;
+      font-size: 25px;
+      line-height: 1.05;
+      color: var(--wine-dark);
+    }
+    .cq-head p {
+      margin: 2px 0 0;
+      font-size: 12px;
+      color: var(--muted);
+    }
+    .cq-meta {
+      background: #faf5f8;
+      border: 1px solid #efdfea;
+      border-radius: 14px;
+      padding: 12px 14px;
+      margin-bottom: 14px;
+      font-size: 13px;
+      line-height: 1.45;
+    }
+    .cq-meta strong { color: var(--wine-dark); }
+    .cq-section {
+      border: 1.5px solid var(--border);
+      border-radius: 16px;
+      padding: 14px;
+      margin-bottom: 14px;
+      background: #fffdfd;
+    }
+    .cq-section.is-ready {
+      border-color: #16a34a;
+      background: #f5fff8;
+    }
+    .cq-sec-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      margin-bottom: 10px;
+    }
+    .cq-sec-head h2 {
+      margin: 0;
+      font-size: 15px;
+      font-weight: 800;
+      color: var(--wine-dark);
+    }
+    .cq-badge {
+      padding: 3px 9px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 800;
+      background: #fee2e2;
+      color: #991b1b;
+    }
+    .cq-section.is-ready .cq-badge {
+      background: #dcfce7;
+      color: #15803d;
+    }
+    .cq-btn-row {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+      margin-bottom: 10px;
+    }
+    .cq-btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      min-height: 44px;
+      padding: 9px 12px;
+      border-radius: 12px;
+      border: 1.5px solid var(--border);
+      background: #ffffff;
+      color: var(--text);
+      font-family: inherit;
+      font-size: 13px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    .cq-btn-accent {
+      background: #fdf2f7;
+      border-color: rgba(125, 37, 82, 0.35);
+      color: var(--wine-dark);
+    }
+    .cq-btn-primary {
+      width: 100%;
+      min-height: 50px;
+      border: none;
+      background: linear-gradient(135deg, var(--wine), var(--wine-dark));
+      color: #ffffff;
+      font-size: 15px;
+      box-shadow: 0 10px 22px rgba(125, 37, 82, 0.28);
+    }
+    .cq-btn-primary:disabled {
+      opacity: 0.45;
+      cursor: not-allowed;
+      box-shadow: none;
+    }
+    .cq-preview {
+      border: 1.5px dashed #d8bfd0;
+      border-radius: 12px;
+      min-height: 110px;
+      background: #ffffff;
+      display: grid;
+      place-items: center;
+      padding: 8px;
+      text-align: center;
+      font-size: 12px;
+      color: var(--muted);
+      overflow: hidden;
+    }
+    .cq-preview img {
+      max-width: 100%;
+      max-height: 220px;
+      border-radius: 8px;
+      object-fit: contain;
+      display: block;
+    }
+    .cq-status {
+      min-height: 20px;
+      margin-top: 10px;
+      text-align: center;
+      font-size: 12.5px;
+      font-weight: 700;
+      color: var(--wine-dark);
+    }
+    .cq-done {
+      text-align: center;
+      padding: 18px 8px;
+    }
+    .cq-done-check {
+      width: 66px;
+      height: 66px;
+      margin: 0 auto 12px;
+      border-radius: 50%;
+      background: #dcfce7;
+      color: #15803d;
+      display: grid;
+      place-items: center;
+      font-size: 32px;
+      font-weight: 900;
+    }
+
+    /* Fullscreen Horizontal Signature Modal */
+    .cq-sign-modal {
+      position: fixed;
+      inset: 0;
+      z-index: 9999;
+      background: #140b18;
+      display: none;
+      overflow: hidden;
+      touch-action: none;
+      overscroll-behavior: none;
+    }
+    .cq-sign-modal.open {
+      display: block;
+    }
+    .cq-sign-stage {
+      position: absolute;
+      top: 50%;
+      left: 50%;
+      transform: translate(-50%, -50%);
+      display: flex;
+      flex-direction: column;
+      padding: 12px 16px;
+      gap: 10px;
+      background: #1a1020;
+    }
+    .cq-sign-stage.is-portrait-rotated {
+      transform: translate(-50%, -50%) rotate(90deg);
+    }
+    .cq-sign-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      color: #ffffff;
+      gap: 10px;
+    }
+    .cq-sign-header h3 {
+      margin: 0;
+      font-size: 16px;
+    }
+    .cq-sign-header span {
+      font-size: 12px;
+      color: #f3d2e1;
+    }
+    .cq-sign-canvas-wrap {
+      flex: 1;
+      min-height: 150px;
+      background: #ffffff;
+      border-radius: 16px;
+      border: 2px solid #d494b1;
+      position: relative;
+      overflow: hidden;
+      display: flex;
+    }
+    .cq-sign-canvas-wrap canvas {
+      width: 100%;
+      height: 100%;
+      display: block;
+      touch-action: none;
+      cursor: crosshair;
+    }
+    .cq-sign-baseline {
+      position: absolute;
+      left: 8%;
+      right: 8%;
+      bottom: 22%;
+      border-bottom: 1.5px dashed #cbd5e1;
+      text-align: center;
+      pointer-events: none;
+      font-size: 11px;
+      color: #94a3b8;
+    }
+    .cq-sign-actions {
+      display: grid;
+      grid-template-columns: 1fr 1fr 1.2fr;
+      gap: 10px;
+    }
+    .cq-sign-actions button {
+      min-height: 44px;
+      border-radius: 12px;
+      border: 1px solid rgba(255, 255, 255, 0.2);
+      font-family: inherit;
+      font-size: 14px;
+      font-weight: 800;
+      cursor: pointer;
+    }
+  </style>
+</head>
+<body>
+  <main class="cq-shell">
+    <div class="cq-head">
+      <img src="imagenes/logo.png" alt="Total Beauty" onerror="this.style.display='none'" />
+      <div>
+        <h1>Firma y Fotos del Contrato</h1>
+        <p id="cq-folio-label">Total Beauty Salón · Paquetes</p>
+      </div>
+    </div>
+
+    <div class="cq-meta" id="cq-meta-box">Cargando información del contrato...</div>
+
+    <div id="cq-capture-stage">
+      <!-- 1. FIRMA -->
+      <section class="cq-section" id="sec-sign">
+        <div class="cq-sec-head">
+          <h2>1. Firma del Contrato</h2>
+          <span class="cq-badge" id="badge-sign">Pendiente</span>
+        </div>
+        <button type="button" class="cq-btn cq-btn-accent" id="btn-open-sign-pad" style="width:100%; margin-bottom:10px;">
+          ✍️ Firmar en Pantalla Horizontal
+        </button>
+        <div class="cq-preview" id="preview-sign">
+          <span>Toca "Firmar en Pantalla Horizontal" para trazar tu firma.</span>
+        </div>
+      </section>
+
+      <!-- 2. FOTO ROSTRO -->
+      <section class="cq-section" id="sec-face">
+        <div class="cq-sec-head">
+          <h2>2. Foto de Rostro (Quinceañera)</h2>
+          <span class="cq-badge" id="badge-face">Pendiente</span>
+        </div>
+        <input type="file" id="in-face-cam" accept="image/*" capture="user" hidden />
+        <input type="file" id="in-face-gal" accept="image/*" hidden />
+        <div class="cq-btn-row">
+          <button type="button" class="cq-btn cq-btn-accent" id="btn-face-cam">📸 Tomar Foto</button>
+          <button type="button" class="cq-btn" id="btn-face-gal">🖼️ Galería</button>
+        </div>
+        <div class="cq-preview" id="preview-face">
+          <span>Sube o toma una foto clara del rostro.</span>
+        </div>
+      </section>
+
+      <!-- 3. FOTO CABELLO -->
+      <section class="cq-section" id="sec-hair">
+        <div class="cq-sec-head">
+          <h2>3. Foto de Cabello (Quinceañera)</h2>
+          <span class="cq-badge" id="badge-hair">Pendiente</span>
+        </div>
+        <input type="file" id="in-hair-cam" accept="image/*" capture="environment" hidden />
+        <input type="file" id="in-hair-gal" accept="image/*" hidden />
+        <div class="cq-btn-row">
+          <button type="button" class="cq-btn cq-btn-accent" id="btn-hair-cam">📸 Tomar Foto</button>
+          <button type="button" class="cq-btn" id="btn-hair-gal">🖼️ Galería</button>
+        </div>
+        <div class="cq-preview" id="preview-hair">
+          <span>Sube o toma una foto mostrando largo y tipo de cabello.</span>
+        </div>
+      </section>
+
+      <button type="button" class="cq-btn cq-btn-primary" id="btn-save-all" disabled>
+        💾 Guardar Firma y Fotos en Contrato
+      </button>
+      <div class="cq-status" id="cq-status-msg"></div>
+    </div>
+
+    <div class="cq-done" id="cq-done-stage" hidden>
+      <div class="cq-done-check">✓</div>
+      <h2 style="margin:0 0 8px; font-size:21px; color:#15803d;">¡Listo! Datos enviados al contrato</h2>
+      <p style="margin:0 0 14px; font-size:13.5px; color:var(--muted); line-height:1.45;">
+        La firma autógrafa y las fotografías de rostro y cabello ya quedaron guardadas. Toca <strong>Actualizar Firma y Fotos</strong> en el sistema o imprime el contrato.
+      </p>
+      <button type="button" class="cq-btn" id="btn-edit-more" style="width:100%;">✏️ Volver / Editar Firma o Fotos</button>
+    </div>
+  </main>
+
+  <!-- Modal Firma Horizontal Pantalla Completa -->
+  <div class="cq-sign-modal" id="cq-sign-modal" role="dialog" aria-modal="true">
+    <div class="cq-sign-stage" id="cq-sign-stage">
+      <div class="cq-sign-header">
+        <h3>✍️ Firma del Contrato</h3>
+        <span>Firma sobre la línea en horizontal</span>
+      </div>
+      <div class="cq-sign-canvas-wrap" id="cq-sign-wrap">
+        <canvas id="cq-sign-canvas" width="960" height="340"></canvas>
+        <div class="cq-sign-baseline">Firma sobre esta línea</div>
+      </div>
+      <div class="cq-sign-actions">
+        <button type="button" id="btn-sign-cancel" style="background:#374151; color:#fff;">Cancelar</button>
+        <button type="button" id="btn-sign-retry" style="background:#7f1d1d; color:#fff;">Reintentar</button>
+        <button type="button" id="btn-sign-save" style="background:#16a34a; color:#fff;">Guardar Firma</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
+  <script src="js/firebase-config.js"></script>
+  <script>
+    (() => {
+      'use strict';
+
+      const COL_KEY = 'tb_pkg_contracts';
+      const params = new URLSearchParams(window.location.search);
+      const contractId = String(params.get('c') || '').trim();
+
+      const metaEl = document.getElementById('cq-meta-box');
+      const folioEl = document.getElementById('cq-folio-label');
+      const statusEl = document.getElementById('cq-status-msg');
+      const saveAllBtn = document.getElementById('btn-save-all');
+      const captureStage = document.getElementById('cq-capture-stage');
+      const doneStage = document.getElementById('cq-done-stage');
+
+      let db = null;
+      let resolvedDocId = contractId;
+      let loadedRecord = null;
+      let loadedRawDoc = null;
+
+      let signatureDataUrl = '';
+      let facePhotoDataUrl = '';
+      let hairPhotoDataUrl = '';
+
+      function escapeHtml(s) {
+        return String(s == null ? '' : s)
+          .replace(/&/g, '&amp;')
+          .replace(/</g, '&lt;')
+          .replace(/>/g, '&gt;')
+          .replace(/"/g, '&quot;');
+      }
+
+      function initDb() {
+        if (typeof firebase === 'undefined' || !window.TB_FIREBASE_CONFIG) return null;
+        try {
+          if (!firebase.apps.length) firebase.initializeApp(window.TB_FIREBASE_CONFIG);
+          return firebase.firestore();
+        } catch {
+          return null;
+        }
+      }
+
+      function updateCaptureUi() {
+        const signSec = document.getElementById('sec-sign');
+        const faceSec = document.getElementById('sec-face');
+        const hairSec = document.getElementById('sec-hair');
+
+        if (signatureDataUrl) {
+          signSec.classList.add('is-ready');
+          document.getElementById('badge-sign').textContent = '✓ Lista';
+          document.getElementById('preview-sign').innerHTML = `<img src="${signatureDataUrl}" alt="Firma" />`;
+        }
+        if (facePhotoDataUrl) {
+          faceSec.classList.add('is-ready');
+          document.getElementById('badge-face').textContent = '✓ Lista';
+          document.getElementById('preview-face').innerHTML = `<img src="${facePhotoDataUrl}" alt="Foto Rostro" />`;
+        }
+        if (hairPhotoDataUrl) {
+          hairSec.classList.add('is-ready');
+          document.getElementById('badge-hair').textContent = '✓ Lista';
+          document.getElementById('preview-hair').innerHTML = `<img src="${hairPhotoDataUrl}" alt="Foto Cabello" />`;
+        }
+        saveAllBtn.disabled = !(signatureDataUrl || facePhotoDataUrl || hairPhotoDataUrl);
+      }
+
+      async function loadContract() {
+        if (!contractId) {
+          metaEl.innerHTML = '<strong style="color:#b91c1c;">Falta el identificador del contrato en el QR.</strong>';
+          return;
+        }
+        db = initDb();
+        if (db) {
+          try {
+            const colRef = db.collection('kubo_collections').doc(COL_KEY).collection('items');
+            let snap;
+            try {
+              snap = await colRef.doc(contractId).get({ source: 'server' });
+            } catch {
+              snap = await colRef.doc(contractId).get();
+            }
+            if (snap && snap.exists) {
+              const raw = snap.data() || {};
+              loadedRawDoc = raw;
+              loadedRecord = raw.payload && typeof raw.payload === 'object' ? raw.payload : raw;
+            } else {
+              const allSnap = await colRef.get();
+              (allSnap.docs || []).some((d) => {
+                const raw = d.data() || {};
+                const rec = raw.payload && typeof raw.payload === 'object' ? raw.payload : raw;
+                if (String((rec && rec.id) || d.id) === contractId) {
+                  loadedRawDoc = raw;
+                  loadedRecord = rec;
+                  resolvedDocId = d.id;
+                  return true;
+                }
+                return false;
+              });
+            }
+          } catch { /* fallback below */ }
+        }
+        if (!loadedRecord) {
+          try {
+            const arr = JSON.parse(localStorage.getItem(COL_KEY) || '[]');
+            loadedRecord = Array.isArray(arr) ? arr.find((x) => x && (String(x.id) === contractId || String(x._docId) === contractId)) : null;
+          } catch {
+            loadedRecord = null;
+          }
+        }
+        if (!loadedRecord) {
+          metaEl.innerHTML = '<strong style="color:#b91c1c;">No se encontró el contrato. Guarda el contrato en el sistema primero y vuelve a intentar.</strong>';
+          return;
+        }
+
+        folioEl.textContent = `Total Beauty · ${loadedRecord.folio || contractId}`;
+        metaEl.innerHTML = `
+          <div><strong>Paquete:</strong> ${escapeHtml(loadedRecord.pkgTitle || 'Paquete')}</div>
+          <div><strong>Contratante:</strong> ${escapeHtml(loadedRecord.clientName || 'Por confirmar')} (${escapeHtml(loadedRecord.clientPhone || '—')})</div>
+          ${loadedRecord.honoreeName ? `<div><strong>Festejada / XV añera:</strong> ${escapeHtml(loadedRecord.honoreeName)}</div>` : ''}
+          <div><strong>Total contratado:</strong> $${Number(loadedRecord.finalTotal || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} MXN</div>
+        `;
+        signatureDataUrl = loadedRecord.signatureDataUrl || '';
+        facePhotoDataUrl = loadedRecord.facePhotoDataUrl || '';
+        hairPhotoDataUrl = loadedRecord.hairPhotoDataUrl || '';
+        updateCaptureUi();
+      }
+
+      function compressPhoto(file) {
+        return new Promise((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onerror = () => reject(new Error('No se pudo leer la imagen.'));
+          reader.onload = () => {
+            const img = new Image();
+            img.onerror = () => reject(new Error('Imagen no válida.'));
+            img.onload = () => {
+              const maxSide = 520;
+              let w = img.width || 520;
+              let h = img.height || 520;
+              if (w > maxSide || h > maxSide) {
+                if (w >= h) { h = Math.round((h * maxSide) / w); w = maxSide; }
+                else { w = Math.round((w * maxSide) / h); h = maxSide; }
+              }
+              const canvas = document.createElement('canvas');
+              canvas.width = w;
+              canvas.height = h;
+              const ctx = canvas.getContext('2d');
+              ctx.fillStyle = '#ffffff';
+              ctx.fillRect(0, 0, w, h);
+              ctx.drawImage(img, 0, 0, w, h);
+              let out = canvas.toDataURL('image/jpeg', 0.65);
+              if (out.length > 220000) out = canvas.toDataURL('image/jpeg', 0.45);
+              resolve(out);
+            };
+            img.src = String(reader.result || '');
+          };
+          reader.readAsDataURL(file);
+        });
+      }
+
+      async function handleImagePick(ev, kind) {
+        const file = ev && ev.target && ev.target.files && ev.target.files[0];
+        if (!file) return;
+        statusEl.textContent = 'Optimizando fotografía...';
+        try {
+          const dataUrl = await compressPhoto(file);
+          if (kind === 'face') facePhotoDataUrl = dataUrl;
+          else hairPhotoDataUrl = dataUrl;
+          updateCaptureUi();
+          statusEl.textContent = 'Foto lista. Cuando termines toca "Guardar Firma y Fotos".';
+        } catch (err) {
+          statusEl.textContent = (err && err.message) || 'Error cargando foto.';
+        } finally {
+          ev.target.value = '';
+        }
+      }
+
+      // Fullscreen Horizontal Signature Pad
+      const signModal = document.getElementById('cq-sign-modal');
+      const signStage = document.getElementById('cq-sign-stage');
+      const signWrap = document.getElementById('cq-sign-wrap');
+      const signCanvas = document.getElementById('cq-sign-canvas');
+      const signCtx = signCanvas.getContext('2d');
+      let isRotated = false;
+      let isDrawing = false;
+      let hasInk = false;
+      let lastPt = null;
+
+      function layoutSignatureModal() {
+        const w = window.innerWidth || 390;
+        const h = window.innerHeight || 844;
+        isRotated = h > w;
+        signStage.classList.toggle('is-portrait-rotated', isRotated);
+        signStage.style.width = `${isRotated ? h : w}px`;
+        signStage.style.height = `${isRotated ? w : h}px`;
+
+        const rect = signWrap.getBoundingClientRect();
+        if (rect.width > 40 && rect.height > 40) {
+          const visW = isRotated ? rect.height : rect.width;
+          const visH = isRotated ? rect.width : rect.height;
+          signCanvas.width = Math.max(620, Math.round(visW * 2));
+          signCanvas.height = Math.max(220, Math.round(visH * 2));
+        }
+        signCtx.clearRect(0, 0, signCanvas.width, signCanvas.height);
+        hasInk = false;
+      }
+
+      function getCanvasPoint(clientX, clientY) {
+        const rect = signCanvas.getBoundingClientRect();
+        if (!isRotated) {
+          return {
+            x: ((clientX - rect.left) / Math.max(1, rect.width)) * signCanvas.width,
+            y: ((clientY - rect.top) / Math.max(1, rect.height)) * signCanvas.height,
+          };
+        }
+        // Rotated +90deg: visual horizontal runs top->bottom along screen Y, visual vertical runs right->left along screen X
+        const u = (clientY - rect.top) / Math.max(1, rect.height);
+        const v = (rect.right - clientX) / Math.max(1, rect.width);
+        return {
+          x: u * signCanvas.width,
+          y: v * signCanvas.height,
+        };
+      }
+
+      function startStroke(x, y) {
+        isDrawing = true;
+        lastPt = getCanvasPoint(x, y);
+        signCtx.beginPath();
+        signCtx.arc(lastPt.x, lastPt.y, 2.2, 0, Math.PI * 2);
+        signCtx.fillStyle = '#111827';
+        signCtx.fill();
+        hasInk = true;
+      }
+
+      function moveStroke(x, y) {
+        if (!isDrawing || !lastPt) return;
+        const pt = getCanvasPoint(x, y);
+        signCtx.strokeStyle = '#111827';
+        signCtx.lineWidth = 4.6;
+        signCtx.lineCap = 'round';
+        signCtx.lineJoin = 'round';
+        signCtx.beginPath();
+        signCtx.moveTo(lastPt.x, lastPt.y);
+        signCtx.lineTo(pt.x, pt.y);
+        signCtx.stroke();
+        lastPt = pt;
+        hasInk = true;
+      }
+
+      function endStroke() {
+        isDrawing = false;
+        lastPt = null;
+      }
+
+      signCanvas.addEventListener('touchstart', (e) => {
+        e.preventDefault();
+        const t = e.touches[0];
+        if (t) startStroke(t.clientX, t.clientY);
+      }, { passive: false });
+      signCanvas.addEventListener('touchmove', (e) => {
+        e.preventDefault();
+        const t = e.touches[0];
+        if (t) moveStroke(t.clientX, t.clientY);
+      }, { passive: false });
+      signCanvas.addEventListener('touchend', endStroke);
+      signCanvas.addEventListener('mousedown', (e) => startStroke(e.clientX, e.clientY));
+      window.addEventListener('mousemove', (e) => moveStroke(e.clientX, e.clientY));
+      window.addEventListener('mouseup', endStroke);
+
+      document.getElementById('btn-open-sign-pad').addEventListener('click', () => {
+        signModal.classList.add('open');
+        requestAnimationFrame(layoutSignatureModal);
+      });
+      document.getElementById('btn-sign-cancel').addEventListener('click', () => signModal.classList.remove('open'));
+      document.getElementById('btn-sign-retry').addEventListener('click', () => {
+        signCtx.clearRect(0, 0, signCanvas.width, signCanvas.height);
+        hasInk = false;
+      });
+      document.getElementById('btn-sign-save').addEventListener('click', () => {
+        if (!hasInk) {
+          statusEl.textContent = 'Traza tu firma antes de guardar.';
+          return;
+        }
+        signatureDataUrl = signCanvas.toDataURL('image/png');
+        signModal.classList.remove('open');
+        updateCaptureUi();
+        statusEl.textContent = 'Firma capturada correctamente.';
+      });
+
+      document.getElementById('btn-face-cam').addEventListener('click', () => document.getElementById('in-face-cam').click());
+      document.getElementById('btn-face-gal').addEventListener('click', () => document.getElementById('in-face-gal').click());
+      document.getElementById('btn-hair-cam').addEventListener('click', () => document.getElementById('in-hair-cam').click());
+      document.getElementById('btn-hair-gal').addEventListener('click', () => document.getElementById('in-hair-gal').click());
+      document.getElementById('in-face-cam').addEventListener('change', (e) => handleImagePick(e, 'face'));
+      document.getElementById('in-face-gal').addEventListener('change', (e) => handleImagePick(e, 'face'));
+      document.getElementById('in-hair-cam').addEventListener('change', (e) => handleImagePick(e, 'hair'));
+      document.getElementById('in-hair-gal').addEventListener('change', (e) => handleImagePick(e, 'hair'));
+
+      saveAllBtn.addEventListener('click', async () => {
+        if (!loadedRecord) return;
+        saveAllBtn.disabled = true;
+        saveAllBtn.textContent = 'Guardando en contrato...';
+        statusEl.textContent = '';
+
+        const nowIso = new Date().toISOString();
+        const updated = {
+          ...loadedRecord,
+          signatureDataUrl: signatureDataUrl || loadedRecord.signatureDataUrl || '',
+          facePhotoDataUrl: facePhotoDataUrl || loadedRecord.facePhotoDataUrl || '',
+          hairPhotoDataUrl: hairPhotoDataUrl || loadedRecord.hairPhotoDataUrl || '',
+          qrCompletedAt: nowIso,
+          updatedAt: nowIso,
+        };
+
+        if (db && resolvedDocId) {
+          try {
+            const docRef = db.collection('kubo_collections').doc(COL_KEY).collection('items').doc(resolvedDocId);
+            const serverTs = firebase.firestore && firebase.firestore.FieldValue
+              ? firebase.firestore.FieldValue.serverTimestamp()
+              : nowIso;
+            const latestSnap = await docRef.get();
+            const latestRaw = latestSnap && latestSnap.exists ? (latestSnap.data() || {}) : (loadedRawDoc || {});
+            const latestRec = latestRaw.payload && typeof latestRaw.payload === 'object' ? latestRaw.payload : updated;
+            const merged = {
+              ...latestRec,
+              signatureDataUrl: updated.signatureDataUrl,
+              facePhotoDataUrl: updated.facePhotoDataUrl,
+              hairPhotoDataUrl: updated.hairPhotoDataUrl,
+              qrCompletedAt: nowIso,
+              updatedAt: nowIso,
+            };
+            await docRef.set({
+              payload: merged,
+              orderIndex: Number.isFinite(Number(latestRaw.orderIndex)) ? Number(latestRaw.orderIndex) : 0,
+              updatedBy: 'qr_contract_mobile',
+              updatedAt: serverTs,
+            });
+          } catch (err) {
+            statusEl.textContent = `Error al guardar en Firebase: ${(err && err.message) || 'intenta de nuevo'}`;
+            saveAllBtn.disabled = false;
+            saveAllBtn.textContent = '💾 Guardar Firma y Fotos en Contrato';
+            return;
+          }
+        }
+
+        try {
+          const arr = JSON.parse(localStorage.getItem(COL_KEY) || '[]');
+          if (Array.isArray(arr)) {
+            const idx = arr.findIndex((x) => x && (String(x.id) === contractId || String(x._docId) === contractId));
+            if (idx !== -1) {
+              arr[idx] = updated;
+              localStorage.setItem(COL_KEY, JSON.stringify(arr));
+            }
+          }
+        } catch { /* ignore cross-origin local cache */ }
+
+        captureStage.hidden = true;
+        doneStage.hidden = false;
+      });
+
+      document.getElementById('btn-edit-more').addEventListener('click', () => {
+        doneStage.hidden = true;
+        captureStage.hidden = false;
+        saveAllBtn.textContent = '💾 Guardar Firma y Fotos en Contrato';
+        updateCaptureUi();
+      });
+
+      window.TBContratoQR = { loadContract, updateCaptureUi };
+      loadContract();
+    })();
+  </script>
+</body>
+</html>

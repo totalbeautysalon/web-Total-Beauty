@@ -32,6 +32,10 @@
     'tb_prod_stock_moves',
     'tb_prod_cash_history',
     'tb_quotes',
+    'tb_paquetes',
+    'tb_pkg_extra_services',
+    'tb_pkg_quotes',
+    'tb_pkg_contracts',
   ];
 
   const SCALAR_KEYS = [
