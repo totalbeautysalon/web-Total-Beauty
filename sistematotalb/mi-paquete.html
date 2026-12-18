@@ -357,6 +357,42 @@
       font-size: 11px;
       font-weight: 700;
     }
+    .mp-contract-pay-table,
+    .mp-anexo-table {
+      width: 100%;
+      border-collapse: collapse;
+      margin: 8px 0;
+      font-size: 11.5px;
+    }
+    .mp-contract-pay-table th,
+    .mp-contract-pay-table td,
+    .mp-anexo-table th,
+    .mp-anexo-table td {
+      border: 1px solid #374151;
+      padding: 4px 7px;
+      text-align: left;
+    }
+    .mp-contract-pay-table th,
+    .mp-anexo-table th {
+      background: #f3f4f6;
+      font-weight: 800;
+    }
+    .mp-contract-extras-person {
+      margin-bottom: 10px;
+      padding-bottom: 6px;
+      border-bottom: 1px dashed #d1d5db;
+    }
+    .mp-contract-extra-row {
+      display: flex;
+      justify-content: space-between;
+      border-bottom: 1px solid #6b7280;
+      padding: 2px;
+      font-size: 11px;
+    }
+    .mp-contract-page-break {
+      margin: 18px 0;
+      border-top: 2px dashed #e5d6df;
+    }
     .tabular { font-variant-numeric: tabular-nums; }
     @media (max-width: 720px) {
       .mp-two-col,
@@ -373,6 +409,12 @@
       .mp-no-print { display: none !important; }
       body { padding: 0; background: #ffffff; }
       .mp-shell { box-shadow: none; border: none; max-width: 100%; }
+      .mp-contract-page-break {
+        margin: 0;
+        border: none;
+        page-break-before: always;
+        break-before: page;
+      }
     }
   </style>
 </head>
@@ -471,6 +513,60 @@
         const a = new Date(`${aKey}T12:00:00`).getTime();
         const b = new Date(`${bKey}T12:00:00`).getTime();
         return Math.round((b - a) / (24 * 60 * 60 * 1000));
+      }
+
+      const XV_CONTRACT_DEFAULT_SERVICES = [
+        'Uñas acrílicas',
+        'Rizado y planchado de cejas',
+        'Rizado de pestañas',
+        'Manicure spa',
+        'Pedicure spa',
+        'Exfoliación e hidratación de brazos y piernas',
+        'Depilación con cera (axila y media pierna)',
+        'Prueba de maquillaje y peinado',
+        'Masaje relajante',
+        'Hidratación facial profunda',
+        'Peinado y maquillaje el día del evento',
+        'Pestañas Mink',
+      ];
+
+      function numeroALetrasMXN(amount) {
+        const total = Math.max(0, Number(amount || 0));
+        const entero = Math.floor(total);
+        const centavos = Math.round((total - entero) * 100);
+        const centStr = `${String(centavos).padStart(2, '0')}/100 M.N.`;
+        const unidades = ['', 'UN', 'DOS', 'TRES', 'CUATRO', 'CINCO', 'SEIS', 'SIETE', 'OCHO', 'NUEVE'];
+        const especiales = ['DIEZ', 'ONCE', 'DOCE', 'TRECE', 'CATORCE', 'QUINCE', 'DIECISEIS', 'DIECISIETE', 'DIECIOCHO', 'DIECINUEVE'];
+        const decenas = ['', '', 'VEINTE', 'TREINTA', 'CUARENTA', 'CINCUENTA', 'SESENTA', 'SETENTA', 'OCHENTA', 'NOVENTA'];
+        const centenas = ['', 'CIENTO', 'DOSCIENTOS', 'TRESCIENTOS', 'CUATROCIENTOS', 'QUINIENTOS', 'SEISCIENTOS', 'SETECIENTOS', 'OCHOCIENTOS', 'NOVECIENTOS'];
+        function centenasALetras(num) {
+          if (num === 0) return '';
+          if (num === 100) return 'CIEN';
+          const c = Math.floor(num / 100);
+          const rest = num % 100;
+          const d = Math.floor(rest / 10);
+          const u = rest % 10;
+          const txt = c > 0 ? `${centenas[c]} ` : '';
+          if (rest === 0) return txt.trim();
+          if (rest < 10) return `${txt}${unidades[rest]}`.trim();
+          if (rest < 20) return `${txt}${especiales[rest - 10]}`.trim();
+          if (rest === 20) return `${txt}VEINTE`.trim();
+          if (rest < 30) return `${txt}VEINTI${unidades[u]}`.trim();
+          return `${txt}${decenas[d]}${u > 0 ? ` Y ${unidades[u]}` : ''}`.trim();
+        }
+        function milesALetras(num) {
+          if (num === 0) return 'CERO';
+          const miles = Math.floor(num / 1000);
+          const resto = num % 1000;
+          let res = '';
+          if (miles === 1) res = 'MIL';
+          else if (miles > 1) res = `${centenasALetras(miles)} MIL`;
+          if (resto > 0) res = `${res} ${centenasALetras(resto)}`.trim();
+          return res;
+        }
+        const palabra = milesALetras(entero);
+        const moneda = entero === 1 ? 'PESO' : 'PESOS';
+        return `${palabra} ${moneda} ${centStr}`;
       }
 
       function computeSchedule(ct) {
@@ -610,8 +706,57 @@
         const monthNames = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
         const monthStr = monthNames[dtContract.getMonth()] || '____';
         const yearShort = String(dtContract.getFullYear()).slice(-2);
-        const pkgServicesList = Array.isArray(ct.packageServices) && ct.packageServices.length > 0 ? ct.packageServices : [];
+        const pkgServicesList = Array.isArray(ct.packageServices) && ct.packageServices.length > 0
+          ? ct.packageServices
+          : XV_CONTRACT_DEFAULT_SERVICES;
         const assetsLogo = (window.TB_ASSETS && window.TB_ASSETS.logo) || 'imagenes/logo.png';
+        const totalWord = numeroALetrasMXN(total);
+        const contractPendingBalance = sched.pending;
+        const contractPendingPerPayment = sched.count > 0 ? roundMoney(contractPendingBalance / sched.count) : contractPendingBalance;
+        const optSingleCheck = sched.opt === 'SINGLE' ? '☑' : '☐';
+        const optACheck = sched.opt === 'A' ? '☑' : '☐';
+        const optBCheck = sched.opt === 'B' ? '☑' : '☐';
+        const locACheck = ct.serviceLocation !== 'B' ? '☑' : '☐';
+        const locBCheck = ct.serviceLocation === 'B' ? '☑' : '☐';
+
+        const scheduleRowsContractHtml = sched.installments.map((inst) => `
+          <tr>
+            <td><strong>${sched.count === 1 ? 'Pago único (1 sola exhibición)' : `Parcialidad ${inst.index} de ${sched.count}`}</strong></td>
+            <td class="tabular"><strong>${formatMoney(inst.amount)} MXN</strong></td>
+            <td class="tabular">${inst.date ? escapeHtml(formatDateDMY(inst.date)) : 'Selecciona fecha del evento'}</td>
+          </tr>
+        `).join('');
+
+        const extrasSlotsHtml = [];
+        for (let i = 0; i < 8; i += 1) {
+          const person = peopleList[i] || null;
+          const pName = person && person.name ? person.name : '';
+          const items = (person && Array.isArray(person.items) ? person.items : []).slice(0, 6);
+          while (items.length < 6) items.push({ name: '', discountPrice: '', date: '', time: '' });
+          extrasSlotsHtml.push(`
+            <div class="mp-contract-extras-person">
+              <div><strong>${i + 1}. Nombre:</strong> <span class="mp-fill-val" style="min-width:220px;">${escapeHtml(pName)}</span></div>
+              <div style="font-size:11.5px; margin-top:3px;">Servicios adicionales (con fecha y hora):</div>
+              <div class="mp-contract-extras-grid">
+                ${items.map((it) => {
+                  const whenParts = [];
+                  if (it.date) whenParts.push(formatDateDMY(it.date));
+                  if (it.time) whenParts.push(formatTime12hStr(it.time));
+                  const whenTxt = whenParts.length ? ` <small style="color:#6b7280;">(${escapeHtml(whenParts.join(' '))})</small>` : '';
+                  const priceVal = it.discountPrice !== '' && it.discountPrice != null ? formatMoney(it.discountPrice) : '$_______';
+                  return `
+                    <div class="mp-contract-extra-row">
+                      <span>${escapeHtml(it.name || '')}${whenTxt}</span>
+                      <strong class="tabular">${priceVal}</strong>
+                    </div>
+                  `;
+                }).join('')}
+              </div>
+            </div>
+          `);
+        }
+
+        const contractFestejadaUpper = isXv ? 'XV AÑERA' : (ct.pkgId === 'boda' ? 'NOVIA' : 'FESTEJADA');
 
         contentEl.innerHTML = `
           <!-- RESUMEN GENERAL CLIENTA Y EVENTO -->
@@ -743,55 +888,187 @@
               <button type="button" class="mp-btn mp-btn-primary mp-no-print" id="btn-mp-print">🖨️ Imprimir / Guardar PDF</button>
             </div>
             <div class="mp-contract-paper" id="mp-contract-paper">
+              <!-- PÁGINA 1 -->
               <div style="display:flex; justify-content:space-between; align-items:center; border-bottom:2px solid #c99756; padding-bottom:8px; margin-bottom:10px;">
                 <div>
                   <div style="font-family:Georgia,serif; font-size:20px; font-weight:bold; color:#9b6c2c;">${isXv ? 'Paquete XV Años' : escapeHtml(ct.pkgTitle)}</div>
                   <div style="font-size:11px; color:#6b7280;">Folio: <strong>${escapeHtml(ct.folio || contractId)}</strong></div>
                 </div>
-                <img src="${escapeHtml(assetsLogo)}" alt="Total Beauty" style="height:44px;" />
+                <img src="${escapeHtml(assetsLogo)}" alt="Total Beauty" style="height:46px;" />
               </div>
 
-              <p style="text-align:right; margin:0 0 10px;">
-                En Tepatepec, Hidalgo, a los <span class="mp-fill-val">${escapeHtml(dayStr)}</span> días del mes de <span class="mp-fill-val">${escapeHtml(monthStr)}</span> del año 20<span class="mp-fill-val">${escapeHtml(yearShort)}</span>.
-              </p>
-              <p>
-                <strong>Total Beauty Salón</strong> (1o de mayo 2, III demarcación, 42660 Tepatepec, Hidalgo; tel. 5650560824) y el/la cliente <span class="mp-fill-val">${escapeHtml(ct.clientName || '—')}</span> (tel. <span class="mp-fill-val">${escapeHtml(ct.clientPhone || '—')}</span>), para la ${escapeHtml(festejadaLabel)}: <span class="mp-fill-val">${escapeHtml(ct.honoreeName || '—')}</span>.
+              <h3 style="text-align:center; margin:0 0 8px; font-size:14.5px; font-weight:900;">CONTRATO DE PRESTACIÓN DE SERVICIOS PROFESIONALES DE BELLEZA</h3>
+              <p style="text-align:right; margin:0 0 12px;">
+                En Tepatepec, Hidalgo, a los <span class="mp-fill-val" style="min-width:34px; text-align:center;">${escapeHtml(dayStr)}</span> días del mes de <span class="mp-fill-val" style="min-width:100px; text-align:center;">${escapeHtml(monthStr)}</span> del año 20<span class="mp-fill-val" style="min-width:26px; text-align:center;">${escapeHtml(yearShort)}</span>
               </p>
 
+              <p style="margin:0 0 8px;">
+                Reunidos de una parte:<br/>
+                La prestadora del servicio: <strong>Total Beauty Salón</strong>, con domicilio en 1o de mayo 2, III demarcación, 42660 Tepatepec, Hidalgo, teléfono de contacto 5650560824; en adelante, "EL SALÓN".<br/>
+                Y de la otra parte:<br/>
+                El/la cliente: responsable directo/a de la contratación y, en su caso, de la menor de edad, con nombre completo:
+                <span class="mp-fill-val" style="min-width:200px;">${escapeHtml(ct.clientName || '—')}</span>, teléfono: <span class="mp-fill-val" style="min-width:110px;">${escapeHtml(ct.clientPhone || '—')}</span>.<br/>
+                Nombre de la ${isXv ? 'XV añera' : 'festejada'}: <span class="mp-fill-val" style="min-width:200px;">${escapeHtml(ct.honoreeName || '—')}</span>.<br/>
+                Ambas partes manifiestan tener la capacidad legal necesaria para celebrar el presente contrato, sujetándose a las siguientes:
+              </p>
+
+              <h4>CLÁUSULAS Y CONDICIONES</h4>
               <h4>PRIMERA. OBJETO DEL CONTRATO</h4>
-              <p>Fecha del evento: <strong>${ct.eventDate ? escapeHtml(formatDateDMY(ct.eventDate)) : 'Por definir'}</strong> · Lugar: <strong>${escapeHtml(ct.eventPlace || 'Por definir')}</strong>.</p>
+              <p style="margin:0 0 6px;">
+                El presente documento tiene por objeto establecer los términos, condiciones, costos y alcances de los servicios profesionales de belleza y cuidado personal que <strong>Total Beauty Salón</strong> proporcionará exclusivamente a la <strong>${contractFestejadaUpper}</strong>.
+              </p>
+              <ul style="margin:0 0 10px 18px; padding:0;">
+                <li>Fecha del evento: <span class="mp-fill-val" style="min-width:150px;">${ct.eventDate ? escapeHtml(formatDateDMY(ct.eventDate)) : 'Por definir'}</span>.</li>
+                <li>Lugar del evento: <span class="mp-fill-val" style="min-width:200px;">${escapeHtml(ct.eventPlace || 'Por definir')}</span>.</li>
+              </ul>
 
               <h4>SEGUNDA. DESGLOSE, ALCANCE Y COSTOS DEL PAQUETE</h4>
-              <p>Costo total contratado: <strong>${formatMoney(total)} MXN</strong>. Servicios del paquete:</p>
+              <p style="margin:0 0 4px;"><strong>A. ${escapeHtml(ct.pkgTitle || 'Paquete Total Beauty')}</strong></p>
+              <p style="margin:0 0 8px;">
+                Costo total: <span class="mp-fill-val tabular" style="min-width:105px;">${formatMoney(total)}</span> en letra (<span class="mp-fill-val" style="min-width:200px;">${escapeHtml(totalWord)}</span>).<br/>
+                Este paquete incluye para la festejada los siguientes servicios: (consultar fechas y horas en anexo 1)
+              </p>
               <div class="mp-contract-services-cols">
                 ${pkgServicesList.map((s, idx) => `<div>${idx + 1}. ${escapeHtml(s)}</div>`).join('')}
               </div>
+              <p style="margin:6px 0 10px;">
+                En caso de requerir servicios adicionales, deberán cotizarse y contratarse por dentro del mismo paquete, dejando constancia de su precio y condiciones por escrito.<br/>
+                Cualquier otro servicio adicional solicitado por EL/LA CLIENTE también deberá cotizarse y autorizarse previamente.
+              </p>
 
               <h4>TERCERA. CONDICIONES DE PAGO, ANTICIPO Y PARCIALIDADES</h4>
-              <p>Anticipo acordado: <strong>${formatMoney(ct.depositAmount || 0)} MXN</strong> · Modalidad: <strong>${escapeHtml(sched.label)}</strong> · Límite de liquidación: <strong>${sched.deadline ? escapeHtml(formatDateDMY(sched.deadline)) : 'Antes del evento'}</strong>.</p>
+              <p style="margin:0 0 6px;">
+                <strong>1. Anticipo.</strong> Para reservar las fechas en la agenda de EL SALÓN, EL/LA CLIENTE deberá realizar un anticipo de mínimo $1,000.00 (MIL PESOS 00/100 M.N.). Anticipo registrado: <strong class="tabular">${formatMoney(ct.depositAmount || 0)} MXN</strong>.<br/>
+                <strong>2. Saldo pendiente.</strong> Una vez cubierto el anticipo, quedará un saldo pendiente (<strong class="tabular">${formatMoney(contractPendingBalance)} MXN</strong>) que podrá liquidarse en 1 sola exhibición, tres o cuatro parcialidades, según la modalidad elegida.<br/>
+                <strong>3. Modalidades de pago.</strong> EL/LA CLIENTE selecciona:<br/>
+                <span style="margin-right:16px;"><strong>${optSingleCheck} 1 sola exhibición</strong></span>
+                <span style="margin-right:16px;"><strong>${optACheck} Opción A: Tres parcialidades</strong></span>
+                <span><strong>${optBCheck} Opción B: Cuatro parcialidades</strong></span>
+              </p>
+              <table class="mp-contract-pay-table">
+                <thead>
+                  <tr>
+                    <th>Calendario de Pagos (${escapeHtml(sched.label)})</th>
+                    <th style="width:130px;">Monto por pago</th>
+                    <th style="width:130px;">Fecha de pago</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  ${scheduleRowsContractHtml}
+                </tbody>
+              </table>
+
+              <!-- PÁGINA 2 -->
+              <div class="mp-contract-page-break"></div>
+              <p style="margin:12px 0 8px;">
+                <strong>4. Liquidación anticipada.</strong> EL/LA CLIENTE podrá liquidar el saldo pendiente antes de las fechas establecidas, sin penalización por pago anticipado.<br/>
+                <strong>5. Comprobantes y registro.</strong> EL SALÓN entregará o pondrá a disposición de EL/LA CLIENTE un comprobante por cada pago recibido y llevará un registro actualizado de los pagos y del saldo pendiente.<br/>
+                <strong>6. Cumplimiento del calendario.</strong> EL/LA CLIENTE se compromete a respetar las fechas y cantidades acordadas. Cualquier modificación deberá comunicarse oportunamente y constar por escrito con la aceptación de ambas partes.<br/>
+                <strong>7. Fecha límite de liquidación.</strong> El precio total deberá quedar cubierto a más tardar el <span class="mp-fill-val tabular" style="min-width:120px;">${escapeHtml(sched.deadline ? formatDateDMY(sched.deadline) : 'antes del evento')}</span>, antes de comenzar los servicios contratados, salvo acuerdo por escrito.
+              </p>
 
               <h4>CUARTA. LUGAR Y LOGÍSTICA DE LOS SERVICIOS</h4>
-              <p>
-                ${ct.serviceLocation === 'B'
-                  ? `☑ Opción B: Domicilio del cliente — Dirección: <strong>${escapeHtml(ct.clientAddress || 'Por especificar')}</strong> · Costo servicio a domicilio: <strong>${formatMoney(homeFee)} MXN</strong>.`
-                  : '☑ Opción A: Instalaciones de Total Beauty Salón.'}
+              <p style="margin:0 0 8px;">
+                <strong>1.</strong> Los servicios del paquete se realizarán en:<br/>
+                <span style="margin-right:20px;"><strong>${locACheck} Opción A: las instalaciones de Total Beauty Salón</strong></span>
+                <span><strong>${locBCheck} Opción B: Domicilio del cliente</strong></span><br/>
+                ${
+                  ct.serviceLocation === 'B'
+                    ? `Domicilio completo: <span class="mp-fill-val" style="min-width:240px;">${escapeHtml(ct.clientAddress || 'Por especificar')}</span><br/>
+                       Costo servicio a domicilio: <strong class="tabular">${formatMoney(homeFee)} MXN</strong><br/>`
+                    : ''
+                }
+                <strong>2.</strong> EL/LA CLIENTE se compromete a presentarse puntualmente en las fechas y horarios previamente establecidos.<br/>
+                <strong>3.</strong> Cualquier modificación de fecha u horario estará sujeta a disponibilidad de agenda y deberá ser autorizada por EL SALÓN.
               </p>
 
               <h4>QUINTA. POLÍTICAS DE PUNTUALIDAD Y TOLERANCIA</h4>
-              <p>Tolerancia máxima de 15 minutos sobre la hora programada; pasado ese tiempo EL SALÓN podrá ajustar tiempos, diseños o reprogramar según disponibilidad.</p>
+              <p style="margin:0 0 8px;">
+                <strong>1.</strong> Se otorga un tiempo máximo de tolerancia de 15 minutos sobre la hora programada.<br/>
+                <strong>2.</strong> Transcurrido dicho tiempo, EL SALÓN se reserva el derecho de ajustar los tiempos de aplicación, simplificar los diseños o reprogramar los servicios cuando resulte necesario para no afectar la agenda.<br/>
+                <strong>3.</strong> Si el retraso impide realizar alguno de los servicios en las condiciones previstas, ambas partes podrán acordar una alternativa de atención, considerando la disponibilidad y las circunstancias del caso.
+              </p>
 
-              <h4>SEXTA Y SÉPTIMA. CANCELACIÓN, FUERZA MAYOR Y CONFORMIDAD</h4>
-              <p>Cualquier cancelación deberá notificarse por escrito para elaborar el estado de cuenta correspondiente y aplicar el saldo a favor cuando proceda en servicios de Total Beauty Salón y Academia.</p>
+              <h4>SEXTA. POLÍTICAS DE CANCELACIÓN Y FUERZA MAYOR</h4>
+              <p style="margin:0 0 8px;">
+                <strong>1. Notificación de cancelación.</strong> EL/LA CLIENTE podrá comunicar la cancelación de los servicios por escrito, indicando su nombre completo, la fecha del evento y los servicios contratados. EL SALÓN deberá confirmar la recepción de dicha solicitud y realizar el cálculo del saldo correspondiente.<br/>
+                <strong>2. Determinación del saldo.</strong> En caso de cancelación, EL SALÓN elaborará un estado de cuenta que detalle: a) La totalidad de los pagos efectivamente recibidos; b) El valor de los servicios que ya hayan sido prestados y aceptados por EL/LA CLIENTE; c) Los importes que, en su caso, correspondan por conceptos de cancelación válidos; d) El saldo restante a favor de EL/LA CLIENTE, cuando corresponda.<br/>
+                <strong>3. Utilización del saldo a favor.</strong> Cuando exista un saldo procedente a favor de EL/LA CLIENTE, este podrá utilizarlo para contratar servicios ofrecidos por Total Beauty Salón y Academia, hasta agotar el importe disponible.<br/>
+                <strong>4. Forma de aplicación.</strong> El mecanismo ordinario de utilización del saldo será mediante la contratación y prestación efectiva de servicios de EL SALÓN conforme a la legislación aplicable.<br/>
+                <strong>5. Cancelación por causas atribuibles a EL SALÓN.</strong> Las partes atenderán las opciones de solución, devolución, bonificación o compensación que correspondan legalmente.<br/>
+                <strong>6. Caso fortuito o fuerza mayor.</strong> Las partes procurarán acordar por escrito una nueva fecha o determinar devolución/saldo conforme a la legislación aplicable.<br/>
+                <strong>7. Constancia de cancelación.</strong> EL SALÓN entregará una constancia por escrito con la fecha de cancelación, pagos registrados y saldo disponible.
+              </p>
+
+              <h4>SÉPTIMA. CONFORMIDAD Y FIRMA</h4>
+              <p style="margin:0 0 10px;">
+                Las partes manifiestan que conocen y aceptan el precio total del paquete, los servicios incluidos, el calendario de parcialidades elegido y las condiciones para solicitar modificaciones o cancelaciones.
+              </p>
+
+              <!-- PÁGINA 3 & 4 -->
+              <div class="mp-contract-page-break"></div>
+              <h4>OCTAVA. SERVICIOS ADICIONALES (HASTA 8 PERSONAS)</h4>
+              <p style="margin:0 0 8px;">El/La cliente requiere los siguientes servicios adicionales para:</p>
+              ${extrasSlotsHtml.join('')}
+
+              <!-- PÁGINA 5 -->
+              <div class="mp-contract-page-break"></div>
+              <h4>RESUMEN DE CONTRATACIÓN</h4>
+              <div style="border:1.5px solid #c99756; border-radius:10px; padding:12px 14px; background:#fffcf7; margin-bottom:14px;">
+                <div><strong>Paquete contratado:</strong> ${escapeHtml(ct.pkgTitle || 'Paquete Total Beauty')}.</div>
+                <div><strong>Precio del paquete:</strong> <span class="tabular">${formatMoney(ct.basePackagePrice || 0)}</span> MXN.</div>
+                <div><strong>Precio de servicios adicionales:</strong> <span class="tabular">${formatMoney(ct.extrasFinalPrice || 0)}</span> MXN.${ct.promoDiscount > 0 ? ` <em>(Incluye bono promoción XV Años de -${formatMoney(ct.promoDiscount)})</em>` : ''}</div>
+                ${homeFee > 0 ? `<div><strong>Servicio a domicilio:</strong> <span class="tabular">${formatMoney(homeFee)}</span> MXN.</div>` : ''}
+                <div><strong>Total del contrato:</strong> <strong class="tabular">${formatMoney(total)} MXN</strong>.</div>
+                <div><strong>Anticipo:</strong> <span class="tabular">${formatMoney(ct.depositAmount || 0)}</span> MXN.</div>
+                <div><strong>Saldo pendiente por modalidad:</strong> <strong class="tabular">${formatMoney(contractPendingBalance)} MXN</strong> (${escapeHtml(sched.label)} · ${formatMoney(contractPendingPerPayment)} por pago).</div>
+                <div><strong>Total abonado a la fecha:</strong> <strong class="tabular" style="color:#15803d;">${formatMoney(paid)} MXN</strong> · <strong>Saldo pendiente real:</strong> <strong class="tabular" style="color:${isPaidFull ? '#15803d' : '#b45309'};">${formatMoney(pending)} MXN</strong>.</div>
+                <div><strong>Fecha límite de liquidación:</strong> <span class="tabular">${escapeHtml(sched.deadline ? formatDateDMY(sched.deadline) : 'Antes de iniciar los servicios')}</span>.</div>
+              </div>
 
               <h4>FIRMAS DE CONFORMIDAD</h4>
+              <p style="margin:0 0 8px;">
+                Leído el presente contrato y enteradas ambas partes de su contenido, alcance y condiciones, manifiestan su conformidad con todas y cada una de sus cláusulas, comprometiéndose a cumplir con las obligaciones aquí establecidas.<br/>
+                En señal de aceptación, ambas partes firman el presente contrato, reconociendo que lo hacen de manera libre y voluntaria, sin dolo, error o mala fe.
+              </p>
+
               <div class="mp-contract-signatures" style="margin-top:10px;">
                 <div>
-                  <div class="mp-sign-box"><img src="${escapeHtml(assetsLogo)}" alt="Sello" style="opacity:0.85;" /></div>
-                  <div class="mp-sign-line">Sello · TOTAL BEAUTY SALÓN Y ACADEMIA</div>
+                  <div class="mp-sign-box"><img src="${escapeHtml(assetsLogo)}" alt="Sello Total Beauty" style="opacity:0.85;" /></div>
+                  <div class="mp-sign-line">Sello<br/>TOTAL BEAUTY SALÓN Y ACADEMIA</div>
                 </div>
                 <div>
-                  <div class="mp-sign-box">${ct.signatureDataUrl ? `<img src="${ct.signatureDataUrl}" alt="Firma del cliente" />` : '<span style="font-size:11px; color:#9ca3af;">Firma pendiente</span>'}</div>
-                  <div class="mp-sign-line">Firma · ${escapeHtml(ct.clientName || 'EL/LA CLIENTE')}</div>
+                  <div class="mp-sign-box">${ct.signatureDataUrl ? `<img src="${ct.signatureDataUrl}" alt="Firma del Cliente" />` : '<span style="font-size:11px; color:#9ca3af;">Pendiente de firma por QR en teléfono</span>'}</div>
+                  <div class="mp-sign-line">Nombre y Firma<br/>EL/LA CLIENTE (CONTRATANTE): ${escapeHtml(ct.clientName || '____________________')}</div>
+                </div>
+              </div>
+
+              <!-- PÁGINA 6: ANEXO 1 Y EVIDENCIA VISUAL -->
+              <div class="mp-contract-page-break"></div>
+              <h4>ANEXO 1 · PROGRAMACIÓN DE SERVICIOS</h4>
+              <table class="mp-anexo-table">
+                <thead>
+                  <tr>
+                    <th>Servicio</th>
+                    <th style="width:76px; text-align:center;">Incluido</th>
+                    <th style="width:120px; text-align:center;">Fecha Servicio</th>
+                    <th style="width:110px; text-align:center;">Hora Servicio</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  ${anexoRows}
+                </tbody>
+              </table>
+
+              <h4 style="margin-top:16px;">EVIDENCIA VISUAL (${contractFestejadaUpper})</h4>
+              <div class="mp-contract-photos-grid">
+                <div class="mp-contract-photo-card">
+                  <strong>Foto de Rostro</strong>
+                  ${ct.facePhotoDataUrl ? `<img src="${ct.facePhotoDataUrl}" alt="Foto de Rostro" />` : '<div style="padding:26px 8px; font-size:11.5px; color:#9ca3af;">Pendiente de subir por QR</div>'}
+                </div>
+                <div class="mp-contract-photo-card">
+                  <strong>Foto de Cabello</strong>
+                  ${ct.hairPhotoDataUrl ? `<img src="${ct.hairPhotoDataUrl}" alt="Foto de Cabello" />` : '<div style="padding:26px 8px; font-size:11.5px; color:#9ca3af;">Pendiente de subir por QR</div>'}
                 </div>
               </div>
             </div>
