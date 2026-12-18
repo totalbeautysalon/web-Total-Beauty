@@ -1,7 +1,7 @@
 (() => {
   "use strict";
 
-  const FIRESTORE_PROJECT_ID = "kubo-9ef95";
+  const FIRESTORE_PROJECT_ID = "kuboapp-e88f9";
   const COLLECTION_URL = `https://firestore.googleapis.com/v1/projects/${FIRESTORE_PROJECT_ID}/databases/(default)/documents/kubo_collections/tb_public_recognitions/items?pageSize=100`;
   const SESSION_CACHE_KEY = "tb_web_unlocked_recognition";
 

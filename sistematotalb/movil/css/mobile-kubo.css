@@ -1,0 +1,920 @@
+/* ==========================================================================
+   Plataforma Kubo · Adaptación Móvil Completa (/movil/)
+   ========================================================================== */
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  min-width: 0 !important;
+  width: 100% !important;
+  max-width: 100vw !important;
+  height: auto !important;
+  min-height: 100vh !important;
+  overflow-x: hidden !important;
+  overflow-y: auto !important;
+  -webkit-text-size-adjust: 100%;
+  -webkit-overflow-scrolling: touch;
+}
+
+/* --------------------------------------------------------------------------
+   1. Login (movil/index.html)
+   -------------------------------------------------------------------------- */
+.login-viewport {
+  height: auto !important;
+  min-height: 100vh !important;
+  padding: 14px 10px 30px !important;
+  align-items: center !important;
+  overflow-x: hidden !important;
+  overflow-y: auto !important;
+}
+
+.login-shell {
+  width: 100% !important;
+  max-width: 440px !important;
+  height: auto !important;
+  grid-template-columns: 1fr !important;
+  overflow: hidden !important;
+  border-radius: 20px !important;
+}
+
+.brand-showcase {
+  padding: 20px 16px 14px !important;
+  border-right: none !important;
+  border-bottom: 1px solid rgba(244, 217, 155, 0.2) !important;
+}
+
+.showcase-halo {
+  width: 104px !important;
+  height: 104px !important;
+  margin-bottom: 10px !important;
+}
+
+.showcase-logo {
+  width: 72px !important;
+  height: 72px !important;
+}
+
+.auth-panel {
+  padding: 18px 16px 22px !important;
+  gap: 14px;
+}
+
+.auth-top-bar {
+  flex-wrap: wrap !important;
+  gap: 8px !important;
+}
+
+.auth-heading {
+  font-size: 24px !important;
+}
+
+.gold-input {
+  font-size: 16px !important;
+  min-height: 46px !important;
+}
+
+.user-chip-row {
+  flex-wrap: wrap !important;
+}
+
+.mobile-pc-switch-link {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  margin-top: 12px;
+  width: 100%;
+  padding: 10px 12px;
+  border-radius: 12px;
+  border: 1px solid rgba(139, 116, 235, 0.32);
+  background: #f4f0fd;
+  color: #5b43c4;
+  font-size: 12.5px;
+  font-weight: 700;
+  text-decoration: none;
+}
+
+/* Mobile slide-out Left Menu drawer for movil/menu.html */
+body.tb-mobile-drawer-mode .tb-master-rail {
+  display: flex !important;
+  position: fixed;
+  top: 0;
+  left: 0;
+  bottom: 0;
+  width: min(82vw, 275px);
+  z-index: 420;
+  background: linear-gradient(180deg, #9886e8 0%, #8671dc 52%, #745fcc 100%);
+  color: #ffffff;
+  padding: 20px 14px 16px;
+  border-radius: 0 24px 24px 0;
+  flex-direction: column;
+  gap: 12px;
+  transform: translateX(-105%);
+  transition: transform 220ms cubic-bezier(0.22, 1, 0.36, 1);
+  box-shadow: 16px 0 42px rgba(72, 50, 150, 0.32);
+}
+
+body.tb-mobile-drawer-mode.tb-mobile-rail-open .tb-master-rail {
+  transform: translateX(0);
+}
+
+.tb-mobile-rail-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 410;
+  background: rgba(52, 38, 108, 0.34);
+  backdrop-filter: blur(3px);
+  display: none;
+}
+
+body.tb-mobile-drawer-mode.tb-mobile-rail-open .tb-mobile-rail-backdrop {
+  display: block;
+}
+
+body.tb-mobile-drawer-mode .tb-rail-profile {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 6px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.22);
+}
+
+body.tb-mobile-drawer-mode .tb-rail-avatar-wrap {
+  position: relative;
+  width: 52px;
+  height: 52px;
+}
+
+body.tb-mobile-drawer-mode .tb-rail-avatar {
+  width: 52px;
+  height: 52px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.24);
+  border: 2px solid rgba(255, 255, 255, 0.8);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-weight: 800;
+  font-size: 18px;
+}
+
+body.tb-mobile-drawer-mode .tb-rail-status-dot {
+  position: absolute;
+  right: 2px;
+  bottom: 2px;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: #4ade80;
+  border: 2px solid #8b76df;
+}
+
+body.tb-mobile-drawer-mode .tb-rail-nav {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+body.tb-mobile-drawer-mode .tb-rail-link {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 12px;
+  border-radius: 12px;
+  text-decoration: none;
+  color: rgba(255, 255, 255, 0.94);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+body.tb-mobile-drawer-mode .tb-rail-link svg {
+  width: 16px;
+  height: 16px;
+  flex-shrink: 0;
+}
+
+body.tb-mobile-drawer-mode .tb-rail-link.active {
+  background: #ffffff;
+  color: #6650c7;
+  font-weight: 700;
+}
+
+body.tb-mobile-drawer-mode .tb-rail-footer {
+  padding-top: 10px;
+  border-top: 1px solid rgba(255, 255, 255, 0.22);
+}
+
+body.tb-mobile-drawer-mode .tb-rail-logout-btn {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.18);
+  color: #ffffff;
+  font-weight: 700;
+}
+
+/* --------------------------------------------------------------------------
+   2. Menú Principal (movil/menu.html)
+   -------------------------------------------------------------------------- */
+.menu-viewport {
+  min-width: 0 !important;
+  width: 100% !important;
+  height: auto !important;
+  min-height: 100vh !important;
+  overflow-x: hidden !important;
+  overflow-y: auto !important;
+}
+
+.menu-topbar {
+  height: auto !important;
+  min-height: 58px;
+  padding: 10px 14px !important;
+  flex-wrap: wrap !important;
+  gap: 10px !important;
+}
+
+.menu-brand img {
+  height: 42px !important;
+}
+
+.menu-user-bar {
+  width: 100% !important;
+  justify-content: space-between !important;
+  flex-wrap: wrap !important;
+  gap: 8px !important;
+}
+
+.menu-container {
+  min-width: 0 !important;
+  width: 100% !important;
+  padding: 14px 12px 32px !important;
+  gap: 14px !important;
+}
+
+.menu-hero {
+  flex-direction: column !important;
+  align-items: flex-start !important;
+  gap: 12px !important;
+  padding: 16px !important;
+}
+
+.menu-hero h1 {
+  font-size: 23px !important;
+}
+
+.menu-clock-box {
+  width: 100% !important;
+  text-align: left !important;
+}
+
+.menu-cards-grid,
+.modules-grid,
+.menu-daily-grid,
+.retoques-preview-grid,
+.service-counter-list,
+.menu-calendar-embed .cal-layout {
+  grid-template-columns: 1fr !important;
+  gap: 12px !important;
+}
+
+.daily-summary-module-card {
+  grid-column: span 1 !important;
+  max-height: none !important;
+}
+
+.daily-movements-list {
+  max-height: none !important;
+}
+
+.module-card {
+  min-height: auto !important;
+  padding: 16px !important;
+}
+
+.retoques-card-header,
+.menu-daily-header,
+.menu-footer,
+.menu-price-auth-card {
+  flex-direction: column !important;
+  align-items: stretch !important;
+  gap: 10px !important;
+}
+
+.menu-footer {
+  height: auto !important;
+  padding: 14px 12px 28px !important;
+}
+
+/* --------------------------------------------------------------------------
+   3. App Shell, Topbar & Slide-over Sidebar across all internal modules
+   -------------------------------------------------------------------------- */
+.app-shell {
+  display: block !important;
+  width: 100% !important;
+  min-width: 0 !important;
+  height: auto !important;
+  min-height: 100vh !important;
+  overflow: visible !important;
+}
+
+.main-content {
+  width: 100% !important;
+  min-width: 0 !important;
+  height: auto !important;
+  min-height: 100vh !important;
+  overflow: visible !important;
+}
+
+.sidebar {
+  position: fixed !important;
+  top: 0 !important;
+  left: 0 !important;
+  bottom: 0 !important;
+  width: min(84vw, 290px) !important;
+  z-index: 220 !important;
+  overflow-y: auto !important;
+  transition: transform 220ms ease, visibility 220ms ease !important;
+}
+
+.app-shell.sidebar-collapsed .sidebar {
+  transform: translateX(-105%) !important;
+  visibility: hidden !important;
+  pointer-events: none !important;
+}
+
+.app-shell:not(.sidebar-collapsed) .sidebar {
+  transform: translateX(0) !important;
+  visibility: visible !important;
+  pointer-events: auto !important;
+}
+
+.sidebar-backdrop {
+  position: fixed !important;
+  inset: 0 !important;
+  z-index: 210 !important;
+}
+
+.app-shell:not(.sidebar-collapsed) .sidebar-backdrop {
+  opacity: 1 !important;
+  pointer-events: auto !important;
+}
+
+.topbar {
+  position: relative !important;
+  z-index: 105 !important;
+  height: auto !important;
+  min-height: 54px;
+  padding: 10px 12px !important;
+  flex-direction: column !important;
+  align-items: stretch !important;
+  gap: 8px !important;
+}
+
+.topbar-left {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.topbar-title-group {
+  min-width: 0;
+  flex: 1;
+}
+
+.topbar-title-group h1 {
+  font-size: 18px !important;
+  line-height: 1.15 !important;
+  white-space: normal !important;
+}
+
+.topbar-title-group p {
+  display: none !important;
+}
+
+.topbar-meta {
+  width: 100%;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px !important;
+}
+
+.hamburger-btn {
+  width: 42px !important;
+  height: 42px !important;
+  flex-shrink: 0;
+}
+
+.workspace-content,
+.tdl-workspace {
+  width: 100% !important;
+  min-width: 0 !important;
+  height: auto !important;
+  min-height: 0 !important;
+  padding: 12px 10px 36px !important;
+  overflow: visible !important;
+}
+
+.tab-panel,
+.scroll-panel,
+.ret-tab-panel {
+  height: auto !important;
+  min-height: 0 !important;
+  overflow: visible !important;
+  padding-right: 0 !important;
+}
+
+/* --------------------------------------------------------------------------
+   4. Single-Column Collapse for POS, Apartados, Productos, TDL & All Modules
+   -------------------------------------------------------------------------- */
+.pos-layout,
+#tab-vender .pos-layout,
+#tab-cotizar .pos-layout,
+.pos-grid,
+.apartados-layout,
+.prod-pos-grid,
+.prod-expenses-grid,
+.cot-custom-box,
+.cot-client-bar,
+.cot-meta-row,
+.tdl-layout,
+.cup-top-grid,
+.cup-dates-row,
+.admin-users-layout,
+.admin-overview-grid,
+.admin-sections-grid,
+.checador-workspace,
+.egr-split-layout,
+.dep-hero-grid,
+.dep-split-layout,
+.aca-split-layout,
+.dash-analytics-grid,
+.dash-finanzas-grid,
+.ret-hero-grid,
+.ret-cards-grid,
+.ticket-meta-grid,
+.apt-builder-grid,
+.apt-service-adder,
+.prod-form-grid-2,
+.dep-form-grid-2,
+.ret-apt-fields-grid,
+.tdl-lookup-box,
+.cash-close-grid,
+.cupon-layout,
+.aud-filter-grid,
+.course-assign-row {
+  grid-template-columns: 1fr !important;
+  height: auto !important;
+  min-height: 0 !important;
+  overflow: visible !important;
+  gap: 12px !important;
+}
+
+.pos-catalog,
+.prod-catalog-scroll,
+.services-scroll,
+.cart-scroll,
+.ticket-panel,
+.apartados-builder,
+.tdl-preview-card-wrap,
+.aca-form-card,
+.checador-clock-panel {
+  position: static !important;
+  height: auto !important;
+  max-height: none !important;
+  overflow: visible !important;
+  min-width: 0 !important;
+}
+
+.kpi-row,
+.prod-kpi-row,
+.tdl-kpi-row,
+.resdia-kpi-row,
+.resdia-methods-strip,
+.dash-kpi-grid,
+.ret-kpi-row,
+.aud-kpi-grid,
+.aud-metrics-grid,
+.ad-themes-grid,
+.prod-methods-grid,
+.week-days-strip,
+.tdl-denom-grid,
+.services-grid,
+.prod-catalog-grid {
+  grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+  gap: 9px !important;
+}
+
+.cart-row,
+.prod-cart-row,
+.apartado-item-row,
+.coupon-catalog-main,
+.prod-strip-header,
+.prod-strip-badges,
+.table-card-header,
+.ticket-header,
+.filter-group,
+.tdl-strip,
+.prod-strip,
+.ret-subnav,
+.period-header,
+.daily-header,
+.resdia-toolbar {
+  flex-direction: column !important;
+  align-items: stretch !important;
+  gap: 8px !important;
+}
+
+.filter-group > *,
+.filter-group .form-control,
+.filter-group .search-box,
+.period-header .form-control,
+.daily-header .form-control,
+.resdia-toolbar .form-control,
+.search-box {
+  width: 100% !important;
+  max-width: 100% !important;
+  min-width: 0 !important;
+}
+
+.tdl-quick-tabs,
+.segmented-control,
+.ret-segmented {
+  display: flex !important;
+  flex-wrap: wrap !important;
+  width: 100% !important;
+}
+
+.segmented-btn,
+.ret-seg-btn {
+  flex: 1 1 auto;
+  text-align: center;
+}
+
+/* Scrollable Tables without shrinking cell text unreadably */
+.table-scroll,
+.table-wrap {
+  width: 100% !important;
+  max-width: 100% !important;
+  max-height: none !important;
+  overflow-x: auto !important;
+  overflow-y: visible !important;
+  -webkit-overflow-scrolling: touch;
+}
+
+.data-table {
+  min-width: 540px;
+}
+
+/* --------------------------------------------------------------------------
+   5. Touch Ergonomics, 16px Inputs & Mobile-Friendly Modals
+   -------------------------------------------------------------------------- */
+.form-control,
+input.form-control,
+select.form-control,
+textarea.form-control {
+  min-height: 44px;
+  font-size: 16px !important;
+}
+
+.btn {
+  min-height: 42px;
+}
+
+.modal-backdrop {
+  padding: 8px !important;
+  align-items: flex-end !important;
+}
+
+.cash-backdrop {
+  z-index: 100 !important;
+  padding-top: 106px !important;
+}
+
+.cash-backdrop .modal-card {
+  max-height: calc(100vh - 118px) !important;
+}
+
+.modal-card,
+.credential-modal-card,
+.recognition-modal-card {
+  width: 100% !important;
+  max-width: calc(100vw - 16px) !important;
+  max-height: 92vh !important;
+  overflow-y: auto !important;
+  border-radius: 20px !important;
+}
+
+.modal-body {
+  overflow-y: visible !important;
+  flex: 0 0 auto !important;
+}
+
+.modal-header,
+.modal-footer {
+  padding: 14px 16px !important;
+  flex-wrap: wrap !important;
+  gap: 8px !important;
+}
+
+#tb-inactivity-lock-overlay > div,
+#tb-theme-prompt-modal > div {
+  width: calc(100vw - 24px) !important;
+  max-width: 420px !important;
+}
+
+.tdl-luxury-card {
+  min-height: 224px !important;
+  padding: 18px !important;
+}
+
+.tdl-card-code-digits {
+  font-size: 17px !important;
+}
+
+/* --------------------------------------------------------------------------
+   6. Mobile Fullscreen Horizontal Signature Modal (solo movil/ad.html)
+   -------------------------------------------------------------------------- */
+.mob-sign-open-btn {
+  width: 100%;
+  margin: 4px 0 8px;
+  min-height: 46px;
+  border-radius: 12px;
+  font-weight: 700;
+  font-size: 15px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+}
+
+.mob-sign-open-btn.has-signature {
+  background: linear-gradient(135deg, #1f7a4c, #15803d);
+  color: #ffffff;
+  border-color: transparent;
+}
+
+.signature-pad-wrap {
+  cursor: pointer;
+}
+
+.signature-pad-wrap .signature-pad-canvas {
+  pointer-events: none;
+  height: 96px !important;
+}
+
+.signature-pad-wrap.has-signature {
+  border-style: solid;
+  border-color: #16a34a;
+  background: #f0fdf4;
+}
+
+html.mob-sign-open,
+body.mob-sign-open {
+  overflow: hidden !important;
+  height: 100% !important;
+  max-height: 100vh !important;
+  touch-action: none !important;
+  overscroll-behavior: none !important;
+  -webkit-overflow-scrolling: auto !important;
+}
+
+.mob-sign-modal {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  width: 100%;
+  height: 100%;
+  z-index: 2147483600;
+  background: #140f17;
+  display: none;
+  overflow: hidden;
+  touch-action: none;
+  overscroll-behavior: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.mob-sign-modal.open {
+  display: block;
+}
+
+.mob-sign-stage {
+  position: fixed;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 8px;
+  padding: max(10px, env(safe-area-inset-top)) max(14px, env(safe-area-inset-right)) max(12px, env(safe-area-inset-bottom)) max(14px, env(safe-area-inset-left));
+  background: linear-gradient(160deg, #1b1320 0%, #2a1829 100%);
+  box-sizing: border-box;
+  touch-action: none;
+}
+
+.mob-sign-stage.is-portrait-rotated {
+  top: 50%;
+  left: 50%;
+  width: 100vh;
+  height: 100vw;
+  transform: translate(-50%, -50%) rotate(90deg);
+  transform-origin: center center;
+  padding: 10px max(16px, env(safe-area-inset-bottom)) 10px max(16px, env(safe-area-inset-top));
+}
+
+.mob-sign-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: nowrap;
+  gap: 10px;
+  color: #ffffff;
+  flex: 0 0 auto;
+  min-width: 0;
+}
+
+.mob-sign-heading {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.mob-sign-heading h3 {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 800;
+  color: #fff6fa;
+  white-space: nowrap;
+}
+
+.mob-sign-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: rgba(212, 168, 83, 0.22);
+  border: 1px solid rgba(212, 168, 83, 0.55);
+  color: #f6d58e;
+  font-size: 10.5px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.4px;
+}
+
+.mob-sign-hint {
+  margin: 0;
+  font-size: 12px;
+  color: rgba(255, 240, 246, 0.86);
+  text-align: right;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+}
+
+.mob-sign-hint.is-error {
+  color: #fecaca;
+  font-weight: 700;
+}
+
+.mob-sign-canvas-area {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  align-items: stretch;
+  justify-content: center;
+  width: 100%;
+  touch-action: none;
+}
+
+.mob-sign-card {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  min-height: 140px;
+  background: #ffffff;
+  border: 2px dashed #c8a25a;
+  border-radius: 16px;
+  box-shadow: 0 18px 40px rgba(0, 0, 0, 0.45);
+  overflow: hidden;
+  touch-action: none;
+}
+
+#mob-sign-canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  cursor: crosshair;
+}
+
+.mob-sign-baseline {
+  position: absolute;
+  left: 7%;
+  right: 7%;
+  bottom: 22%;
+  border-bottom: 1.5px solid rgba(181, 146, 87, 0.45);
+  pointer-events: none;
+  text-align: center;
+}
+
+.mob-sign-baseline span {
+  display: inline-block;
+  transform: translateY(100%);
+  padding-top: 4px;
+  font-size: 11px;
+  font-weight: 600;
+  color: rgba(120, 104, 126, 0.72);
+}
+
+.mob-sign-stage.has-ink .mob-sign-baseline span {
+  opacity: 0.35;
+}
+
+.mob-sign-actions {
+  flex: 0 0 auto;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  width: 100%;
+}
+
+.mob-sign-btn {
+  min-height: 46px !important;
+  border-radius: 12px !important;
+  font-size: 14px !important;
+  font-weight: 800 !important;
+  width: 100%;
+  justify-content: center;
+}
+
+.mob-sign-btn-cancel {
+  background: rgba(255, 255, 255, 0.14) !important;
+  color: #ffffff !important;
+  border: 1px solid rgba(255, 255, 255, 0.28) !important;
+}
+
+.mob-sign-btn-retry {
+  background: rgba(245, 158, 11, 0.18) !important;
+  color: #fde68a !important;
+  border: 1px solid rgba(245, 158, 11, 0.48) !important;
+}
+
+.mob-sign-btn-save {
+  background: linear-gradient(135deg, #c89b3c, #e5be67) !important;
+  color: #1c1208 !important;
+  border: none !important;
+}
+
+/* Navidad Login Móvil */
+body.xmas-login-theme .xmas-corner-garland {
+  width: 68px;
+  height: 68px;
+}
+
+body.xmas-login-theme .xmas-season-ribbon {
+  margin-bottom: 12px;
+  font-size: 9.5px;
+  padding: 5px 12px;
+}
+
+body.xmas-login-theme .xmas-halo-crown {
+  width: 48px;
+  height: 26px;
+  top: -12px;
+}
+
+body.xmas-login-theme .xmas-festive-wish {
+  font-size: 10.5px;
+  padding: 5px 11px;
+}
+
+body.xmas-login-theme .xmas-horizon-backdrop {
+  height: 140px;
+}
+
