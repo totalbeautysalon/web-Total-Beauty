@@ -33,6 +33,19 @@
     return;
   }
 
+  function isPrivilegedRetoqueRole() {
+    const role = String((activeUser && activeUser.role) || '').trim();
+    return role === 'Administrador' || role === 'Gerente';
+  }
+
+  function syncManualAddButtonAccess() {
+    const btn = document.getElementById('btn-ret-add-manual');
+    if (!btn) return;
+    const allowed = isPrivilegedRetoqueRole();
+    btn.hidden = !allowed;
+    btn.style.display = allowed ? 'inline-flex' : 'none';
+  }
+
   const STORAGE_KEYS = {
     retoques: 'tb_retoques',
     stations: 'tb_pv_stations',
@@ -400,7 +413,7 @@
       ? '<span class="badge badge-success">✓ Sí quiere retoque (Calendario)</span>'
       : '';
 
-    const folioLabel = r.folio ? `Folio #${String(r.folio).padStart(4, '0')}` : 'Venta';
+    const folioLabel = r.folio ? `Folio #${String(r.folio).padStart(4, '0')}` : (r.isManual ? 'Manual' : 'Venta');
 
     return `
       <article class="${cardClass}" data-ret-id="${escapeHtml(r.id)}">
@@ -1133,11 +1146,185 @@
     });
   }
 
+  function createManualRetoque(payload = {}) {
+    if (!isPrivilegedRetoqueRole()) {
+      showToast('Solo Administrador o Gerente puede subir retoques manuales.', 'error');
+      return { ok: false, error: 'Permiso denegado: requiere rol Administrador o Gerente.' };
+    }
+
+    const clientName = String(payload.clientName || '').trim();
+    const rawWhatsapp = String(payload.whatsapp || '').trim();
+    const digits = rawWhatsapp.replace(/\D/g, '');
+    const serviceName = String(payload.serviceName || '').trim();
+    const todayKey = getLocalDateKey(new Date());
+    const visitDateKey = /^\d{4}-\d{2}-\d{2}$/.test(String(payload.visitDateKey || ''))
+      ? String(payload.visitDateKey)
+      : todayKey;
+    const retoqueDateKey = String(payload.retoqueDateKey || '').trim();
+    const wantsRetoque = Boolean(payload.wantsRetoque);
+
+    if (!clientName) {
+      showToast('Ingresa el nombre de la clienta.', 'error');
+      return { ok: false, error: 'Nombre requerido.' };
+    }
+    if (digits.length < 10) {
+      showToast('Ingresa un número de WhatsApp válido (mínimo 10 dígitos).', 'error');
+      return { ok: false, error: 'WhatsApp inválido.' };
+    }
+    if (!serviceName) {
+      showToast('Selecciona o escribe el servicio de retoque.', 'error');
+      return { ok: false, error: 'Servicio requerido.' };
+    }
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(retoqueDateKey)) {
+      showToast('Selecciona una fecha válida para el retoque.', 'error');
+      return { ok: false, error: 'Fecha de retoque inválida.' };
+    }
+
+    const matchedSrv = state.services.find(
+      (s) => s && String(s.name || '').trim().toLowerCase() === serviceName.toLowerCase()
+    );
+    const nowIso = new Date().toISOString();
+    const author = (activeUser && (activeUser.name || activeUser.username)) || 'Administrador';
+
+    const record = {
+      id: `ret_m_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`,
+      saleId: null,
+      folio: null,
+      isManual: true,
+      manualCreatedBy: author,
+      manualCreatedAt: nowIso,
+      clientName,
+      whatsapp: rawWhatsapp,
+      whatsappNormalized: normalizeWhatsappNumber(rawWhatsapp),
+      services: [{ id: matchedSrv ? matchedSrv.id : '', name: serviceName, qty: 1 }],
+      servicesText: serviceName,
+      visitDateKey,
+      retoqueDateKey,
+      status: 'pending',
+      wantsRetoque,
+      confirmedAt: wantsRetoque ? nowIso : null,
+      confirmedBy: wantsRetoque ? author : '',
+      whatsappSentCount: 0,
+      lastWhatsappSentAt: null,
+      scheduledAt: null,
+      scheduledBy: '',
+      blacklistedAt: null,
+      blacklistReason: '',
+      blacklistedBy: '',
+    };
+
+    state.retoques.unshift(record);
+    saveRetoques();
+    if (state.activeTab !== 'pendientes') switchTab('pendientes');
+    else renderAll();
+    showToast(`Retoque manual de ${clientName} agregado al seguimiento.`, 'success');
+    return { ok: true, record };
+  }
+
+  function openManualRetoqueModal() {
+    if (!isPrivilegedRetoqueRole()) {
+      showToast('Solo Administrador o Gerente puede subir retoques manuales.', 'error');
+      return false;
+    }
+
+    const todayKey = getLocalDateKey(new Date());
+    const suggestedRetoqueKey = addDaysToDateKey(todayKey, 15);
+    const sortedServices = state.services
+      .filter((s) => s && s.name && s.active !== false)
+      .slice()
+      .sort((a, b) => String(a.name).localeCompare(String(b.name), 'es', { sensitivity: 'base' }));
+
+    const serviceOptions = sortedServices
+      .map((s) => `<option value="${escapeHtml(s.name)}">${escapeHtml(s.name)}</option>`)
+      .join('');
+
+    openModal({
+      title: '➕ Subir Retoque Manual',
+      bodyHtml: `
+        <p style="margin:0 0 12px; font-size:12.5px; color:var(--text-secondary);">
+          Registra manualmente una clienta en <strong>Seguimiento de Retoques</strong> (solo Administrador o Gerente).
+        </p>
+        <div class="form-group">
+          <label class="form-label" for="ret-man-client">Nombre de la clienta *</label>
+          <input type="text" class="form-control" id="ret-man-client" placeholder="Ej. Mariana López" />
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="ret-man-wa">WhatsApp (10 dígitos) *</label>
+          <input type="tel" class="form-control tabular" id="ret-man-wa" placeholder="Ej. 5512345678" />
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="ret-man-srv-select">Elegir servicio del catálogo</label>
+          <select class="form-control" id="ret-man-srv-select">
+            <option value="">-- Seleccionar servicio (opcional) --</option>
+            ${serviceOptions}
+          </select>
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="ret-man-srv-text">Servicio realizado / Retoque *</label>
+          <input type="text" class="form-control" id="ret-man-srv-text" placeholder="Ej. Retoque de Uñas Acrílicas / Pestañas" />
+        </div>
+        <div style="display:grid; grid-template-columns:1fr 1fr; gap:10px;">
+          <div class="form-group">
+            <label class="form-label" for="ret-man-visit-date">Fecha de visita previa</label>
+            <input type="date" class="form-control tabular" id="ret-man-visit-date" value="${escapeHtml(todayKey)}" />
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="ret-man-date">Fecha del retoque *</label>
+            <input type="date" class="form-control tabular" id="ret-man-date" value="${escapeHtml(suggestedRetoqueKey)}" />
+          </div>
+        </div>
+        <label style="display:flex; align-items:center; gap:8px; font-size:12.5px; font-weight:600; margin-top:4px; cursor:pointer;">
+          <input type="checkbox" id="ret-man-wants" />
+          <span>Marcar de una vez que sí quiere retoque (mostrar en Calendario)</span>
+        </label>
+      `,
+      buttons: [
+        { label: 'Cancelar', className: 'btn btn-secondary' },
+        {
+          label: '💾 Guardar Retoque',
+          className: 'btn btn-primary',
+          onClick: () => {
+            const clientEl = document.getElementById('ret-man-client');
+            const waEl = document.getElementById('ret-man-wa');
+            const srvTextEl = document.getElementById('ret-man-srv-text');
+            const visitEl = document.getElementById('ret-man-visit-date');
+            const dateEl = document.getElementById('ret-man-date');
+            const wantsEl = document.getElementById('ret-man-wants');
+
+            const res = createManualRetoque({
+              clientName: clientEl ? clientEl.value : '',
+              whatsapp: waEl ? waEl.value : '',
+              serviceName: srvTextEl ? srvTextEl.value : '',
+              visitDateKey: visitEl ? visitEl.value : todayKey,
+              retoqueDateKey: dateEl ? dateEl.value : '',
+              wantsRetoque: wantsEl ? Boolean(wantsEl.checked) : false,
+            });
+            return res.ok;
+          },
+        },
+      ],
+    });
+
+    const srvSel = document.getElementById('ret-man-srv-select');
+    const srvTxt = document.getElementById('ret-man-srv-text');
+    if (srvSel && srvTxt) {
+      srvSel.addEventListener('change', () => {
+        if (srvSel.value) srvTxt.value = srvSel.value;
+      });
+    }
+    return true;
+  }
+
   function bindEvents() {
     document.getElementById('btn-toggle-sidebar').addEventListener('click', toggleSidebar);
     document.getElementById('sidebar-backdrop').addEventListener('click', () => {
       if (!state.sidebarCollapsed) toggleSidebar();
     });
+
+    const addManualBtn = document.getElementById('btn-ret-add-manual');
+    if (addManualBtn) {
+      addManualBtn.addEventListener('click', openManualRetoqueModal);
+    }
 
     document.querySelectorAll('[data-tab]').forEach((btn) => {
       btn.addEventListener('click', () => switchTab(btn.dataset.tab));
@@ -1260,8 +1447,10 @@
   function init() {
     restoreDraft();
     applySidebarState();
+    syncManualAddButtonAccess();
     updateClock();
-    setInterval(updateClock, 1000);
+    const clk = setInterval(updateClock, 1000);
+    if (clk && typeof clk.unref === 'function') clk.unref();
     bindEvents();
     const searchEl = document.getElementById('ret-search');
     if (searchEl && state.search) searchEl.value = state.search;
@@ -1270,6 +1459,14 @@
     if (window.TBPageState) window.TBPageState.restoreInputs();
     if (window.TBPageState) setTimeout(() => window.TBPageState.restoreScrolls(), 60);
     setupPageLoader();
+
+    window.TBRetoque = {
+      isPrivilegedRetoqueRole,
+      syncManualAddButtonAccess,
+      openManualRetoqueModal,
+      createManualRetoque,
+      getRetoques: () => state.retoques.map((r) => ({ ...r })),
+    };
   }
 
   init();

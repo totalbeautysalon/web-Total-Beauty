@@ -942,7 +942,121 @@
     }
   }
 
+  function isPrivilegedMenuVisitRole() {
+    const role = String((activeUser && activeUser.role) || '').trim();
+    return role === 'Administrador' || role === 'Gerente';
+  }
+
+  function syncMenuManualVisitsAccess() {
+    const btn = document.getElementById('btn-menu-add-visits');
+    if (!btn) return;
+    const allowed = isPrivilegedMenuVisitRole();
+    btn.hidden = !allowed;
+    btn.style.display = allowed ? 'inline-flex' : 'none';
+  }
+
+  function refreshMenuManualVisitsPreview() {
+    const previewEl = document.getElementById('menu-vis-preview');
+    const phoneIn = document.getElementById('menu-vis-phone');
+    const countIn = document.getElementById('menu-vis-count');
+    if (!previewEl || !phoneIn || !window.TBManualVisits) return;
+    const norm = window.TBManualVisits.normalizeVisitPhone(phoneIn.value);
+    if (!norm) {
+      previewEl.textContent = 'Ingresa un número de 10 dígitos para consultar sus visitas actuales.';
+      return;
+    }
+    const cur = window.TBManualVisits.getTotalVisitsCountForPhone(norm);
+    const addN = Math.max(1, Math.floor(Number((countIn && countIn.value) || 1)));
+    const nextTotal = cur + addN;
+    const msInfo = window.TBManualVisits.getNextVisitMilestoneInfo(nextTotal);
+    const hint = msInfo.exact
+      ? `¡Alcanzará ${msInfo.exact.visits} visitas (${msInfo.exact.shortTitle})!`
+      : (msInfo.next ? `Faltarán ${msInfo.remaining} para ${msInfo.next.shortTitle}.` : 'Clienta frecuente.');
+    previewEl.textContent = `Visitas actuales: ${cur} · Quedará en ${nextTotal} visitas. ${hint}`;
+  }
+
+  function openMenuManualVisitsModal() {
+    if (!isPrivilegedMenuVisitRole()) {
+      showToast('Solo Administrador o Gerente puede agregar visitas manuales.', 'error');
+      return false;
+    }
+    const modal = document.getElementById('menu-manual-visits-modal');
+    if (!modal) return false;
+    const todayKey = getLocalDateKey(new Date());
+    const phoneEl = document.getElementById('menu-vis-phone');
+    const countEl = document.getElementById('menu-vis-count');
+    const dateEl = document.getElementById('menu-vis-date');
+    const clientEl = document.getElementById('menu-vis-client');
+    const noteEl = document.getElementById('menu-vis-note');
+    if (phoneEl) phoneEl.value = '';
+    if (countEl) countEl.value = '1';
+    if (dateEl) dateEl.value = todayKey;
+    if (clientEl) clientEl.value = '';
+    if (noteEl) noteEl.value = '';
+    refreshMenuManualVisitsPreview();
+    modal.classList.add('open');
+    return true;
+  }
+
+  function closeMenuManualVisitsModal() {
+    const modal = document.getElementById('menu-manual-visits-modal');
+    if (modal) modal.classList.remove('open');
+  }
+
+  function saveMenuManualVisits(payloadOverride) {
+    if (!isPrivilegedMenuVisitRole()) {
+      showToast('Solo Administrador o Gerente puede agregar visitas manuales.', 'error');
+      return { ok: false, error: 'Permiso denegado: requiere rol Administrador o Gerente.' };
+    }
+    if (!window.TBManualVisits || typeof window.TBManualVisits.addManualVisitRecord !== 'function') {
+      showToast('Módulo de visitas manuales no disponible.', 'error');
+      return { ok: false, error: 'TBManualVisits no disponible.' };
+    }
+    const todayKey = getLocalDateKey(new Date());
+    const payload = payloadOverride || {
+      phone: (document.getElementById('menu-vis-phone') || {}).value || '',
+      visitsAdded: Number(((document.getElementById('menu-vis-count') || {}).value) || 1),
+      visitDateKey: (document.getElementById('menu-vis-date') || {}).value || todayKey,
+      clientName: (document.getElementById('menu-vis-client') || {}).value || '',
+      note: (document.getElementById('menu-vis-note') || {}).value || '',
+    };
+    const res = window.TBManualVisits.addManualVisitRecord(payload, activeUser);
+    if (!res.ok) {
+      showToast(res.error || 'No se pudieron agregar las visitas manuales.', 'error');
+      return res;
+    }
+    closeMenuManualVisitsModal();
+    const cMsg = res.generatedCoupons && res.generatedCoupons.length > 0
+      ? ` ¡Cupón generado: ${res.generatedCoupons.map((c) => `${c.code} (${c.shortTitle})`).join(', ')}!`
+      : '';
+    showToast(`✓ Se sumaron ${res.record.visitsAdded} visita(s) al teléfono ${res.record.phoneRaw} (Total: ${res.newTotal}).${cMsg}`, 'success', 5000);
+    return res;
+  }
+
+  function initMenuManualVisitsUi() {
+    syncMenuManualVisitsAccess();
+    const openBtn = document.getElementById('btn-menu-add-visits');
+    if (openBtn) openBtn.addEventListener('click', openMenuManualVisitsModal);
+    const closeX = document.getElementById('btn-menu-vis-close-x');
+    if (closeX) closeX.addEventListener('click', closeMenuManualVisitsModal);
+    const cancelBtn = document.getElementById('btn-menu-vis-cancel');
+    if (cancelBtn) cancelBtn.addEventListener('click', closeMenuManualVisitsModal);
+    const saveBtn = document.getElementById('btn-menu-vis-save');
+    if (saveBtn) saveBtn.addEventListener('click', () => saveMenuManualVisits(null));
+    const modal = document.getElementById('menu-manual-visits-modal');
+    if (modal) {
+      modal.addEventListener('click', (e) => {
+        if (e.target === modal) closeMenuManualVisitsModal();
+      });
+    }
+    const phoneIn = document.getElementById('menu-vis-phone');
+    const countIn = document.getElementById('menu-vis-count');
+    if (phoneIn) phoneIn.addEventListener('input', refreshMenuManualVisitsPreview);
+    if (countIn) countIn.addEventListener('input', refreshMenuManualVisitsPreview);
+  }
+
   renderUserContext();
+  initMenuManualVisitsUi();
   renderRetoquesPreview();
   renderDailySummaryInMenu();
   renderDepositAndAuditWidgets(true);
@@ -956,6 +1070,14 @@
   setupMenuQuickFilters();
   initPriceAuthBannerWatcher();
   updateClock();
-  setInterval(updateClock, 1000);
+  const menuClk = setInterval(updateClock, 1000);
+  if (menuClk && typeof menuClk.unref === 'function') menuClk.unref();
   setupPageLoader();
+
+  window.TBMenu = {
+    isPrivilegedMenuVisitRole,
+    syncMenuManualVisitsAccess,
+    openMenuManualVisitsModal,
+    saveMenuManualVisits,
+  };
 })();

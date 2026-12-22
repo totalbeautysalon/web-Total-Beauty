@@ -363,6 +363,7 @@
 
         const servicesHtml = items.map((item, idx) => {
           const refImg = String((item && item.referenceImage) || apt.referenceImage || '');
+          const curImg = String((item && item.currentStateImage) || apt.currentStateImage || '');
           const gcalHref = buildGoogleCalendarUrl(apt, item, folioLabel);
           return `
             <article class="ct-service-card">
@@ -373,6 +374,11 @@
                 ${item && item.stationName ? `<span class="ct-badge">📍 ${escapeHtml(item.stationName)}</span>` : ''}
               </div>
               <div class="ct-actions">
+                ${
+                  curImg
+                    ? `<button type="button" class="ct-btn ct-btn-img" data-ct-view-cur="${idx}">📸 Ver Estado Actual</button>`
+                    : ''
+                }
                 ${
                   refImg
                     ? `<button type="button" class="ct-btn ct-btn-img" data-ct-view-img="${idx}">🖼️ Ver Imagen</button>`
@@ -420,6 +426,14 @@
 
       if (bodyEl) {
         bodyEl.addEventListener('click', (e) => {
+          const curBtn = e && e.target && typeof e.target.closest === 'function' ? e.target.closest('[data-ct-view-cur]') : null;
+          if (curBtn && currentRenderedApt) {
+            const i = parseInt(curBtn.getAttribute('data-ct-view-cur') || '0', 10) || 0;
+            const targetItem = currentRenderedItems[i];
+            const src = (targetItem && targetItem.currentStateImage) || currentRenderedApt.currentStateImage || '';
+            openFullscreenImage(src);
+            return;
+          }
           const btn = e && e.target && typeof e.target.closest === 'function' ? e.target.closest('[data-ct-view-img]') : null;
           if (!btn || !currentRenderedApt) return;
           const i = parseInt(btn.getAttribute('data-ct-view-img') || '0', 10) || 0;

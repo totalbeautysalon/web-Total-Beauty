@@ -317,7 +317,10 @@
           <div class="card table-card">
             <div class="table-card-header">
               <h3>Cupones por Visitas (10 · 17 · 28 · 35 Visitas)</h3>
-              <span class="badge badge-neutral tabular" id="ad-coupons-badge">0 cupones</span>
+              <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+                <button type="button" class="btn btn-primary btn-sm" id="btn-ad-add-manual-visit" title="Agregar visitas manuales a teléfono (Solo Administrador o Gerente)" hidden style="display:none;">🎟️ + Visita Manual</button>
+                <span class="badge badge-neutral tabular" id="ad-coupons-badge">0 cupones</span>
+              </div>
             </div>
             <div class="table-scroll" id="ad-coupons-container">
               <!-- Populated dynamically -->

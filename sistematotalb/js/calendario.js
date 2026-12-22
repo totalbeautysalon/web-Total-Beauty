@@ -576,6 +576,9 @@
           totalItemsInApt: items.length,
           folio: apt.folio,
           folioLabel: apt.folio != null ? `APT-${String(apt.folio).padStart(4, '0')}` : 'Apartado',
+          clientFolio: (apt.clientFolio && String(apt.clientFolio).trim().length === 5)
+            ? String(apt.clientFolio).trim().toUpperCase()
+            : (apt.folio != null ? String(apt.folio).padStart(5, '0') : '00001'),
           date: dateKey,
           time: timeStr,
           client: apt.client || 'Clienta',
@@ -588,6 +591,8 @@
           note: item.rescheduleNote || apt.rescheduleNote || '',
           serviceCost: roundMoney(Number(apt.totalSale || 0)),
           moneySummary: `Total ${formatMoney(apt.totalSale)} · Abono ${formatMoney(apt.paidTotal)} · Resta ${formatMoney(apt.remaining)}`,
+          currentStateImage: String((item && item.currentStateImage) || apt.currentStateImage || ''),
+          currentStateImageAt: String((item && item.currentStateImageAt) || apt.currentStateImageAt || ''),
           referenceImage: String((item && item.referenceImage) || apt.referenceImage || ''),
           referenceImageAt: String((item && item.referenceImageAt) || apt.referenceImageAt || ''),
           rawRecord: apt,
@@ -622,6 +627,8 @@
         note: ret.notes || '',
         serviceCost: 0,
         moneySummary: '',
+        currentStateImage: String(ret.currentStateImage || ''),
+        currentStateImageAt: String(ret.currentStateImageAt || ''),
         referenceImage: String(ret.referenceImage || ''),
         referenceImageAt: String(ret.referenceImageAt || ''),
         rawRecord: ret,
@@ -651,6 +658,8 @@
         note: ev.notes || '',
         serviceCost: roundMoney(Number(ev.totalSale || ev.servicePrice || 0)),
         moneySummary: ev.moneySummary || '',
+        currentStateImage: String(ev.currentStateImage || ''),
+        currentStateImageAt: String(ev.currentStateImageAt || ''),
         referenceImage: String(ev.referenceImage || ''),
         referenceImageAt: String(ev.referenceImageAt || ''),
         rawRecord: ev,
@@ -847,8 +856,22 @@
       const stampsHtml = stamps.length ? `<div class="cal-stamp-layer" aria-label="Estado de cita">${stamps.join('')}</div>` : '';
 
       const waDigits = normalizeWhatsappNumber(e.phone);
-      const waMsg = `¡Hola ${e.client}! Te recordamos tu cita en Total Beauty el día ${formatDateDMYFromKey(e.date)} a las ${formatTime12hStr(e.time)} (${e.serviceTitle}). ¡Te esperamos!`;
+      const waMsg = e.kind === 'apartado'
+        ? [
+            `¡Hola ${e.client}! ✨ Tu cita en *Total Beauty* ha sido confirmada.`,
+            `📅 *Día:* ${formatDateDMYFromKey(e.date)}`,
+            `🕒 *Hora:* ${formatTime12hStr(e.time)}`,
+            `💅 *Servicio:* ${e.serviceTitle}`,
+            `🔖 *Folio de tu cita:* ${e.clientFolio || e.folioLabel}`,
+            ``,
+            `📸 Por favor sube *2 fotos* (estado actual y foto de referencia) usando tu folio *${e.clientFolio || e.folioLabel}* aquí:`,
+            `👉 ${buildReferenceUploadUrl(e)}`,
+            ``,
+            `📋 *Política de citas:* ${buildPublicPolicyUrl()}`,
+          ].join('\n')
+        : `¡Hola ${e.client}! Te recordamos tu cita en Total Beauty el día ${formatDateDMYFromKey(e.date)} a las ${formatTime12hStr(e.time)} (${e.serviceTitle}). ¡Te esperamos!`;
       const waHref = waDigits ? `https://wa.me/${waDigits}?text=${encodeURIComponent(waMsg)}` : '';
+      const hasAnyPhoto = Boolean(e.referenceImage || e.currentStateImage);
 
       return `
         <article class="cal-event-card ${cardTypeCls} ${statusDone ? 'status-completed' : ''} ${isCancelled ? 'status-cancelled' : ''} ${isHighlighted ? 'is-highlighted' : ''}">
@@ -876,6 +899,15 @@
             <strong>${escapeHtml(e.serviceTitle)}</strong>
             ${e.moneySummary ? `<div style="font-size:12px; color:#15803d; margin-top:3px;">${escapeHtml(e.moneySummary)}</div>` : ''}
             ${e.note ? `<div style="font-size:12px; color:#7d2552; margin-top:3px;">Nota: ${escapeHtml(e.note)}</div>` : ''}
+            ${e.currentStateImage
+              ? `<div class="cal-ref-thumb-row" data-ref-qr-uid="${escapeHtml(e.uid)}" title="Ver foto de estado actual">
+                   <img src="${escapeHtml(e.currentStateImage)}" alt="Estado actual" />
+                   <div class="cal-ref-thumb-info">
+                     <strong>📸 Estado Actual</strong>
+                     <span>Toca para ver en grande</span>
+                   </div>
+                 </div>`
+              : ''}
             ${e.referenceImage
               ? `<div class="cal-ref-thumb-row" data-ref-qr-uid="${escapeHtml(e.uid)}" title="Ver imagen de referencia">
                    <img src="${escapeHtml(e.referenceImage)}" alt="Imagen de referencia" />
@@ -891,8 +923,8 @@
             ${!isHardLocked
               ? `<button type="button" class="cal-btn cal-btn-entry" data-mark-arrival-uid="${escapeHtml(e.uid)}">✓ Marcar Entrada</button>`
               : `<button type="button" class="cal-btn cal-btn-entry is-disabled" disabled aria-disabled="true" title="No disponible: cita ya asistida o cancelada">${isArrived ? '✓ Entrada Registrada' : '✓ Marcar Entrada'}</button>`}
-            ${!isCancelled || e.referenceImage
-              ? `<button type="button" class="cal-btn" data-ref-qr-uid="${escapeHtml(e.uid)}">${e.referenceImage ? '🖼️ Ver Imagen' : '📷 Subir Imagen QR'}</button>`
+            ${!isCancelled || hasAnyPhoto
+              ? `<button type="button" class="cal-btn" data-ref-qr-uid="${escapeHtml(e.uid)}">${hasAnyPhoto ? '🖼️ Ver Imagen' : '📷 Subir Imagen QR'}</button>`
               : ''}
             ${!isHardLocked
               ? `<button type="button" class="cal-btn cal-btn-primary" data-reschedule-uid="${escapeHtml(e.uid)}">📅 Reagendar</button>`
@@ -922,31 +954,56 @@
 
   const KUBO_PUBLIC_BASE_URL = 'https://totalbeautysalon.com.mx/sistematotalb/';
 
+  function getPublicRootUrl() {
+    const isHttp = typeof window !== 'undefined' && window.location && (window.location.protocol === 'http:' || window.location.protocol === 'https:');
+    const hostLower = (typeof window !== 'undefined' && window.location && String(window.location.hostname || '').toLowerCase()) || '';
+    const isLocalHost = !hostLower || hostLower === 'localhost' || hostLower === '127.0.0.1' || hostLower === '0.0.0.0';
+    if (isHttp && !isLocalHost) {
+      try {
+        const isMovil = String(window.location.pathname || '').toLowerCase().includes('/movil/');
+        return new URL(isMovil ? '../' : './', window.location.href).href.split('?')[0];
+      } catch {
+        return KUBO_PUBLIC_BASE_URL;
+      }
+    }
+    return KUBO_PUBLIC_BASE_URL;
+  }
+
+  function buildPublicPolicyUrl() {
+    return `${getPublicRootUrl()}politica-total-beauty.html`;
+  }
+
+  function generateFiveCharClientFolio(existingList = state.apartados) {
+    const chars = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ';
+    const used = new Set(
+      (Array.isArray(existingList) ? existingList : [])
+        .map((a) => String((a && (a.clientFolio || a.folio5)) || '').trim().toUpperCase())
+        .filter(Boolean)
+    );
+    for (let attempt = 0; attempt < 80; attempt += 1) {
+      let code = '';
+      for (let i = 0; i < 5; i += 1) {
+        code += chars[Math.floor(Math.random() * chars.length)];
+      }
+      if (!used.has(code)) return code;
+    }
+    return `A${Date.now().toString(36).toUpperCase().slice(-4)}`;
+  }
+
   function buildReferenceUploadUrl(entry) {
     if (!entry) return '';
     const shortCol = entry.kind === 'apartado' ? 'a' : (entry.kind === 'retoque' ? 'r' : 'e');
     const raw = entry.rawRecord || {};
     const docId = String(raw._docId || raw.id || entry.sourceId || '');
     const itemIdx = entry.itemIndex || 0;
-    const isHttp = typeof window !== 'undefined' && window.location && (window.location.protocol === 'http:' || window.location.protocol === 'https:');
-    const hostLower = (typeof window !== 'undefined' && window.location && String(window.location.hostname || '').toLowerCase()) || '';
-    const isLocalHost = !hostLower || hostLower === 'localhost' || hostLower === '127.0.0.1' || hostLower === '0.0.0.0';
-
-    let baseUrl = `${KUBO_PUBLIC_BASE_URL}ref-foto.html`;
-    if (isHttp && !isLocalHost) {
-      try {
-        const isMovil = String(window.location.pathname || '').toLowerCase().includes('/movil/');
-        baseUrl = new URL(isMovil ? '../ref-foto.html' : 'ref-foto.html', window.location.href).href.split('?')[0];
-      } catch {
-        baseUrl = `${KUBO_PUBLIC_BASE_URL}ref-foto.html`;
-      }
-    }
+    const baseUrl = `${getPublicRootUrl()}ref-foto.html`;
     const qs = new URLSearchParams({
       c: shortCol,
       d: docId,
       i: String(itemIdx),
     });
-    if (entry.folioLabel) qs.set('f', entry.folioLabel);
+    const fVal = entry.clientFolio || entry.folioLabel;
+    if (fVal) qs.set('f', fVal);
     return `${baseUrl}?${qs.toString()}`;
   }
 
@@ -1184,10 +1241,18 @@
       if (delBox) delBox.hidden = true;
       modal.classList.remove('open');
     });
-    document.getElementById('ref-modal-preview-wrap').addEventListener('click', () => {
-      const entry = buildUnifiedEntries().find((e) => e.uid === state.activeRefUid);
-      if (entry && entry.referenceImage) {
+    document.getElementById('ref-modal-preview-wrap').addEventListener('click', (e) => {
+      const entry = buildUnifiedEntries().find((x) => x.uid === state.activeRefUid);
+      if (!entry) return;
+      const clickedCur = e && e.target && typeof e.target.closest === 'function' ? e.target.closest('[data-ref-fs-kind="current"]') : null;
+      if (clickedCur && entry.currentStateImage) {
+        openRefImageFullscreen(entry.currentStateImage);
+        return;
+      }
+      if (entry.referenceImage) {
         openRefImageFullscreen(entry.referenceImage);
+      } else if (entry.currentStateImage) {
+        openRefImageFullscreen(entry.currentStateImage);
       }
     });
     document.getElementById('btn-ref-copy-url').addEventListener('click', async () => {
@@ -1258,14 +1323,34 @@
     const qrUrlEl = document.getElementById('ref-modal-qr-url');
     const openLinkEl = document.getElementById('btn-ref-open-link');
 
-    const hasImage = Boolean(entry.referenceImage);
-    if (titleEl) titleEl.textContent = `Referencia · ${entry.serviceTitle}`;
-    if (subEl) subEl.textContent = `${entry.client} · ${entry.folioLabel} · ${formatDateDMYFromKey(entry.date)} ${formatTime12hStr(entry.time)}`;
+    const hasCur = Boolean(entry.currentStateImage);
+    const hasRef = Boolean(entry.referenceImage);
+    const hasImage = hasRef || hasCur;
+    if (titleEl) titleEl.textContent = `Fotos de Cita · ${entry.serviceTitle}`;
+    if (subEl) subEl.textContent = `${entry.client} · ${entry.folioLabel}${entry.clientFolio ? ` (Folio ${entry.clientFolio})` : ''} · ${formatDateDMYFromKey(entry.date)} ${formatTime12hStr(entry.time)}`;
     if (previewEl) {
       if (previewEl.classList) previewEl.classList.toggle('has-image', hasImage);
-      previewEl.innerHTML = hasImage
-        ? `<img id="ref-modal-img" src="${escapeHtml(entry.referenceImage)}" alt="Imagen de referencia del servicio" /><div class="cal-ref-fs-hint">⛶ Toca la imagen para ver en pantalla completa</div>`
-        : '<span style="font-size:13px; color:var(--cal-muted);">Aún no se ha subido imagen de referencia. Escanea el código QR abajo con tu teléfono.</span>';
+      if (hasImage) {
+        previewEl.innerHTML = `
+          <div style="display:grid; grid-template-columns:${hasCur && hasRef ? '1fr 1fr' : '1fr'}; gap:10px; width:100%;">
+            ${hasCur ? `
+              <div data-ref-fs-kind="current" style="cursor:zoom-in;">
+                <div style="font-size:11px; font-weight:800; color:var(--cal-wine); margin-bottom:4px;">📸 Estado Actual</div>
+                <img id="ref-modal-cur-img" src="${escapeHtml(entry.currentStateImage)}" alt="Foto de estado actual" />
+              </div>
+            ` : ''}
+            ${hasRef ? `
+              <div data-ref-fs-kind="reference" style="cursor:zoom-in;">
+                <div style="font-size:11px; font-weight:800; color:var(--cal-wine); margin-bottom:4px;">🖼️ Referencia</div>
+                <img id="ref-modal-img" src="${escapeHtml(entry.referenceImage)}" alt="Imagen de referencia del servicio" />
+              </div>
+            ` : ''}
+          </div>
+          <div class="cal-ref-fs-hint">⛶ Toca cualquier foto para ver en pantalla completa</div>
+        `;
+      } else {
+        previewEl.innerHTML = '<span style="font-size:13px; color:var(--cal-muted);">Aún no se han subido fotos (estado actual y referencia). Escanea el código QR abajo o envía el enlace a la clienta.</span>';
+      }
     }
     if (imgActionsEl) {
       imgActionsEl.hidden = !hasImage;
@@ -1317,9 +1402,13 @@
         if (items[entry.itemIndex]) {
           delete items[entry.itemIndex].referenceImage;
           delete items[entry.itemIndex].referenceImageAt;
+          delete items[entry.itemIndex].currentStateImage;
+          delete items[entry.itemIndex].currentStateImageAt;
         }
         delete apt.referenceImage;
         delete apt.referenceImageAt;
+        delete apt.currentStateImage;
+        delete apt.currentStateImageAt;
         apt.items = items;
         state.apartados[idx] = apt;
         saveCollectionLocal(STORAGE_KEYS.apartados, state.apartados);
@@ -1331,6 +1420,8 @@
         const ret = { ...state.retoques[idx] };
         delete ret.referenceImage;
         delete ret.referenceImageAt;
+        delete ret.currentStateImage;
+        delete ret.currentStateImageAt;
         state.retoques[idx] = ret;
         saveCollectionLocal(STORAGE_KEYS.retoques, state.retoques);
         await pushDocToFirestore(STORAGE_KEYS.retoques, ret, idx);
@@ -1341,6 +1432,8 @@
         const ev = { ...state.events[idx] };
         delete ev.referenceImage;
         delete ev.referenceImageAt;
+        delete ev.currentStateImage;
+        delete ev.currentStateImageAt;
         state.events[idx] = ev;
         saveCollectionLocal(STORAGE_KEYS.events, state.events);
         await pushDocToFirestore(STORAGE_KEYS.events, ev, idx);
@@ -2375,6 +2468,7 @@
     const newApartado = {
       id: `apt_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
       folio,
+      clientFolio: generateFiveCharClientFolio(state.apartados),
       createdAt: now.toISOString(),
       createdDateKey: todayKey,
       client,

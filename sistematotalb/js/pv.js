@@ -87,6 +87,7 @@
     activeTab: 'vender',
     sidebarCollapsed: true,
     configUnlocked: false,
+    configSubtab: 'estaciones',
     stations: loadJson(STORAGE_KEYS.stations, []),
     services: loadJson(STORAGE_KEYS.services, []),
     sales: loadJson(STORAGE_KEYS.sales, []),
@@ -103,6 +104,7 @@
     posSearch: '',
     cart: [],
     ticketStep: 1,
+    paymentMethodChosen: false,
     appliedCoupon: null,
     couponPerformedByUserId: '',
     couponPerformedByUsername: '',
@@ -175,6 +177,7 @@
       posSearch: state.posSearch,
       cart: state.cart,
       ticketStep: state.ticketStep,
+      paymentMethodChosen: state.paymentMethodChosen,
       appliedCoupon: state.appliedCoupon,
       couponPerformedByUserId: state.couponPerformedByUserId,
       couponPerformedByUsername: state.couponPerformedByUsername,
@@ -201,6 +204,7 @@
     if (typeof d.posSearch === 'string') state.posSearch = d.posSearch;
     if (Array.isArray(d.cart)) state.cart = d.cart;
     if (Number.isFinite(Number(d.ticketStep))) state.ticketStep = Number(d.ticketStep);
+    if (typeof d.paymentMethodChosen === 'boolean') state.paymentMethodChosen = d.paymentMethodChosen;
     if (d.appliedCoupon) state.appliedCoupon = d.appliedCoupon;
     if (typeof d.couponPerformedByUserId === 'string') state.couponPerformedByUserId = d.couponPerformedByUserId;
     if (typeof d.couponPerformedByUsername === 'string') state.couponPerformedByUsername = d.couponPerformedByUsername;
@@ -691,6 +695,46 @@
     `;
   }
 
+  const CARD_APLAZO_SURCHARGE_RATE = 0.047;
+
+  function roundMoneyVal(val) {
+    return Math.round((Number(val) || 0) * 100) / 100;
+  }
+
+  function isCardOrAplazoPaymentMethod(method) {
+    const m = String(method || '').trim();
+    return m === 'Tarjeta' || m === 'Aplazo';
+  }
+
+  function isCartCardFeeActive() {
+    if (state.paymentMethodChosen || state.ticketStep >= 2) {
+      const payEl = document.getElementById('sale-payment');
+      const method = payEl ? payEl.value : 'Efectivo';
+      return isCardOrAplazoPaymentMethod(method);
+    }
+    return true;
+  }
+
+  function applyCardFeeToCartItems(feeActive = isCartCardFeeActive()) {
+    state.cart.forEach((item) => {
+      if (!item) return;
+      const base = Number.isFinite(Number(item.baseSalePrice))
+        ? Number(item.baseSalePrice)
+        : Number(item.salePrice || 0);
+      item.baseSalePrice = roundMoneyVal(base);
+      if (item.originalBaseSalePrice === undefined) {
+        item.originalBaseSalePrice = Number.isFinite(Number(item.originalSalePrice))
+          ? roundMoneyVal(item.originalSalePrice)
+          : item.baseSalePrice;
+      }
+      const withFee = roundMoneyVal(item.baseSalePrice * (1 + CARD_APLAZO_SURCHARGE_RATE));
+      item.salePrice = feeActive ? withFee : item.baseSalePrice;
+      item.cardFeeApplied = Boolean(feeActive);
+      item.cardFeeAmount = roundMoneyVal(item.salePrice - item.baseSalePrice);
+    });
+    return Boolean(feeActive);
+  }
+
   function addServiceToCart(serviceId) {
     if (!isCashRegisterOpen()) {
       syncCashRegisterLockUi();
@@ -704,6 +748,8 @@
       return;
     }
 
+    const baseSale = roundMoneyVal(service.salePrice);
+    const baseSalon = roundMoneyVal(service.salonPrice);
     const existing = state.cart.find((item) => item.serviceId === serviceId);
     if (existing) {
       existing.qty += 1;
@@ -713,10 +759,14 @@
         name: service.name,
         stationId: service.stationId,
         stationName: getStationName(service.stationId),
-        originalSalePrice: Number(service.salePrice),
-        originalSalonPrice: Number(service.salonPrice),
-        salePrice: Number(service.salePrice),
-        salonPrice: Number(service.salonPrice),
+        originalBaseSalePrice: baseSale,
+        originalSalePrice: baseSale,
+        originalSalonPrice: baseSalon,
+        baseSalePrice: baseSale,
+        salePrice: baseSale,
+        salonPrice: baseSalon,
+        cardFeeApplied: false,
+        cardFeeAmount: 0,
         priceModified: false,
         discountReason: '',
         performedByUserId: '',
@@ -725,6 +775,7 @@
         qty: 1,
       });
     }
+    applyCardFeeToCartItems();
     renderTicket();
   }
 
@@ -1049,33 +1100,38 @@
     const item = state.cart.find((c) => c.serviceId === serviceId);
     if (!item) return;
 
-    const basePrice = Number.isFinite(item.originalSalePrice) ? item.originalSalePrice : item.salePrice;
+    const basePrice = Number.isFinite(item.originalBaseSalePrice)
+      ? item.originalBaseSalePrice
+      : (Number.isFinite(item.originalSalePrice) ? item.originalSalePrice : (Number.isFinite(item.baseSalePrice) ? item.baseSalePrice : item.salePrice));
+    const currentBasePrice = Number.isFinite(item.baseSalePrice) ? item.baseSalePrice : item.salePrice;
     const baseSalon = Number.isFinite(item.originalSalonPrice) ? item.originalSalonPrice : item.salonPrice;
 
     openSaleAndSalonPriceEditorModal({
       title: `Modificar Precio · ${item.name}`,
-      basePriceLabel: 'Precio de catálogo c/u',
+      basePriceLabel: 'Precio base de catálogo c/u',
       basePrice,
       baseSalon,
-      currentPriceLabel: `Precio actual (×${item.qty})`,
-      currentPrice: item.salePrice,
+      currentPriceLabel: `Precio base actual (×${item.qty})`,
+      currentPrice: currentBasePrice,
       currentSalon: item.salonPrice,
-      priceInputLabel: 'Nuevo precio de venta c/u ($)',
+      priceInputLabel: 'Nuevo precio base de venta c/u ($)',
       salonInputLabel: '¿Cuánto se quedará en el salón c/u? ($)',
       currentReason: item.discountReason || '',
       onSave: ({ newPrice, newSalon, reason, changed }) => {
+        item.originalBaseSalePrice = basePrice;
         item.originalSalePrice = basePrice;
         item.originalSalonPrice = baseSalon;
-        item.salePrice = newPrice;
-        item.salonPrice = newSalon;
+        item.baseSalePrice = roundMoneyVal(newPrice);
+        item.salonPrice = roundMoneyVal(newSalon);
         item.priceModified = changed;
         item.discountReason = changed ? reason : '';
 
+        applyCardFeeToCartItems();
         closeModal();
         renderTicket();
         showToast(
           changed
-            ? `Precio actualizado: Venta ${formatMoney(newPrice)} · Salón ${formatMoney(newSalon)} c/u.`
+            ? `Precio actualizado: Base ${formatMoney(item.baseSalePrice)} · Salón ${formatMoney(newSalon)} c/u.`
             : 'Precio restablecido al costo original.',
           'success'
         );
@@ -1118,10 +1174,27 @@
     applySidebarState();
   }
 
+  function getManualVisitsCountForPhoneSafe(normalized) {
+    if (!normalized) return 0;
+    if (window.TBManualVisits && typeof window.TBManualVisits.getManualVisitsCountForPhone === 'function') {
+      return window.TBManualVisits.getManualVisitsCountForPhone(normalized);
+    }
+    try {
+      const list = JSON.parse(localStorage.getItem('tb_client_manual_visits') || '[]');
+      if (!Array.isArray(list)) return 0;
+      return list
+        .filter((r) => r && normalizeWhatsappNumber(r.phoneNormalized || r.phoneRaw) === normalized)
+        .reduce((sum, r) => sum + Math.max(1, Math.floor(Number(r.visitsAdded || 1))), 0);
+    } catch {
+      return 0;
+    }
+  }
+
   function getVisitsCountForPhone(phoneRaw) {
     const normalized = normalizeWhatsappNumber(phoneRaw);
     if (!normalized) return 0;
-    return state.sales.filter((s) => normalizeWhatsappNumber(s.whatsapp) === normalized).length;
+    const posCount = state.sales.filter((s) => normalizeWhatsappNumber(s.whatsapp) === normalized).length;
+    return posCount + getManualVisitsCountForPhoneSafe(normalized);
   }
 
   const VISIT_COUPON_MILESTONES = [
@@ -1333,16 +1406,32 @@
     return Boolean(meta && meta.isPercentDiscount);
   }
 
-  function getTicketTotals() {
-    const subtotalSale = state.cart.reduce((sum, item) => sum + item.salePrice * item.qty, 0);
+  function getTicketTotals(explicitFeeActive = null) {
+    const feeActive = explicitFeeActive === null
+      ? applyCardFeeToCartItems()
+      : applyCardFeeToCartItems(Boolean(explicitFeeActive));
+    const baseSubtotalSale = roundMoneyVal(
+      state.cart.reduce((sum, item) => sum + Number(item.baseSalePrice ?? item.salePrice) * item.qty, 0)
+    );
+    const subtotalSale = roundMoneyVal(
+      state.cart.reduce((sum, item) => sum + Number(item.salePrice || 0) * item.qty, 0)
+    );
+    const cardFeeTotal = roundMoneyVal(subtotalSale - baseSubtotalSale);
+    const theoreticalCardSubtotal = roundMoneyVal(
+      state.cart.reduce((sum, item) => {
+        const b = Number(item.baseSalePrice ?? item.salePrice);
+        return sum + roundMoneyVal(b * (1 + CARD_APLAZO_SURCHARGE_RATE)) * item.qty;
+      }, 0)
+    );
+    const theoreticalCardFee = roundMoneyVal(theoreticalCardSubtotal - baseSubtotalSale);
     let couponDiscount = 0;
     const rule = getCouponRuleMeta(state.appliedCoupon);
     if (rule && rule.isPercentDiscount && typeof rule.matcher === 'function') {
       const matchingSubtotal = state.cart.filter(rule.matcher).reduce((sum, item) => sum + item.salePrice * item.qty, 0);
       couponDiscount = Math.round(matchingSubtotal * (rule.pct / 100) * 100) / 100;
     }
-    const totalSale = Math.max(0, subtotalSale - couponDiscount);
-    return { subtotalSale, couponDiscount, totalSale };
+    const totalSale = Math.max(0, roundMoneyVal(subtotalSale - couponDiscount));
+    return { baseSubtotalSale, cardFeeTotal, theoreticalCardFee, feeActive, subtotalSale, couponDiscount, totalSale };
   }
 
   function renderStep2Performers() {
@@ -1532,10 +1621,19 @@
     });
 
     if (targetStep === 2) {
+      applyCardFeeToCartItems();
+      renderTicket();
       updateClientVisitsPreview();
       renderStep2Performers();
+    } else if (targetStep === 1) {
+      applyCardFeeToCartItems();
+      renderTicket();
     }
-    if (targetStep === 3) renderConfirmStep();
+    if (targetStep === 3) {
+      applyCardFeeToCartItems();
+      renderTicket();
+      renderConfirmStep();
+    }
     persistUiDraft();
   }
 
@@ -1551,13 +1649,18 @@
     }
 
     const prevVisits = getVisitsCountForPhone(waValue);
+    const manualPart = getManualVisitsCountForPhoneSafe(normalized);
     const nextVisit = prevVisits + 1;
     const prog = getVisitProgressState(nextVisit);
     const isMilestone = Boolean(prog.exactMilestone);
+    const canManual = isPrivilegedPriceRole();
 
     previewEl.className = isMilestone ? 'visits-preview-box milestone' : 'visits-preview-box';
     previewEl.innerHTML = `
-      <strong>Visitas anteriores: ${prevVisits} · Esta venta será su visita #${nextVisit}</strong>
+      <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
+        <strong>Visitas anteriores: ${prevVisits}${manualPart > 0 ? ` (${manualPart} manuales)` : ''} · Esta venta será su visita #${nextVisit}</strong>
+        ${canManual ? `<button type="button" class="btn btn-secondary btn-sm" id="btn-pv-step2-manual-visit" data-open-pv-manual-visit="${escapeHtml(waValue)}" style="padding:2px 8px; font-size:11px;">+ Visita manual</button>` : ''}
+      </div>
       <span>${
         isMilestone
           ? `¡Completa ${prog.exactMilestone.visits} visitas hoy! Al confirmar se generará automáticamente su cupón de ${escapeHtml(prog.exactMilestone.shortTitle)}.`
@@ -1650,7 +1753,7 @@
     const nextVisit = getVisitsCountForPhone(whatsapp) + 1;
     const reachedMilestone = getCouponMilestoneForVisit(nextVisit);
     const isMilestone = Boolean(reachedMilestone);
-    const { subtotalSale, couponDiscount, totalSale } = getTicketTotals();
+    const { baseSubtotalSale, cardFeeTotal, theoreticalCardFee, feeActive, subtotalSale, couponDiscount, totalSale } = getTicketTotals();
     const couponRule = getCouponRuleMeta(state.appliedCoupon);
     const isPercentCoupon = Boolean(couponRule && couponRule.isPercentDiscount);
 
@@ -1663,6 +1766,23 @@
           </div>
         `
       ),
+      ...(state.cart.length > 0
+        ? [
+            feeActive
+              ? `
+          <div class="confirm-row" style="color: var(--accent-primary-hover, #9a6b2f); font-size: 12px;">
+            <span>Cargo Tarjeta / Aplazo (+4.7% incluido en servicio)</span>
+            <strong class="tabular">+${formatMoney(cardFeeTotal)}</strong>
+          </div>
+        `
+              : `
+          <div class="confirm-row" style="color: var(--success); font-size: 12px;">
+            <span>Sin cargo 4.7% (${escapeHtml(paymentMethod)} · Ahorro −${formatMoney(theoreticalCardFee)})</span>
+            <strong class="tabular">${formatMoney(baseSubtotalSale)}</strong>
+          </div>
+        `,
+          ]
+        : []),
       ...(state.appliedCoupon
         ? [
             isPercentCoupon
@@ -1801,6 +1921,60 @@
     }
   }
 
+  function syncSalePaymentFeeUi(totals = null) {
+    const feeNoteEl = document.getElementById('sale-payment-fee-note');
+    const feeRowEl = document.getElementById('ticket-fee-summary-row');
+    const feeLabelEl = document.getElementById('ticket-fee-summary-label');
+    const feeAmtEl = document.getElementById('ticket-fee-summary-amount');
+    const t = totals || getTicketTotals();
+    const payEl = document.getElementById('sale-payment');
+    const method = (payEl && payEl.value) || 'Efectivo';
+
+    if (feeRowEl) {
+      if (state.cart.length > 0) {
+        feeRowEl.style.display = 'flex';
+        if (t.feeActive) {
+          if (feeLabelEl) {
+            feeLabelEl.textContent = (state.paymentMethodChosen || state.ticketStep >= 2)
+              ? `Incluye +4.7% (${method})`
+              : 'Incluye +4.7% automático (Tarjeta/Aplazo)';
+          }
+          if (feeAmtEl) {
+            feeAmtEl.textContent = `+${formatMoney(t.cardFeeTotal)}`;
+            feeAmtEl.style.color = 'var(--accent-primary-hover, #9a6b2f)';
+          }
+        } else {
+          if (feeLabelEl) feeLabelEl.textContent = `Sin cargo 4.7% (${method})`;
+          if (feeAmtEl) {
+            feeAmtEl.textContent = `-${formatMoney(t.theoreticalCardFee)}`;
+            feeAmtEl.style.color = 'var(--success)';
+          }
+        }
+      } else {
+        feeRowEl.style.display = 'none';
+      }
+    }
+
+    if (feeNoteEl) {
+      if (state.cart.length === 0) {
+        feeNoteEl.style.display = 'none';
+        feeNoteEl.textContent = '';
+      } else if (isCardOrAplazoPaymentMethod(method)) {
+        feeNoteEl.style.display = 'block';
+        feeNoteEl.style.background = 'rgba(212, 166, 74, 0.14)';
+        feeNoteEl.style.border = '1px solid rgba(184, 134, 75, 0.38)';
+        feeNoteEl.style.color = 'var(--text-primary, #2c1e16)';
+        feeNoteEl.textContent = `Pago con ${method}: se mantiene el +4.7% (+${formatMoney(t.cardFeeTotal)}) · Total: ${formatMoney(t.totalSale)}`;
+      } else {
+        feeNoteEl.style.display = 'block';
+        feeNoteEl.style.background = 'rgba(22, 163, 74, 0.10)';
+        feeNoteEl.style.border = '1px solid rgba(22, 163, 74, 0.32)';
+        feeNoteEl.style.color = 'var(--success, #15803d)';
+        feeNoteEl.textContent = `Pago con ${method}: se quitó el 4.7% (-${formatMoney(t.theoreticalCardFee)}) · Total: ${formatMoney(t.totalSale)}`;
+      }
+    }
+  }
+
   function renderTicket() {
     const listEl = document.getElementById('ticket-items-list');
     const countEl = document.getElementById('ticket-items-count');
@@ -1809,11 +1983,13 @@
 
     const isPercentCoupon = isPercentLashesCoupon(state.appliedCoupon);
     const totalQty = state.cart.reduce((sum, item) => sum + item.qty, 0) + (state.appliedCoupon && !isPercentCoupon ? 1 : 0);
-    const { couponDiscount, totalSale } = getTicketTotals();
+    const totals = getTicketTotals();
+    const { couponDiscount, totalSale } = totals;
 
     countEl.textContent = `${totalQty} ${totalQty === 1 ? 'servicio' : 'servicios'}`;
     saleTotalEl.textContent = formatMoney(totalSale);
     nextBtn.disabled = state.cart.length === 0 && (!state.appliedCoupon || isPercentCoupon);
+    syncSalePaymentFeeUi(totals);
 
     if (state.cart.length === 0 && !state.appliedCoupon) {
       listEl.innerHTML = `
@@ -2713,9 +2889,11 @@
 
     const now = new Date();
     const dateKey = getLocalDateKey(now);
-    const { subtotalSale, couponDiscount, totalSale } = getTicketTotals();
-    const totalSalon = state.cart.reduce((sum, item) => sum + item.salonPrice * item.qty, 0);
     const chosenPaymentMethod = paymentSelect.value || 'Efectivo';
+    state.paymentMethodChosen = true;
+    const feeShouldApply = isCardOrAplazoPaymentMethod(chosenPaymentMethod);
+    const { baseSubtotalSale, cardFeeTotal, subtotalSale, couponDiscount, totalSale } = getTicketTotals(feeShouldApply);
+    const totalSalon = state.cart.reduce((sum, item) => sum + item.salonPrice * item.qty, 0);
 
     let giftCardRedeemRes = null;
     if (chosenPaymentMethod === 'Tarjeta Digital de Regalo') {
@@ -2788,6 +2966,9 @@
       giftCardCode: giftCardRedeemRes ? giftCardRedeemRes.card.code : null,
       giftCardBalanceAfter: giftCardRedeemRes ? giftCardRedeemRes.balanceAfter : null,
       items: state.cart.map((item) => ({ ...item })),
+      baseSubtotalSale,
+      cardFeeApplied: isCardOrAplazoPaymentMethod(chosenPaymentMethod),
+      cardFeeAmount: cardFeeTotal,
       subtotalBeforeCoupon: subtotalSale,
       couponDiscountAmount: redeemedCouponCode ? couponDiscount : 0,
       couponType: redeemedCouponType,
@@ -2843,6 +3024,7 @@
     state.sales.unshift(newSale);
     state.nextFolio += 1;
     state.cart = [];
+    state.paymentMethodChosen = false;
     state.appliedCoupon = null;
     state.couponPerformedByUserId = '';
     state.couponPerformedByUsername = '';
@@ -2851,6 +3033,7 @@
     state.retoqueDate = '';
     clientInput.value = '';
     whatsappInput.value = '';
+    paymentSelect.value = 'Efectivo';
     document.getElementById('coupon-code-input').value = '';
     const saleGcInput = document.getElementById('sale-giftcard-code');
     if (saleGcInput) saleGcInput.value = '';
@@ -2902,6 +3085,66 @@
     return `APT-${String(folio).padStart(4, '0')}`;
   }
 
+  const CLIENT_FOLIO_CHARS = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ';
+
+  function generateFiveCharClientFolio(existingList = state.apartados) {
+    const used = new Set(
+      (Array.isArray(existingList) ? existingList : [])
+        .map((a) => String((a && (a.clientFolio || a.folio5)) || '').trim().toUpperCase())
+        .filter(Boolean)
+    );
+    for (let attempt = 0; attempt < 80; attempt += 1) {
+      let code = '';
+      for (let i = 0; i < 5; i += 1) {
+        code += CLIENT_FOLIO_CHARS[Math.floor(Math.random() * CLIENT_FOLIO_CHARS.length)];
+      }
+      if (!used.has(code)) return code;
+    }
+    return `A${Date.now().toString(36).toUpperCase().slice(-4)}`;
+  }
+
+  function getApartadoClientFolio(apartado) {
+    if (!apartado) return '';
+    const existing = String(apartado.clientFolio || apartado.folio5 || '').trim().toUpperCase();
+    if (existing.length === 5) return existing;
+    if (apartado.folio != null && Number.isFinite(Number(apartado.folio))) {
+      return String(apartado.folio).padStart(5, '0');
+    }
+    return '00001';
+  }
+
+  function resolvePublicPageRootUrl() {
+    const isHttp = typeof window !== 'undefined' && window.location && (window.location.protocol === 'http:' || window.location.protocol === 'https:');
+    const hostLower = (typeof window !== 'undefined' && window.location && String(window.location.hostname || '').toLowerCase()) || '';
+    const isLocalHost = !hostLower || hostLower === 'localhost' || hostLower === '127.0.0.1' || hostLower === '0.0.0.0';
+    if (isHttp && !isLocalHost) {
+      try {
+        const isMovil = String(window.location.pathname || '').toLowerCase().includes('/movil/');
+        return new URL(isMovil ? '../' : './', window.location.href).href.split('?')[0];
+      } catch {
+        return KUBO_PUBLIC_HOST_ROOT;
+      }
+    }
+    return KUBO_PUBLIC_HOST_ROOT;
+  }
+
+  function buildClientRefPhotoUrl(apartado, itemIdx = 0) {
+    if (!apartado) return `${resolvePublicPageRootUrl()}ref-foto.html`;
+    const docId = String(apartado._docId || apartado.id || '');
+    const clientFolio = getApartadoClientFolio(apartado);
+    const qs = new URLSearchParams({
+      c: 'a',
+      d: docId,
+      i: String(itemIdx || 0),
+      f: clientFolio,
+    });
+    return `${resolvePublicPageRootUrl()}ref-foto.html?${qs.toString()}`;
+  }
+
+  function buildClientPolicyUrl() {
+    return `${resolvePublicPageRootUrl()}politica-total-beauty.html`;
+  }
+
   function buildInternalCalendarUrl(apartado, specificItem = null) {
     const sorted = [...(apartado.items || [])].sort((a, b) => `${a.date} ${a.time}`.localeCompare(`${b.date} ${b.time}`));
     const first = specificItem || sorted[0];
@@ -2914,15 +3157,34 @@
 
   function buildApartadoWhatsappUrl(apartado) {
     const waNumber = normalizeWhatsappNumber(apartado.phone);
-    const sorted = [...apartado.items].sort((a, b) => `${a.date} ${a.time}`.localeCompare(`${b.date} ${b.time}`));
+    const sorted = [...(apartado.items || [])].sort((a, b) => `${a.date} ${a.time}`.localeCompare(`${b.date} ${b.time}`));
     const first = sorted[0];
     const fechaTexto = first ? formatReadableDate(first.date) : 'la fecha acordada';
-    const horaTexto = first ? first.time : '';
+    const horaTexto = first ? formatTime12hAmPm(first.time) : '';
     const serviciosDetalle = sorted
-      .map((i) => `${i.name} (${i.date} a las ${i.time})`)
+      .map((i) => `${i.name} (${formatDateDMYKey(i.date)} a las ${formatTime12hAmPm(i.time)})`)
       .join(', ');
+    const clientFolio = getApartadoClientFolio(apartado);
+    const refUrl = buildClientRefPhotoUrl(apartado, 0);
+    const policyUrl = buildClientPolicyUrl();
 
-    const message = `¡Hola ${apartado.client}! Tu cita en Total Beauty se agendó para el día ${fechaTexto}${horaTexto ? ` a las ${horaTexto}` : ''} (${serviciosDetalle}). Tu anticipo fue de ${formatMoney(apartado.paidTotal)} y resta por pagar ${formatMoney(apartado.remaining)} el día de tu cita. Te compartimos tu ticket.`;
+    const message = [
+      `¡Hola ${apartado.client}! ✨ Tu cita en *Total Beauty* ha sido confirmada.`,
+      ``,
+      `📅 *Día:* ${fechaTexto}`,
+      horaTexto ? `🕒 *Hora:* ${horaTexto}` : '',
+      `💅 *Servicio:* ${serviciosDetalle}`,
+      `🔖 *Folio de tu cita:* ${clientFolio}`,
+      `💳 *Anticipo:* ${formatMoney(apartado.paidTotal)} · *Resta el día de tu cita:* ${formatMoney(apartado.remaining)}`,
+      ``,
+      `📸 *Importante:* Por favor sube *2 fotos* (1 foto de tu estado actual y 1 foto de referencia del diseño que deseas) en el siguiente enlace usando tu folio *${clientFolio}*:`,
+      `👉 ${refUrl}`,
+      ``,
+      `📋 *Consulta nuestra Política de Citas aquí:*`,
+      `👉 ${policyUrl}`,
+      ``,
+      `Te compartimos tu ticket de confirmación. ¡Te esperamos! 💖`,
+    ].filter(Boolean).join('\n');
     return `https://wa.me/${waNumber}?text=${encodeURIComponent(message)}`;
   }
 
@@ -2951,6 +3213,8 @@
         <div class="receipt-kicker">Cita Agendada Exitosamente</div>
         <div class="receipt-folio-row tabular">
           <span>Apartado ${formatApartadoFolio(apartado.folio)}</span>
+          <span>·</span>
+          <span>Folio: ${escapeHtml(getApartadoClientFolio(apartado))}</span>
           <span>·</span>
           <span>${escapeHtml(apartado.createdDateKey)}</span>
         </div>
@@ -3101,7 +3365,7 @@
       heroH,
       logoImg,
       'CITA AGENDADA EXITOSAMENTE',
-      `Apartado ${formatApartadoFolio(apartado.folio)}   ·   ${apartado.createdDateKey}`
+      `Apartado ${formatApartadoFolio(apartado.folio)}  ·  Folio: ${getApartadoClientFolio(apartado)}  ·  ${apartado.createdDateKey}`
     );
 
     let y = heroH + 20;
@@ -3326,6 +3590,8 @@
     renderApartadosSpecialistSelect();
     renderApartadoDraftList();
     updateApartadoDraftTotals();
+    syncPvManualVisitButton();
+    syncRetroactiveSaleCardUi();
     renderApartadosTable();
   }
 
@@ -3406,6 +3672,8 @@
 
     renderApartadoDraftList();
     updateApartadoDraftTotals();
+    syncPvManualVisitButton();
+    syncRetroactiveSaleCardUi();
   }
 
   function openApartadoDraftPriceForm(uid) {
@@ -3437,6 +3705,8 @@
         closeModal();
         renderApartadoDraftList();
         updateApartadoDraftTotals();
+    syncPvManualVisitButton();
+    syncRetroactiveSaleCardUi();
         showToast(
           changed
             ? `Apartado actualizado: Venta ${formatMoney(newPrice)} · Salón ${formatMoney(newSalon)}.`
@@ -3599,6 +3869,7 @@
     const newApartado = {
       id: generateId('apt'),
       folio: state.nextApartadoFolio,
+      clientFolio: generateFiveCharClientFolio(state.apartados),
       createdAt: now.toISOString(),
       createdDateKey: dateKey,
       client: clientName,
@@ -5053,6 +5324,7 @@
 
   function recalculateVisitNumbersForPhone(normalizedPhone) {
     if (!normalizedPhone) return;
+    const manualOffset = getManualVisitsCountForPhoneSafe(normalizedPhone);
     const matching = state.sales
       .filter((s) => s && normalizeWhatsappNumber(s.whatsapp) === normalizedPhone)
       .sort((a, b) => {
@@ -5062,8 +5334,118 @@
         return (Number(a.folio) || 0) - (Number(b.folio) || 0);
       });
     matching.forEach((s, idx) => {
-      s.visitNumber = idx + 1;
+      s.visitNumber = manualOffset + idx + 1;
     });
+  }
+
+  function syncPvManualVisitButton() {
+    const btn = document.getElementById('btn-pv-add-manual-visit');
+    if (!btn) return;
+    const allowed = isPrivilegedPriceRole();
+    btn.hidden = !allowed;
+    btn.style.display = allowed ? 'inline-flex' : 'none';
+  }
+
+  function openPvManualVisitModal(prefillPhone = '') {
+    if (!isPrivilegedPriceRole()) {
+      showToast('Solo el Administrador o Gerente puede agregar visitas manuales asignadas a un teléfono.', 'error');
+      return false;
+    }
+    const todayKey = getLocalDateKey(new Date());
+    openModal({
+      title: '🎟️ Agregar Visitas Manuales por Teléfono',
+      bodyHtml: `
+        <p style="margin:0 0 12px; font-size:12.5px; color:var(--text-secondary);">
+          Asigna visitas manuales al número telefónico de una clienta (solo Administrador o Gerente). Se suman al conteo de fidelidad y cupones (10, 17, 28, 35 visitas).
+        </p>
+        <div class="form-group">
+          <label class="form-label" for="pv-vis-phone">Teléfono / WhatsApp (10 dígitos) *</label>
+          <input type="tel" class="form-control tabular" id="pv-vis-phone" value="${escapeHtml(prefillPhone || '')}" placeholder="Ej. 5512345678" autocomplete="off" />
+          <div id="pv-vis-preview" style="margin-top:6px; font-size:12px; font-weight:600; color:var(--accent-primary);"></div>
+        </div>
+        <div style="display:grid; grid-template-columns:1fr 1fr; gap:10px;">
+          <div class="form-group">
+            <label class="form-label" for="pv-vis-count">Visitas a agregar *</label>
+            <input type="number" class="form-control tabular" id="pv-vis-count" min="1" max="100" step="1" value="1" />
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="pv-vis-date">Fecha</label>
+            <input type="date" class="form-control tabular" id="pv-vis-date" value="${escapeHtml(todayKey)}" />
+          </div>
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="pv-vis-client">Nombre de la clienta (opcional)</label>
+          <input type="text" class="form-control" id="pv-vis-client" placeholder="Ej. Sofía" />
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="pv-vis-note">Motivo / Nota (opcional)</label>
+          <input type="text" class="form-control" id="pv-vis-note" placeholder="Ej. Visitas previas registradas" />
+        </div>
+      `,
+      buttons: [
+        { label: 'Cancelar', className: 'btn btn-secondary' },
+        {
+          label: '💾 Guardar Visitas',
+          className: 'btn btn-primary',
+          closeOnClick: false,
+          onClick: () => {
+            if (!window.TBManualVisits) {
+              showToast('Módulo de visitas manuales no disponible.', 'error');
+              return;
+            }
+            const phone = (document.getElementById('pv-vis-phone') || {}).value || '';
+            const visitsAdded = Number(((document.getElementById('pv-vis-count') || {}).value) || 1);
+            const visitDateKey = (document.getElementById('pv-vis-date') || {}).value || todayKey;
+            const clientName = (document.getElementById('pv-vis-client') || {}).value || '';
+            const note = (document.getElementById('pv-vis-note') || {}).value || '';
+            const res = window.TBManualVisits.addManualVisitRecord({
+              phone,
+              visitsAdded,
+              visitDateKey,
+              clientName,
+              note,
+            }, activeUser);
+            if (!res.ok) {
+              showToast(res.error || 'No se pudieron registrar las visitas manuales.', 'error');
+              return;
+            }
+            state.sales = loadJson(STORAGE_KEYS.sales, state.sales);
+            state.coupons = loadJson(STORAGE_KEYS.coupons, state.coupons);
+            closeModal();
+            renderAll();
+            updateClientVisitsPreview();
+            const cMsg = res.generatedCoupons && res.generatedCoupons.length > 0
+              ? ` ¡Cupón generado: ${res.generatedCoupons.map((c) => c.code).join(', ')}!`
+              : '';
+            showToast(`✓ Se sumaron ${res.record.visitsAdded} visita(s) al teléfono ${res.record.phoneRaw} (Total: ${res.newTotal}).${cMsg}`, 'success', 5000);
+          },
+        },
+      ],
+    });
+
+    const phoneIn = document.getElementById('pv-vis-phone');
+    const countIn = document.getElementById('pv-vis-count');
+    const prevBox = document.getElementById('pv-vis-preview');
+    const refreshPrev = () => {
+      if (!prevBox || !phoneIn) return;
+      const norm = normalizeWhatsappNumber(phoneIn.value);
+      if (!norm) {
+        prevBox.textContent = 'Ingresa un teléfono de 10 dígitos para ver sus visitas actuales.';
+        return;
+      }
+      const cur = getVisitsCountForPhone(norm);
+      const addN = Math.max(1, Math.floor(Number((countIn && countIn.value) || 1)));
+      const next = cur + addN;
+      const prog = getVisitProgressState(next);
+      const hint = prog.exactMilestone
+        ? `¡Alcanzará ${prog.exactMilestone.visits} visitas (${prog.exactMilestone.shortTitle})!`
+        : (prog.nextMilestone ? `Faltarán ${prog.remaining} para ${prog.nextMilestone.shortTitle}.` : 'Clienta frecuente.');
+      prevBox.textContent = `Visitas actuales: ${cur} · Quedará en ${next} visitas. ${hint}`;
+    };
+    if (phoneIn) phoneIn.addEventListener('input', refreshPrev);
+    if (countIn) countIn.addEventListener('input', refreshPrev);
+    refreshPrev();
+    return true;
   }
 
   function applySalePhoneUpdate(saleId, rawPhoneInput) {
@@ -5485,6 +5867,7 @@
     renderConfigStations();
     renderConfigServiceFormSelect();
     renderConfigServicesTable();
+    renderConfigRetroactiveSales();
   }
 
   function renderConfigStations() {
@@ -5834,6 +6217,280 @@
     });
   }
 
+  function applyConfigSubtabUi() {
+    const allowedRetro = isPrivilegedPriceRole();
+    const validSubtabs = new Set(['estaciones', 'servicios']);
+    if (allowedRetro) validSubtabs.add('ventas-anteriores');
+    if (!validSubtabs.has(state.configSubtab)) {
+      state.configSubtab = 'estaciones';
+    }
+
+    const retroNavBtn = document.getElementById('btn-cfg-subtab-retro');
+    if (retroNavBtn) {
+      retroNavBtn.hidden = !allowedRetro;
+      retroNavBtn.style.display = allowedRetro ? '' : 'none';
+    }
+
+    const map = {
+      estaciones: ['config-pane-estaciones', 'btn-cfg-subtab-estaciones'],
+      servicios: ['config-pane-servicios', 'btn-cfg-subtab-servicios'],
+      'ventas-anteriores': ['config-pane-ventas-anteriores', 'btn-cfg-subtab-retro'],
+    };
+    Object.entries(map).forEach(([key, [paneId, btnId]]) => {
+      const paneEl = document.getElementById(paneId);
+      const isVisible = key === state.configSubtab && (key !== 'ventas-anteriores' || allowedRetro);
+      if (paneEl) {
+        paneEl.hidden = !isVisible;
+        paneEl.style.display = isVisible ? 'flex' : 'none';
+        paneEl.classList.toggle('active', isVisible);
+      }
+      const btn = document.getElementById(btnId);
+      if (btn) {
+        btn.classList.toggle('active', isVisible);
+        btn.setAttribute('aria-selected', String(isVisible));
+      }
+    });
+  }
+
+  function switchConfigSubtab(subtabName) {
+    if (subtabName === 'ventas-anteriores' && !isPrivilegedPriceRole()) {
+      showToast('Solo Administrador o Gerente puede acceder a Ventas Anteriores.', 'error');
+      return false;
+    }
+    if (!['estaciones', 'servicios', 'ventas-anteriores'].includes(subtabName)) return false;
+    state.configSubtab = subtabName;
+    applyConfigSubtabUi();
+    return true;
+  }
+
+  function syncRetroactiveSaleCardUi() {
+    const allowed = isPrivilegedPriceRole();
+    const card = document.getElementById('config-retro-sale-card');
+    if (card) {
+      card.hidden = !allowed;
+      card.style.display = allowed ? '' : 'none';
+    }
+    applyConfigSubtabUi();
+    const todayKey = getLocalDateKey(new Date());
+    const yesterdayKey = addDaysToDateKey(todayKey, -1);
+    const dateInput = document.getElementById('retro-sale-date');
+    if (dateInput) {
+      dateInput.max = yesterdayKey;
+      if (!dateInput.value || dateInput.value >= todayKey) {
+        dateInput.value = yesterdayKey;
+      }
+    }
+    const listEl = document.getElementById('retro-sale-services-list');
+    if (listEl) {
+      listEl.innerHTML = sortServicesList(state.services, 'az')
+        .map((srv) => `<option value="${escapeHtml(srv.name)}"></option>`)
+        .join('');
+    }
+    return allowed;
+  }
+
+  function createRetroactiveServiceSale(payload = {}) {
+    if (!isPrivilegedPriceRole()) {
+      showToast('Solo Administrador o Gerente puede agregar ventas de fechas anteriores.', 'error');
+      return { ok: false, error: 'Solo Administrador o Gerente puede agregar ventas anteriores.' };
+    }
+    const todayKey = getLocalDateKey(new Date());
+    const cleanDate = String(payload.dateKey || '').trim();
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(cleanDate) || cleanDate >= todayKey) {
+      showToast('Selecciona una fecha válida anterior al día de hoy.', 'error');
+      return { ok: false, error: 'La fecha debe ser anterior a hoy.' };
+    }
+
+    const cleanClient = String(payload.clientName || '').trim();
+    if (!cleanClient) {
+      showToast('Ingresa el nombre de la clienta.', 'error');
+      return { ok: false, error: 'Nombre de clienta requerido.' };
+    }
+
+    const cleanService = String(payload.serviceName || '').trim();
+    if (!cleanService) {
+      showToast('Ingresa o selecciona el servicio realizado.', 'error');
+      return { ok: false, error: 'Servicio requerido.' };
+    }
+
+    const rawAmount = Number(payload.salonAmount);
+    const cleanAmount = Math.round(rawAmount * 100) / 100;
+    if (!Number.isFinite(cleanAmount) || cleanAmount <= 0) {
+      showToast('Ingresa un total cobrado válido mayor a $0 para el salón.', 'error');
+      return { ok: false, error: 'Monto inválido.' };
+    }
+
+    const allowedMethods = new Set(['Efectivo', 'Transferencia', 'Tarjeta', 'Aplazo']);
+    const chosenMethod = allowedMethods.has(payload.paymentMethod) ? payload.paymentMethod : 'Efectivo';
+
+    const matchedService =
+      state.services.find((srv) => String(srv.name || '').trim().toLowerCase() === cleanService.toLowerCase()) || null;
+    const matchedStation = matchedService
+      ? state.stations.find((st) => st.id === matchedService.stationId)
+      : null;
+
+    const midday = new Date(`${cleanDate}T12:00:00`);
+    const tsIso = Number.isNaN(midday.getTime()) ? new Date().toISOString() : midday.toISOString();
+    const regUser = activeUser ? String(activeUser.name || activeUser.username || '') : '';
+
+    const newSale = {
+      id: generateId('sale'),
+      folio: state.nextFolio,
+      timestamp: tsIso,
+      dateKey: cleanDate,
+      client: cleanClient,
+      whatsapp: '',
+      paymentMethod: chosenMethod,
+      giftCardCode: null,
+      giftCardBalanceAfter: null,
+      items: [
+        {
+          serviceId: matchedService ? matchedService.id : generateId('srv'),
+          name: matchedService ? matchedService.name : cleanService,
+          stationName: matchedStation ? matchedStation.name : 'Registro Anterior',
+          salePrice: cleanAmount,
+          salonPrice: cleanAmount,
+          qty: 1,
+          performedByName: regUser,
+        },
+      ],
+      subtotalBeforeCoupon: cleanAmount,
+      couponDiscountAmount: 0,
+      couponType: null,
+      redeemedCouponReward: null,
+      redeemedCouponShortTitle: null,
+      couponDiscountPercent: null,
+      couponTargetKind: null,
+      redeemedCouponVisitNumber: null,
+      totalSale: cleanAmount,
+      totalSalon: cleanAmount,
+      visitNumber: 0,
+      redeemedCouponCode: null,
+      couponPerformedByUserId: '',
+      couponPerformedByUsername: '',
+      couponPerformedByName: '',
+      generatedCouponCode: null,
+      generatedCouponReward: null,
+      generatedCouponShortTitle: null,
+      needsRetoque: false,
+      retoqueDateKey: '',
+      isRetroactiveSale: true,
+      registeredBy: regUser,
+      registeredAt: new Date().toISOString(),
+    };
+
+    state.sales.unshift(newSale);
+    state.nextFolio += 1;
+    saveState();
+    renderAll();
+    showToast(
+      `Venta anterior ${formatFolio(newSale.folio)} registrada el ${cleanDate} (${formatMoney(cleanAmount)} para el salón).`,
+      'success'
+    );
+    return { ok: true, sale: newSale };
+  }
+
+  function deleteRetroactiveServiceSale(saleId) {
+    if (!isPrivilegedPriceRole()) {
+      showToast('Solo Administrador o Gerente puede eliminar ventas de fechas anteriores.', 'error');
+      return false;
+    }
+    const target = state.sales.find((s) => s && s.id === saleId && s.isRetroactiveSale);
+    if (!target) return false;
+    state.sales = state.sales.filter((s) => s && s.id !== saleId);
+    saveState();
+    renderAll();
+    showToast(`Registro anterior ${formatFolio(target.folio)} eliminado.`, 'info');
+    return true;
+  }
+
+  function handleAddRetroactiveSale(e) {
+    e.preventDefault();
+    const dateInput = document.getElementById('retro-sale-date');
+    const clientInput = document.getElementById('retro-sale-client');
+    const serviceInput = document.getElementById('retro-sale-service');
+    const amountInput = document.getElementById('retro-sale-salon-amount');
+    const methodSelect = document.getElementById('retro-sale-method');
+
+    const res = createRetroactiveServiceSale({
+      dateKey: dateInput ? dateInput.value : '',
+      clientName: clientInput ? clientInput.value : '',
+      serviceName: serviceInput ? serviceInput.value : '',
+      salonAmount: amountInput ? amountInput.value : '',
+      paymentMethod: methodSelect ? methodSelect.value : 'Efectivo',
+    });
+
+    if (res.ok) {
+      if (clientInput) clientInput.value = '';
+      if (serviceInput) serviceInput.value = '';
+      if (amountInput) amountInput.value = '';
+    }
+  }
+
+  function renderConfigRetroactiveSales() {
+    if (!syncRetroactiveSaleCardUi()) return;
+    const container = document.getElementById('config-retro-sales-container');
+    const badgeEl = document.getElementById('config-retro-sales-badge');
+    if (!container) return;
+
+    const retroSales = state.sales
+      .filter((s) => s && s.isRetroactiveSale)
+      .slice()
+      .sort((a, b) => String(b.dateKey || '').localeCompare(String(a.dateKey || '')) || Number(b.folio || 0) - Number(a.folio || 0));
+
+    if (badgeEl) {
+      badgeEl.textContent = `${retroSales.length} ${retroSales.length === 1 ? 'registro' : 'registros'}`;
+    }
+
+    if (retroSales.length === 0) {
+      container.innerHTML = `
+        <div class="empty-state" style="padding: 18px;">
+          <p style="margin:0;">Aún no has agregado ventas de servicios de fechas anteriores.</p>
+        </div>
+      `;
+      return;
+    }
+
+    container.innerHTML = `
+      <table class="data-table">
+        <thead>
+          <tr>
+            <th>Fecha</th>
+            <th>Folio</th>
+            <th>Clienta</th>
+            <th>Servicio</th>
+            <th>Método</th>
+            <th class="text-right">Total Salón</th>
+            <th class="text-right">Acciones</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${retroSales
+            .map((sale) => {
+              const serviceLabel = (sale.items || []).map((i) => i.name).filter(Boolean).join(', ') || 'Servicio';
+              return `
+                <tr>
+                  <td class="tabular"><strong>${escapeHtml(sale.dateKey || '—')}</strong></td>
+                  <td class="tabular">${escapeHtml(formatFolio(sale.folio))}</td>
+                  <td>
+                    <strong>${escapeHtml(sale.client || 'Clienta')}</strong>
+                    ${sale.registeredBy ? `<div style="font-size:11px; color:var(--text-secondary);">Por ${escapeHtml(sale.registeredBy)}</div>` : ''}
+                  </td>
+                  <td>${escapeHtml(serviceLabel)}</td>
+                  <td>${escapeHtml(sale.paymentMethod || 'Efectivo')}</td>
+                  <td class="text-right tabular"><strong>${formatMoney(sale.totalSalon)}</strong></td>
+                  <td class="text-right">
+                    <button type="button" class="btn-danger-ghost" data-delete-retro-sale="${escapeHtml(sale.id)}">Eliminar</button>
+                  </td>
+                </tr>
+              `;
+            })
+            .join('')}
+        </tbody>
+      </table>
+    `;
+  }
+
   // =========================================================================
   // Event Listeners & Initialization
   // =========================================================================
@@ -5899,10 +6556,12 @@
       if (selectPaymentMethod) {
         const paySelect = document.getElementById('sale-payment');
         if (paySelect) paySelect.value = 'Aplazo';
+        state.paymentMethodChosen = true;
       }
 
-      const currentTotal = state.cart.reduce((sum, item) => sum + item.salePrice * item.qty, 0);
+      const currentTotal = getTicketTotals(selectPaymentMethod ? true : null).totalSale;
       if (totalEl) totalEl.textContent = formatMoney(currentTotal);
+      renderTicket();
 
       if (!iframe.getAttribute('src')) {
         iframe.src = APLAZO_POS_URL;
@@ -5938,12 +6597,15 @@
     document.getElementById('btn-aplazo-use-method').addEventListener('click', () => {
       const paySelect = document.getElementById('sale-payment');
       if (paySelect) paySelect.value = 'Aplazo';
+      state.paymentMethodChosen = true;
+      applyCardFeeToCartItems(true);
+      renderTicket();
       closeAplazoPosModal();
       switchTab('vender');
       if (state.cart.length > 0 || state.appliedCoupon) {
         setTicketStep(2);
       }
-      showToast('Método de pago actualizado a Aplazo en el ticket.', 'success');
+      showToast('Método de pago actualizado a Aplazo (+4.7% aplicado) en el ticket.', 'success');
     });
 
     // Sidebar navigation
@@ -5976,6 +6638,19 @@
     document.getElementById('btn-step3-back').addEventListener('click', () => setTicketStep(2));
 
     document.getElementById('sale-whatsapp').addEventListener('input', updateClientVisitsPreview);
+    const visitsPreviewBox = document.getElementById('client-visits-preview');
+    if (visitsPreviewBox) {
+      visitsPreviewBox.addEventListener('click', (e) => {
+        const trigger = e.target && typeof e.target.closest === 'function' ? e.target.closest('[data-open-pv-manual-visit]') : null;
+        if (trigger) {
+          openPvManualVisitModal(trigger.dataset.openPvManualVisit || '');
+        }
+      });
+    }
+    const pvManualVisitBtn = document.getElementById('btn-pv-add-manual-visit');
+    if (pvManualVisitBtn) {
+      pvManualVisitBtn.addEventListener('click', () => openPvManualVisitModal(''));
+    }
 
     // Step 2: Quién realizó cada servicio
     document.getElementById('step2-performers-box').addEventListener('change', (e) => {
@@ -6088,12 +6763,15 @@
 
     document.getElementById('btn-clear-ticket').addEventListener('click', () => {
       state.cart = [];
+      state.paymentMethodChosen = false;
       state.appliedCoupon = null;
       state.couponPerformedByUserId = '';
       state.couponPerformedByUsername = '';
       state.couponPerformedByName = '';
       state.retoqueChoice = '';
       state.retoqueDate = '';
+      const clearPaySel = document.getElementById('sale-payment');
+      if (clearPaySel) clearPaySel.value = 'Efectivo';
       document.getElementById('coupon-code-input').value = '';
       const retoqueDateEl = document.getElementById('sale-retoque-date');
       if (retoqueDateEl) retoqueDateEl.value = '';
@@ -6138,7 +6816,16 @@
 
     document.getElementById('btn-complete-sale').addEventListener('click', completeSale);
     const salePaySel = document.getElementById('sale-payment');
-    if (salePaySel) salePaySel.addEventListener('change', syncTicketGiftCardBox);
+    if (salePaySel) {
+      salePaySel.addEventListener('change', () => {
+        state.paymentMethodChosen = true;
+        applyCardFeeToCartItems();
+        renderTicket();
+        if (state.ticketStep === 3) renderConfirmStep();
+        syncTicketGiftCardBox();
+        persistUiDraft();
+      });
+    }
     const saleGcInput = document.getElementById('sale-giftcard-code');
     if (saleGcInput) saleGcInput.addEventListener('input', syncTicketGiftCardBox);
 
@@ -6204,6 +6891,8 @@
       state.apartadoDraftItems = state.apartadoDraftItems.filter((i) => i.uid !== btn.dataset.removeAptDraft);
       renderApartadoDraftList();
       updateApartadoDraftTotals();
+    syncPvManualVisitButton();
+    syncRetroactiveSaleCardUi();
     });
 
     document.getElementById('apt-draft-items').addEventListener('change', (e) => {
@@ -6221,6 +6910,8 @@
 
     document.getElementById('apt-deposit-input').addEventListener('input', () => {
       updateApartadoDraftTotals();
+    syncPvManualVisitButton();
+    syncRetroactiveSaleCardUi();
       syncApartadoGiftCardBox();
     });
     const aptDepMethodSel = document.getElementById('apt-deposit-method');
@@ -6237,6 +6928,8 @@
       renderApartadosServiceSelect();
       renderApartadoDraftList();
       updateApartadoDraftTotals();
+    syncPvManualVisitButton();
+    syncRetroactiveSaleCardUi();
     });
 
     document.getElementById('btn-apt-submit').addEventListener('click', confirmCreateApartado);
@@ -6415,8 +7108,67 @@
     }
 
     // Configuration forms & inline edits
+    const configSubnav = document.getElementById('config-subnav');
+    if (configSubnav) {
+      configSubnav.addEventListener('click', (e) => {
+        const btn = e.target.closest('[data-config-subtab]');
+        if (btn) switchConfigSubtab(btn.dataset.configSubtab);
+      });
+    }
+    [
+      ['btn-cfg-subtab-estaciones', 'estaciones'],
+      ['btn-cfg-subtab-servicios', 'servicios'],
+      ['btn-cfg-subtab-retro', 'ventas-anteriores'],
+    ].forEach(([btnId, tabKey]) => {
+      const btn = document.getElementById(btnId);
+      if (btn) {
+        btn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          switchConfigSubtab(tabKey);
+        });
+      }
+    });
     document.getElementById('form-add-station').addEventListener('submit', handleAddStation);
     document.getElementById('form-add-service').addEventListener('submit', handleAddService);
+
+    const retroForm = document.getElementById('form-add-retro-sale');
+    if (retroForm) {
+      retroForm.addEventListener('submit', handleAddRetroactiveSale);
+    }
+    const retroSrvInput = document.getElementById('retro-sale-service');
+    if (retroSrvInput) {
+      retroSrvInput.addEventListener('change', (e) => {
+        const val = String(e.target.value || '').trim().toLowerCase();
+        const amtInput = document.getElementById('retro-sale-salon-amount');
+        if (!val || !amtInput || String(amtInput.value || '').trim() !== '') return;
+        const matched = state.services.find((srv) => String(srv.name || '').trim().toLowerCase() === val);
+        if (matched && Number(matched.salonPrice) > 0) {
+          amtInput.value = Number(matched.salonPrice).toFixed(2);
+        }
+      });
+    }
+    const retroContainer = document.getElementById('config-retro-sales-container');
+    if (retroContainer) {
+      retroContainer.addEventListener('click', (e) => {
+        const delBtn = e.target.closest('[data-delete-retro-sale]');
+        if (!delBtn) return;
+        const saleId = delBtn.dataset.deleteRetroSale;
+        const target = state.sales.find((s) => s && s.id === saleId && s.isRetroactiveSale);
+        if (!target) return;
+        openModal({
+          title: 'Eliminar Venta Anterior',
+          bodyHtml: `<p>¿Seguro que deseas eliminar el registro <strong>${escapeHtml(formatFolio(target.folio))}</strong> del <strong>${escapeHtml(target.dateKey)}</strong> (${formatMoney(target.totalSalon)})?</p>`,
+          buttons: [
+            { label: 'Cancelar', className: 'btn btn-secondary' },
+            {
+              label: 'Eliminar',
+              className: 'btn btn-primary',
+              onClick: () => deleteRetroactiveServiceSale(saleId),
+            },
+          ],
+        });
+      });
+    }
 
     document.getElementById('config-stations-list').addEventListener('click', (e) => {
       const btn = e.target.closest('[data-delete-station]');
@@ -6697,6 +7449,8 @@
     }
 
     updateApartadoDraftTotals();
+    syncPvManualVisitButton();
+    syncRetroactiveSaleCardUi();
 
     if (!open) {
       stopCashReminderLoop();
@@ -7334,6 +8088,20 @@
     if (window.TBPageState) setTimeout(() => window.TBPageState.restoreScrolls(), 70);
     syncCashRegisterLockUi();
     setupPageLoader();
+    window.TBPV = {
+      getVisitsCountForPhone,
+      openPvManualVisitModal,
+      syncPvManualVisitButton,
+      switchConfigSubtab,
+      createRetroactiveServiceSale,
+      deleteRetroactiveServiceSale,
+      syncRetroactiveSaleCardUi,
+      getTicketTotals,
+      applyCardFeeToCartItems,
+      buildApartadoWhatsappUrl,
+      buildClientRefPhotoUrl,
+      getApartadoClientFolio,
+    };
   }
 
   init();

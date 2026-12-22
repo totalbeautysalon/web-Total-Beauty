@@ -251,10 +251,25 @@
     const key = 'tb_device_id';
     try {
       let id = localStorage.getItem(key);
+      if (!id && typeof sessionStorage !== 'undefined') {
+        id = sessionStorage.getItem(key);
+      }
+      if (!id) {
+        const activeSess = safeParse(sessionStorage.getItem(ACTIVE_KEY)) || readPersistentSession();
+        if (activeSess && activeSess.deviceId) id = String(activeSess.deviceId);
+      }
+      if (!id && window.TBFirebaseSync && typeof window.TBFirebaseSync.getDeviceId === 'function') {
+        id = window.TBFirebaseSync.getDeviceId();
+      }
       if (!id) {
         id = `dev_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
-        localStorage.setItem(key, id);
       }
+      try {
+        localStorage.setItem(key, id);
+      } catch { /* ignore quota errors */ }
+      try {
+        if (typeof sessionStorage !== 'undefined') sessionStorage.setItem(key, id);
+      } catch { /* ignore sessionStorage errors */ }
       return id;
     } catch {
       return `dev_mem_${Date.now().toString(36)}`;
@@ -394,9 +409,26 @@
     }) || null;
   }
 
+  function getRetroactiveCashSalesBetween(afterMs = -Infinity, beforeMs = Infinity, inclusiveEnd = false) {
+    const sales = safeParse(localStorage.getItem('tb_pv_sales'));
+    if (!Array.isArray(sales)) return 0;
+    return roundMoney(
+      sales
+        .filter((s) => {
+          if (!s || !s.isRetroactiveSale) return false;
+          const method = String(s.paymentMethod || 'Efectivo').trim();
+          if (method !== 'Efectivo') return false;
+          const regMs = new Date(s.registeredAt || s.timestamp || 0).getTime();
+          if (!Number.isFinite(regMs) || regMs <= afterMs) return false;
+          return inclusiveEnd ? regMs <= beforeMs : regMs < beforeMs;
+        })
+        .reduce((sum, s) => sum + getSaleSalonAmount(s), 0)
+    );
+  }
+
   function computeChainExpectedAfterClose(prevClose, beforeMs = Infinity, inclusiveEnd = false) {
     if (!prevClose || !prevClose.closedAt) {
-      return { expected: 0, baseExpectedClose: 0, depositsAfter: 0, adjustedAfter: 0 };
+      return { expected: 0, baseExpectedClose: 0, depositsAfter: 0, adjustedAfter: 0, retroSalesAfter: 0 };
     }
     const prevSummary = prevClose.summary || {};
     const baseExpectedClose = roundMoney(
@@ -440,11 +472,14 @@
         }, 0)
     );
 
+    const retroSalesAfter = getRetroactiveCashSalesBetween(prevCloseMs, beforeMs, inclusiveEnd);
+
     return {
-      expected: roundMoney(baseExpectedClose - depositsAfter - adjustedAfter),
+      expected: roundMoney(baseExpectedClose + retroSalesAfter - depositsAfter - adjustedAfter),
       baseExpectedClose,
       depositsAfter,
       adjustedAfter,
+      retroSalesAfter,
     };
   }
 
@@ -452,7 +487,30 @@
     const stored = readStoredCashLedgerRaw();
     const latestClose = getLatestClosedShiftBefore(Infinity);
     if (!latestClose) {
-      return stored;
+      const retroCashTotal = getRetroactiveCashSalesBetween(-Infinity, Infinity, true);
+      if (retroCashTotal <= 0 && !stored.initialized) {
+        return stored;
+      }
+      const depsBeforeFirst = roundMoney(
+        readCashDeposits()
+          .filter((d) => d && d.appliedToClosedLedger !== false)
+          .reduce((sum, d) => sum + Number(d.amount || 0), 0)
+      );
+      if (retroCashTotal <= 0 && depsBeforeFirst <= 0) {
+        return stored;
+      }
+      const nextUnclosed = {
+        ...stored,
+        initialized: stored.initialized || retroCashTotal > 0,
+        expectedDrawerCash: roundMoney(retroCashTotal - depsBeforeFirst),
+        lastCloseExpectedCash: 0,
+        depositsSinceLastClose: depsBeforeFirst,
+        retroSalesSinceLastClose: retroCashTotal,
+      };
+      if (persistIfChanged && Math.abs(roundMoney(stored.expectedDrawerCash) - nextUnclosed.expectedDrawerCash) >= 0.01) {
+        return writeCashLedger(nextUnclosed);
+      }
+      return nextUnclosed;
     }
 
     const chain = computeChainExpectedAfterClose(latestClose, Infinity, true);
@@ -474,6 +532,7 @@
       lastClosedDateKey: latestClose.closedDateKey || stored.lastClosedDateKey || getLocalDateKey(new Date()),
       lastClosedByName: latestClose.closedByName || latestClose.closedByUsername || stored.lastClosedByName || '—',
       depositsSinceLastClose: chain.depositsAfter,
+      retroSalesSinceLastClose: chain.retroSalesAfter,
     };
 
     if (
@@ -566,8 +625,10 @@
     };
 
     (Array.isArray(sales) ? sales : []).forEach((sale) => {
-      const ts = new Date((sale && sale.timestamp) || 0).getTime();
-      if (ts < openedMs) return;
+      const effectiveTs = sale && sale.isRetroactiveSale
+        ? new Date(sale.registeredAt || sale.timestamp || 0).getTime()
+        : new Date((sale && sale.timestamp) || 0).getTime();
+      if (effectiveTs < openedMs) return;
       if (!sale.fromApartadoFolio) {
         addAmount(sale.paymentMethod || 'Efectivo', getSaleSalonAmount(sale), 'sale');
       } else if (sale.apartadoSalonMethods && typeof sale.apartadoSalonMethods === 'object') {
@@ -605,6 +666,21 @@
         const chainOpen = computeChainExpectedAfterClose(prevClose, openedMs, false);
         if (chainOpen.expected > expectedOpening + 0.01) {
           expectedOpening = chainOpen.expected;
+        }
+      } else {
+        const preOpenRetro = getRetroactiveCashSalesBetween(-Infinity, openedMs, false);
+        const preOpenDeps = roundMoney(
+          deposits
+            .filter((d) => {
+              if (!d || d.appliedToClosedLedger === false) return false;
+              const ts = new Date(d.timestamp || 0).getTime();
+              return Number.isFinite(ts) && ts < openedMs;
+            })
+            .reduce((sum, d) => sum + Number(d.amount || 0), 0)
+        );
+        const preOpenExpected = roundMoney(preOpenRetro - preOpenDeps);
+        if (preOpenExpected > expectedOpening + 0.01) {
+          expectedOpening = preOpenExpected;
         }
       }
     }
@@ -802,6 +878,7 @@
       name: sessionData.name || sessionData.username,
       role: sessionData.role || 'Usuario',
       greetingGender: sessionData.greetingGender === 'o' ? 'o' : 'a',
+      deviceId: sessionData.deviceId || getDeviceId(),
     };
     try {
       sessionStorage.setItem(ACTIVE_KEY, JSON.stringify(payload));
@@ -1506,7 +1583,8 @@
             stopDeviceWatchFn();
             stopDeviceWatchFn = null;
           }
-          stopDeviceWatchFn = window.TBFirebaseSync.watchUserDeviceSession(sess.username, getDeviceId(), () => {
+          const activeDevId = (sess && sess.deviceId) || getDeviceId();
+          stopDeviceWatchFn = window.TBFirebaseSync.watchUserDeviceSession(sess.username, activeDevId, () => {
             if (isManualLogoutInProgress) return;
             if (expiryTimerId) clearTimeout(expiryTimerId);
             if (idleTimerId) clearTimeout(idleTimerId);
@@ -2450,6 +2528,198 @@
     registerSantanderDeposit,
   };
 
+  // =========================================================================
+  // VISITAS MANUALES ASIGNADAS A TELÉFONO (Solo Administrador o Gerente)
+  // =========================================================================
+  const MANUAL_VISITS_KEY = 'tb_client_manual_visits';
+  const VISIT_MILESTONES_SHARED = [
+    { visits: 10, codePrefix: 'CEJAS', reward: 'Laminado de cejas gratis', shortTitle: 'Laminado de Cejas GRATIS', couponType: 'milestone_10_laminado', applyType: 'free_gift', discountPercent: 100, targetKind: null },
+    { visits: 17, codePrefix: 'GEL', reward: 'Gel gratis (17 visitas)', shortTitle: 'Gel GRATIS', couponType: 'milestone_17_gel', applyType: 'free_gift', discountPercent: 100, targetKind: null },
+    { visits: 28, codePrefix: 'LIFT', reward: 'Lifting de pestañas con 80% de descuento (28 visitas)', shortTitle: 'Lifting de Pestañas 80% OFF', couponType: 'milestone_28_lifting80', applyType: 'percent_target', discountPercent: 80, targetKind: 'lifting' },
+    { visits: 35, codePrefix: 'UNAS', reward: 'Uñas acrílicas con 80% de descuento (35 visitas)', shortTitle: 'Uñas Acrílicas 80% OFF', couponType: 'milestone_35_acrilicas80', applyType: 'percent_target', discountPercent: 80, targetKind: 'acrylic_nails' },
+  ];
+
+  function normalizeVisitPhone(raw) {
+    const digits = String(raw || '').replace(/\D/g, '');
+    if (digits.length < 10) return '';
+    return digits.length === 10 ? `52${digits}` : digits;
+  }
+
+  function isPrivilegedVisitRole(userOverride) {
+    const baseSess = userOverride || safeParse(sessionStorage.getItem(ACTIVE_KEY)) || readPersistentSession();
+    const resolved = baseSess ? resolveFreshDisplayUser(baseSess) : null;
+    const role = String((resolved && resolved.role) || (baseSess && baseSess.role) || '').trim();
+    return role === 'Administrador' || role === 'Gerente';
+  }
+
+  function readManualVisits() {
+    const parsed = safeParse(localStorage.getItem(MANUAL_VISITS_KEY));
+    return Array.isArray(parsed) ? parsed : [];
+  }
+
+  function saveManualVisits(list) {
+    try {
+      localStorage.setItem(MANUAL_VISITS_KEY, JSON.stringify(Array.isArray(list) ? list : []));
+    } catch { /* ignore */ }
+  }
+
+  function getManualVisitsCountForPhone(phoneRaw) {
+    const norm = normalizeVisitPhone(phoneRaw);
+    if (!norm) return 0;
+    return readManualVisits()
+      .filter((r) => r && normalizeVisitPhone(r.phoneNormalized || r.phoneRaw) === norm)
+      .reduce((sum, r) => sum + Math.max(1, Math.floor(Number(r.visitsAdded || 1))), 0);
+  }
+
+  function getTotalVisitsCountForPhone(phoneRaw) {
+    const norm = normalizeVisitPhone(phoneRaw);
+    if (!norm) return 0;
+    const sales = safeParse(localStorage.getItem('tb_pv_sales'));
+    const posCount = Array.isArray(sales)
+      ? sales.filter((s) => s && normalizeVisitPhone(s.whatsapp) === norm).length
+      : 0;
+    return posCount + getManualVisitsCountForPhone(norm);
+  }
+
+  function getNextVisitMilestoneInfo(totalVisits) {
+    const n = Math.max(0, Math.floor(Number(totalVisits) || 0));
+    const next = VISIT_MILESTONES_SHARED.find((m) => m.visits > n) || null;
+    const exact = VISIT_MILESTONES_SHARED.find((m) => m.visits === n) || null;
+    return {
+      totalVisits: n,
+      exact,
+      next,
+      remaining: next ? Math.max(0, next.visits - n) : 0,
+    };
+  }
+
+  function generateSharedCouponCode(prefix, existingCoupons) {
+    const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+    let code = '';
+    do {
+      let suffix = '';
+      for (let i = 0; i < 4; i += 1) suffix += chars[Math.floor(Math.random() * chars.length)];
+      code = `${String(prefix || 'CEJAS').toUpperCase()}-${suffix}`;
+    } while ((existingCoupons || []).some((c) => String((c && c.code) || '').toUpperCase() === code));
+    return code;
+  }
+
+  function addManualVisitRecord(payload = {}, userOverride) {
+    const activeSess = userOverride || safeParse(sessionStorage.getItem(ACTIVE_KEY)) || readPersistentSession();
+    const resolved = activeSess ? resolveFreshDisplayUser(activeSess) : null;
+    if (!isPrivilegedVisitRole(resolved || activeSess)) {
+      return { ok: false, error: 'Solo un usuario con rol Administrador o Gerente puede agregar visitas manuales.' };
+    }
+
+    const phoneRaw = String(payload.phone || payload.whatsapp || '').trim();
+    const norm = normalizeVisitPhone(phoneRaw);
+    if (!norm) {
+      return { ok: false, error: 'Ingresa un número de teléfono válido (mínimo 10 dígitos).' };
+    }
+    const visitsAdded = Math.floor(Number(payload.visitsAdded != null ? payload.visitsAdded : 1));
+    if (!Number.isFinite(visitsAdded) || visitsAdded < 1 || visitsAdded > 100) {
+      return { ok: false, error: 'La cantidad de visitas a agregar debe estar entre 1 y 100.' };
+    }
+
+    const clientName = String(payload.clientName || '').trim() || 'Clienta';
+    const note = String(payload.note || '').trim() || 'Visita manual registrada';
+    const now = new Date();
+    const dateKey = /^\d{4}-\d{2}-\d{2}$/.test(String(payload.visitDateKey || ''))
+      ? String(payload.visitDateKey)
+      : `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+
+    const prevTotal = getTotalVisitsCountForPhone(norm);
+    const list = readManualVisits();
+    const record = {
+      id: `vis_m_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`,
+      phoneRaw,
+      phoneNormalized: norm,
+      visitsAdded,
+      clientName,
+      note,
+      visitDateKey: dateKey,
+      createdBy: (resolved && (resolved.name || resolved.username)) || 'Administrador',
+      createdByRole: (resolved && resolved.role) || 'Administrador',
+      createdAt: now.toISOString(),
+    };
+    list.unshift(record);
+    saveManualVisits(list);
+
+    // Recalcular numeración de ventas existentes en tb_pv_sales con este teléfono
+    const manualOffset = getManualVisitsCountForPhone(norm);
+    const sales = safeParse(localStorage.getItem('tb_pv_sales'));
+    if (Array.isArray(sales)) {
+      const matching = sales
+        .filter((s) => s && normalizeVisitPhone(s.whatsapp) === norm)
+        .sort((a, b) => (new Date(a.timestamp || a.dateKey || 0).getTime() || 0) - (new Date(b.timestamp || b.dateKey || 0).getTime() || 0));
+      matching.forEach((s, idx) => {
+        s.visitNumber = manualOffset + idx + 1;
+      });
+      try {
+        localStorage.setItem('tb_pv_sales', JSON.stringify(sales));
+      } catch { /* ignore */ }
+    }
+
+    const newTotal = getTotalVisitsCountForPhone(norm);
+
+    // Generar cupón de hito si al sumar visitas manuales se alcanzó o cruzó 10, 17, 28 o 35
+    const couponsRaw = safeParse(localStorage.getItem('tb_pv_coupons'));
+    const coupons = Array.isArray(couponsRaw) ? couponsRaw : [];
+    const generatedCoupons = [];
+    for (let v = prevTotal + 1; v <= newTotal; v += 1) {
+      const ms = VISIT_MILESTONES_SHARED.find((m) => m.visits === v);
+      if (!ms) continue;
+      const exists = coupons.some((c) => c && c.phoneNormalized === norm && Number(c.visitNumber) === v);
+      if (exists) continue;
+      const cp = {
+        code: generateSharedCouponCode(ms.codePrefix, coupons),
+        phoneNormalized: norm,
+        clientName,
+        reward: ms.reward,
+        shortTitle: ms.shortTitle,
+        couponType: ms.couponType,
+        discountType: ms.applyType === 'percent_target' ? ms.targetKind : 'free_gift',
+        discountPercent: ms.discountPercent,
+        targetKind: ms.targetKind || null,
+        createdAt: now.toISOString(),
+        createdDateKey: dateKey,
+        visitNumber: v,
+        fromManualVisit: true,
+        used: false,
+        usedAt: null,
+        usedDateKey: null,
+        usedByName: null,
+      };
+      coupons.unshift(cp);
+      generatedCoupons.push(cp);
+    }
+    if (generatedCoupons.length > 0) {
+      try {
+        localStorage.setItem('tb_pv_coupons', JSON.stringify(coupons));
+      } catch { /* ignore */ }
+    }
+
+    return {
+      ok: true,
+      record,
+      prevTotal,
+      newTotal,
+      manualVisitsTotal: manualOffset,
+      generatedCoupons,
+    };
+  }
+
+  window.TBManualVisits = {
+    STORAGE_KEY: MANUAL_VISITS_KEY,
+    normalizeVisitPhone,
+    isPrivilegedVisitRole,
+    readManualVisits,
+    getManualVisitsCountForPhone,
+    getTotalVisitsCountForPhone,
+    getNextVisitMilestoneInfo,
+    addManualVisitRecord,
+  };
+
   window.TBSessionManager = {
     SECTION_CATALOG,
     ALL_SECTION_KEYS,
@@ -2465,15 +2735,17 @@
     hasSectionAccess(sectionKey) {
       return hasSectionAccess(sectionKey);
     },
-    startSession(userObj, downloadedPolicy = null) {
+    startSession(userObj, downloadedPolicy = null, claimedDeviceId = null) {
       if (!userObj || !userObj.username) return null;
       isManualLogoutInProgress = false;
       const now = new Date();
+      const devId = claimedDeviceId || getDeviceId();
       const record = {
         username: userObj.username,
         name: userObj.name || userObj.username,
         role: userObj.role || 'Usuario',
         greetingGender: userObj.greetingGender === 'o' ? 'o' : 'a',
+        deviceId: devId,
         loginAt: now.toISOString(),
         loginDateKey: getLocalDateKey(now),
         expiresAtMs: computeNextElevenPmMs(now),

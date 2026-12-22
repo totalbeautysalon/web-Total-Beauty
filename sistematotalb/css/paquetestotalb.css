@@ -343,40 +343,93 @@ body.pkg-page .topbar {
   gap: 14px;
 }
 
+@media (min-width: 1021px) {
+  .pkg-left-column {
+    position: sticky;
+    top: 14px;
+    align-self: start;
+  }
+}
+
 @keyframes pkgFloatIn {
   0% {
     opacity: 0;
-    transform: translateX(-18px) scale(0.96);
+    transform: translate3d(-26px, 14px, 0) scale(0.9);
+  }
+  65% {
+    opacity: 1;
+    transform: translate3d(3px, -2px, 0) scale(1.015);
   }
   100% {
     opacity: 1;
-    transform: translateX(0) scale(1);
+    transform: translate3d(0, 0, 0) scale(1);
   }
 }
 
 @keyframes pkgFloatOut {
   0% {
     opacity: 1;
-    transform: translateX(0) scale(1);
+    transform: translate3d(0, 0, 0) scale(1);
   }
   100% {
     opacity: 0;
-    transform: translateX(-18px) scale(0.96);
+    transform: translate3d(-24px, 10px, 0) scale(0.91);
+  }
+}
+
+@keyframes pkgSheetIn {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 44px, 0) scale(0.95);
+  }
+  70% {
+    opacity: 1;
+    transform: translate3d(0, -3px, 0) scale(1.01);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes pkgSheetOut {
+  0% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(0, 40px, 0) scale(0.95);
+  }
+}
+
+@keyframes pkgTileEnter {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 8px, 0) scale(0.94);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
   }
 }
 
 .pkg-floating-extras-panel {
-  position: sticky;
-  top: 10px;
-  z-index: 30;
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 40;
   border-radius: 18px;
   padding: 13px 14px;
-  background: rgba(255, 255, 255, 0.97);
-  backdrop-filter: blur(10px);
+  background: rgba(255, 255, 255, 0.98);
+  backdrop-filter: blur(14px);
   border: 2px solid #16a34a;
-  box-shadow: 0 18px 44px rgba(22, 163, 74, 0.24);
-  max-height: 78vh;
+  box-shadow: 0 22px 54px rgba(15, 23, 42, 0.22), 0 0 0 4px rgba(22, 163, 74, 0.14);
+  max-height: calc(100dvh - 104px);
   overflow-y: auto;
+  transform-origin: top left;
+  will-change: transform, opacity;
 }
 
 .pkg-floating-extras-panel.is-hidden,
@@ -385,11 +438,21 @@ body.pkg-page .topbar {
 }
 
 .pkg-floating-extras-panel.is-entering {
-  animation: pkgFloatIn 0.26s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  animation: pkgFloatIn 0.36s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
+.pkg-floating-extras-panel.is-entering .pkg-extra-tile {
+  animation: pkgTileEnter 0.28s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.pkg-floating-extras-panel.is-entering .pkg-extra-tile:nth-child(2) { animation-delay: 20ms; }
+.pkg-floating-extras-panel.is-entering .pkg-extra-tile:nth-child(3) { animation-delay: 40ms; }
+.pkg-floating-extras-panel.is-entering .pkg-extra-tile:nth-child(4) { animation-delay: 60ms; }
+.pkg-floating-extras-panel.is-entering .pkg-extra-tile:nth-child(5) { animation-delay: 80ms; }
+.pkg-floating-extras-panel.is-entering .pkg-extra-tile:nth-child(6) { animation-delay: 100ms; }
+.pkg-floating-extras-panel.is-entering .pkg-extra-tile:nth-child(n+7) { animation-delay: 120ms; }
+
 .pkg-floating-extras-panel.is-leaving {
-  animation: pkgFloatOut 0.22s ease forwards;
+  animation: pkgFloatOut 0.22s cubic-bezier(0.4, 0, 0.2, 1) both;
   pointer-events: none;
 }
 
@@ -444,9 +507,21 @@ body.pkg-page .topbar {
 
 @media (max-width: 1020px) {
   .pkg-floating-extras-panel {
-    position: sticky;
-    top: 8px;
-    max-height: 48vh;
+    position: fixed;
+    top: auto;
+    left: 10px;
+    right: 10px;
+    bottom: 10px;
+    max-height: 74dvh;
+    z-index: 1200;
+    transform-origin: bottom center;
+    box-shadow: 0 -10px 42px rgba(15, 23, 42, 0.28), 0 0 0 4px rgba(22, 163, 74, 0.18);
+  }
+  .pkg-floating-extras-panel.is-entering {
+    animation: pkgSheetIn 0.36s cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+  .pkg-floating-extras-panel.is-leaving {
+    animation: pkgSheetOut 0.22s cubic-bezier(0.4, 0, 0.2, 1) both;
   }
 }
 

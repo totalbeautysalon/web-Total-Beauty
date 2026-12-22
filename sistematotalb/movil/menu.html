@@ -68,9 +68,12 @@
             <p>Tu espacio de trabajo Total Beauty · Todo listo para brindar una experiencia increíble hoy.</p>
           </div>
         </div>
-        <div class="menu-clock-box">
-          <span id="menu-clock-date">—</span>
-          <strong class="tabular" id="menu-clock-time">00:00:00</strong>
+        <div class="menu-hero-right">
+          <div class="menu-clock-box">
+            <span id="menu-clock-date">—</span>
+            <strong class="tabular" id="menu-clock-time">00:00:00</strong>
+          </div>
+          <button type="button" class="btn-menu-add-visit" id="btn-menu-add-visits" title="Agregar visitas manuales asignadas a teléfono (Solo Administrador o Gerente)" hidden style="display:none;">🎟️ + Visita</button>
         </div>
       </section>
 
@@ -440,6 +443,50 @@
       <div class="menu-audit-modal-actions">
         <button type="button" class="btn btn-secondary" id="btn-menu-audit-later">Revisar después</button>
         <a href="auditoria.html" class="btn btn-primary" style="text-decoration: none;">Ir a Auditoría de Caja →</a>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal Agregar Visitas Manuales por Teléfono (Solo Administrador o Gerente) -->
+  <div class="modal-backdrop" id="menu-manual-visits-modal" role="dialog" aria-modal="true" aria-labelledby="menu-vis-modal-title">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h3 id="menu-vis-modal-title">🎟️ Agregar Visitas Manuales por Teléfono</h3>
+        <button type="button" class="btn btn-secondary btn-sm" id="btn-menu-vis-close-x">Cerrar</button>
+      </div>
+      <div class="modal-body">
+        <p style="margin:0 0 12px; font-size:12.5px; color:var(--text-secondary);">
+          Asigna visitas manuales al número telefónico de una clienta (solo Administrador o Gerente). Se acumulan automáticamente para sus cupones (10, 17, 28 y 35 visitas).
+        </p>
+        <div class="form-group">
+          <label class="form-label" for="menu-vis-phone">Número de teléfono / WhatsApp (10 dígitos) *</label>
+          <input type="tel" class="form-control tabular" id="menu-vis-phone" placeholder="Ej. 5512345678" autocomplete="off" />
+          <div id="menu-vis-preview" style="margin-top:6px; font-size:12px; font-weight:600; color:var(--accent-primary);">
+            Ingresa un número de 10 dígitos para consultar sus visitas actuales.
+          </div>
+        </div>
+        <div style="display:grid; grid-template-columns:1fr 1fr; gap:10px;">
+          <div class="form-group">
+            <label class="form-label" for="menu-vis-count">Visitas a agregar *</label>
+            <input type="number" class="form-control tabular" id="menu-vis-count" min="1" max="100" step="1" value="1" />
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="menu-vis-date">Fecha</label>
+            <input type="date" class="form-control tabular" id="menu-vis-date" />
+          </div>
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="menu-vis-client">Nombre de la clienta (opcional)</label>
+          <input type="text" class="form-control" id="menu-vis-client" placeholder="Ej. Sofía" />
+        </div>
+        <div class="form-group" style="margin-bottom:0;">
+          <label class="form-label" for="menu-vis-note">Motivo / Nota (opcional)</label>
+          <input type="text" class="form-control" id="menu-vis-note" placeholder="Ej. Visitas previas registradas" />
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-secondary" id="btn-menu-vis-cancel">Cancelar</button>
+        <button type="button" class="btn btn-primary" id="btn-menu-vis-save">💾 Guardar Visitas</button>
       </div>
     </div>
   </div>

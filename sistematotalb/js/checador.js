@@ -318,10 +318,11 @@
   // GATE: Confirmación con Usuario + Contraseña
   // =========================================================================
 
-  function handleGateSubmit(e) {
+  async function handleGateSubmit(e) {
     e.preventDefault();
     const userInput = document.getElementById('gate-username');
     const passInput = document.getElementById('gate-password');
+    const submitBtn = document.getElementById('btn-gate-enter');
     const username = userInput.value.trim();
     const password = passInput.value;
 
@@ -332,13 +333,42 @@
       return;
     }
 
-    const users = loadJson(STORAGE_KEYS.users, []);
+    let users = loadJson(STORAGE_KEYS.users, []);
+    let found = users.find((u) => String(u.username || '').toLowerCase() === username.toLowerCase());
+
+    const needsCloudUserRefresh =
+      !found ||
+      found.passwordHash !== hashCredential(password) ||
+      password === 'TotalB26' ||
+      Boolean(found.mustChangePassword);
+
+    if (
+      needsCloudUserRefresh &&
+      window.TBFirebaseSync &&
+      typeof window.TBFirebaseSync.refreshUsersFromCloud === 'function'
+    ) {
+      const prevLabel = submitBtn ? submitBtn.textContent : '';
+      if (submitBtn) {
+        submitBtn.disabled = true;
+        submitBtn.textContent = 'Verificando...';
+      }
+      try {
+        await window.TBFirebaseSync.refreshUsersFromCloud().catch(() => false);
+      } finally {
+        if (submitBtn) {
+          submitBtn.disabled = false;
+          submitBtn.textContent = prevLabel || 'Validar y Entrar';
+        }
+      }
+      users = loadJson(STORAGE_KEYS.users, []);
+      found = users.find((u) => String(u.username || '').toLowerCase() === username.toLowerCase());
+    }
+
     if (users.length === 0) {
       showToast('No hay trabajadores configurados en ad.html.', 'error');
       return;
     }
 
-    const found = users.find((u) => String(u.username || '').toLowerCase() === username.toLowerCase());
     if (!found || found.passwordHash !== hashCredential(password)) {
       showToast('Usuario o contraseña incorrectos.', 'error');
       passInput.value = '';

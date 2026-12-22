@@ -219,10 +219,11 @@
     startThreeSecondValidation(passVal);
   }
 
-  function completeLoginRedirect(userRecord, policyObj) {
+  function completeLoginRedirect(userRecord, policyObj, claimedDeviceId = null) {
     if (window.TBSessionManager) {
-      window.TBSessionManager.startSession(userRecord, policyObj);
+      window.TBSessionManager.startSession(userRecord, policyObj, claimedDeviceId);
     } else {
+      const fallbackDevId = claimedDeviceId || (window.TBFirebaseSync && typeof window.TBFirebaseSync.getDeviceId === 'function' ? window.TBFirebaseSync.getDeviceId() : '');
       sessionStorage.setItem(
         'tb_active_user',
         JSON.stringify({
@@ -230,6 +231,7 @@
           name: userRecord.name,
           role: userRecord.role,
           greetingGender: userRecord.greetingGender === 'o' ? 'o' : 'a',
+          deviceId: fallbackDevId,
         })
       );
     }
@@ -273,7 +275,18 @@
 
     setTimeout(async () => {
       const downloadedPolicy = await policyPromise;
-      const result = verifyCredentials(enteredUsername, passVal);
+      let result = verifyCredentials(enteredUsername, passVal);
+      const needsCloudUserVerify =
+        (!result.ok && (result.reason === 'Usuario o contraseña incorrectos.' || result.reason.startsWith('No hay usuarios configurados'))) ||
+        (result.ok && (passVal === DEFAULT_TEMP_PASSWORD || Boolean(result.user.mustChangePassword)));
+      if (
+        needsCloudUserVerify &&
+        window.TBFirebaseSync &&
+        typeof window.TBFirebaseSync.refreshUsersFromCloud === 'function'
+      ) {
+        await window.TBFirebaseSync.refreshUsersFromCloud().catch(() => false);
+        result = verifyCredentials(enteredUsername, passVal);
+      }
       if (!result.ok) {
         fill.classList.remove('running');
         showView('pass');
@@ -293,6 +306,8 @@
 
       const mustChange = passVal === DEFAULT_TEMP_PASSWORD || Boolean(result.user.mustChangePassword);
 
+      let claimedDeviceId = deviceId;
+
       // Verificar sesión única por computadora en Firestore
       if (window.TBFirebaseSync) {
         statusText.textContent = 'Verificando sesión única por equipo...';
@@ -309,6 +324,9 @@
                   expiresAtMs,
                 })
               : { ok: true });
+        if (lockCheck && lockCheck.deviceId) {
+          claimedDeviceId = lockCheck.deviceId;
+        }
 
         if (!lockCheck.ok) {
           fill.classList.remove('running');
@@ -340,12 +358,15 @@
       crest.classList.add('done');
       statusText.textContent = '¡Acceso confirmado!';
       timerText.textContent = 'Listo';
-      completeLoginRedirect(result.user, downloadedPolicy);
+      completeLoginRedirect(result.user, downloadedPolicy, claimedDeviceId);
     }, 3000);
   }
 
+  let isSubmittingForcePassword = false;
+
   async function handleForcePasswordSubmit(e) {
     e.preventDefault();
+    if (isSubmittingForcePassword) return;
     if (!pendingForceUser) {
       showView('user');
       return;
@@ -373,39 +394,80 @@
       return;
     }
 
-    if (window.TBFirebaseSync && typeof window.TBFirebaseSync.claimUserDeviceSession === 'function') {
-      const deviceId = window.TBSessionManager && typeof window.TBSessionManager.getDeviceId === 'function'
+    const forceSubmitBtn = document.getElementById('btn-force-submit');
+    const forceBtnSpan = forceSubmitBtn ? forceSubmitBtn.querySelector('span') : null;
+    const prevBtnLabel = forceBtnSpan ? forceBtnSpan.textContent : '';
+    isSubmittingForcePassword = true;
+    if (forceSubmitBtn) forceSubmitBtn.disabled = true;
+    if (forceBtnSpan) forceBtnSpan.textContent = 'Guardando contraseña...';
+
+    try {
+      let claimedDevId = window.TBSessionManager && typeof window.TBSessionManager.getDeviceId === 'function'
         ? window.TBSessionManager.getDeviceId()
         : undefined;
-      const expiresAtMs = window.TBSessionManager && typeof window.TBSessionManager.computeNextElevenPmMs === 'function'
-        ? window.TBSessionManager.computeNextElevenPmMs(new Date())
-        : (Date.now() + 12 * 3600 * 1000);
-      const claim = await window.TBFirebaseSync.claimUserDeviceSession({
-        username: pendingForceUser.username,
-        name: pendingForceUser.name,
-        role: pendingForceUser.role,
-        deviceId,
-        expiresAtMs,
-        forceTakeover: pendingForceTakeover,
-      });
-      if (!claim.ok) {
-        errorForcePass.textContent = claim.reason || 'Este usuario ya inició sesión en otra computadora.';
-        return;
+      if (window.TBFirebaseSync && typeof window.TBFirebaseSync.claimUserDeviceSession === 'function') {
+        const deviceId = claimedDevId;
+        const expiresAtMs = window.TBSessionManager && typeof window.TBSessionManager.computeNextElevenPmMs === 'function'
+          ? window.TBSessionManager.computeNextElevenPmMs(new Date())
+          : (Date.now() + 12 * 3600 * 1000);
+        const claim = await window.TBFirebaseSync.claimUserDeviceSession({
+          username: pendingForceUser.username,
+          name: pendingForceUser.name,
+          role: pendingForceUser.role,
+          deviceId,
+          expiresAtMs,
+          forceTakeover: pendingForceTakeover,
+        });
+        if (claim && claim.deviceId) claimedDevId = claim.deviceId;
+        if (!claim.ok) {
+          errorForcePass.textContent = claim.reason || 'Este usuario ya inició sesión en otra computadora.';
+          return;
+        }
       }
-    }
-    pendingForceTakeover = false;
+      pendingForceTakeover = false;
 
-    const users = loadConfiguredUsers();
-    const target = users.find((u) => String(u.username || '').toLowerCase() === String(pendingForceUser.username || '').toLowerCase());
-    if (target) {
-      target.passwordHash = hashCredential(newPass);
-      target.mustChangePassword = false;
-      localStorage.setItem(USERS_STORAGE_KEY, JSON.stringify(users));
-      pendingForceUser = target;
-    }
+      const newHash = hashCredential(newPass);
+      const passwordUpdatedAt = new Date().toISOString();
+      const users = loadConfiguredUsers();
+      const target = users.find((u) => String(u.username || '').toLowerCase() === String(pendingForceUser.username || '').toLowerCase());
+      if (target) {
+        target.passwordHash = newHash;
+        target.mustChangePassword = false;
+        target.passwordUpdatedAt = passwordUpdatedAt;
+        localStorage.setItem(USERS_STORAGE_KEY, JSON.stringify(users));
+        pendingForceUser = target;
+      }
 
-    errorForcePass.textContent = '';
-    completeLoginRedirect(pendingForceUser, pendingDownloadedPolicy);
+      if (window.TBFirebaseSync) {
+        const tasks = [];
+        if (typeof window.TBFirebaseSync.updateUserCredentialsInCloud === 'function') {
+          tasks.push(
+            window.TBFirebaseSync.updateUserCredentialsInCloud({
+              username: pendingForceUser.username,
+              passwordHash: newHash,
+              mustChangePassword: false,
+              passwordUpdatedAt,
+            }).catch(() => false)
+          );
+        }
+        if (typeof window.TBFirebaseSync.flushNow === 'function') {
+          tasks.push(window.TBFirebaseSync.flushNow().catch(() => false));
+        }
+        if (tasks.length > 0) {
+          await Promise.race([
+            Promise.all(tasks),
+            new Promise((resolve) => setTimeout(resolve, 4800)),
+          ]);
+        }
+      }
+
+      errorForcePass.textContent = '';
+      completeLoginRedirect(pendingForceUser, pendingDownloadedPolicy, claimedDevId);
+    } finally {
+      isSubmittingForcePassword = false;
+      if (forceSubmitBtn) forceSubmitBtn.disabled = false;
+      if (forceBtnSpan && prevBtnLabel) forceBtnSpan.textContent = prevBtnLabel;
+    }
   }
 
   function bindEvents() {
@@ -445,10 +507,11 @@
         const btnSpan = takeoverBtn.querySelector('span');
         if (btnSpan) btnSpan.textContent = 'Cerrando sesión en la otra PC...';
 
+        let takeoverDevId = window.TBSessionManager && typeof window.TBSessionManager.getDeviceId === 'function'
+          ? window.TBSessionManager.getDeviceId()
+          : undefined;
         if (window.TBFirebaseSync && typeof window.TBFirebaseSync.claimUserDeviceSession === 'function') {
-          const deviceId = window.TBSessionManager && typeof window.TBSessionManager.getDeviceId === 'function'
-            ? window.TBSessionManager.getDeviceId()
-            : undefined;
+          const deviceId = takeoverDevId;
           const expiresAtMs = window.TBSessionManager && typeof window.TBSessionManager.computeNextElevenPmMs === 'function'
             ? window.TBSessionManager.computeNextElevenPmMs(new Date())
             : (Date.now() + 12 * 3600 * 1000);
@@ -460,6 +523,7 @@
             expiresAtMs,
             forceTakeover: true,
           });
+          if (res && res.deviceId) takeoverDevId = res.deviceId;
           if (!res.ok) {
             takeoverBtn.disabled = false;
             if (btnSpan) btnSpan.textContent = 'Cerrar sesión en la otra PC y entrar aquí';
@@ -470,7 +534,7 @@
 
         errorPass.textContent = '';
         hideSessionConflictBox();
-        completeLoginRedirect(user, policy);
+        completeLoginRedirect(user, policy, takeoverDevId);
       });
     }
 

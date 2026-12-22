@@ -3,8 +3,8 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-  <meta name="theme-color" content="#7d2552" />
-  <title>Subir Imagen de Referencia · Total Beauty</title>
+  <meta name="theme-color" content="#6d1d47" />
+  <title>Sube tus Fotos de Cita · Total Beauty</title>
   <link rel="icon" type="image/png" href="imagenes/logo.png" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -12,82 +12,302 @@
   <style>
     :root {
       --wine: #7d2552;
-      --wine-dark: #5e193d;
+      --wine-dark: #571538;
+      --wine-soft: #fdf2f7;
       --gold: #c99756;
+      --gold-soft: #fcf6ec;
       --bg: #fdf8fa;
       --card: #ffffff;
       --text: #221628;
-      --muted: #6e5c75;
+      --muted: #6c5a72;
       --border: #ecdde5;
+      --success: #15803d;
+      --success-bg: #ecfdf5;
+      --success-border: #86efac;
     }
-    * { box-sizing: border-box; }
-    body {
+    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+    html, body {
       margin: 0;
+      padding: 0;
       min-height: 100dvh;
       font-family: "Plus Jakarta Sans", system-ui, -apple-system, sans-serif;
-      background: linear-gradient(160deg, #fff6f9 0%, #f9edf3 55%, #f5eef8 100%);
+      background: radial-gradient(circle at top right, #fdeaf2 0%, #faf1f6 42%, #f4eef8 100%);
       color: var(--text);
-      display: grid;
-      place-items: center;
-      padding: 16px;
     }
-    .rf-card {
+    body {
+      display: flex;
+      justify-content: center;
+      align-items: flex-start;
+      padding: 12px 12px calc(28px + env(safe-area-inset-bottom, 0px));
+    }
+    .rf-shell {
       width: 100%;
-      max-width: 440px;
+      max-width: 470px;
       background: var(--card);
       border: 1.5px solid var(--border);
-      border-radius: 24px;
-      padding: 22px 20px;
-      box-shadow: 0 20px 50px rgba(85, 22, 54, 0.14);
+      border-radius: 26px;
+      overflow: hidden;
+      box-shadow: 0 22px 54px rgba(85, 22, 54, 0.14);
+    }
+    .rf-hero {
+      background: linear-gradient(140deg, #1d1220 0%, #441630 56%, #7d2552 100%);
+      color: #ffffff;
+      padding: 20px 18px 18px;
+      border-bottom: 3px solid var(--gold);
+      position: relative;
     }
     .rf-head {
       display: flex;
       align-items: center;
       gap: 12px;
-      margin-bottom: 14px;
     }
     .rf-head img {
-      width: 42px;
-      height: 42px;
-      border-radius: 12px;
+      width: 48px;
+      height: 48px;
+      border-radius: 14px;
       object-fit: cover;
-      border: 1px solid var(--border);
+      border: 1.5px solid rgba(255, 255, 255, 0.45);
+      background: rgba(255, 255, 255, 0.12);
+      flex-shrink: 0;
+    }
+    .rf-kicker {
+      font-size: 10.5px;
+      font-weight: 800;
+      letter-spacing: 0.11em;
+      text-transform: uppercase;
+      color: #f3d29d;
+      margin-bottom: 2px;
     }
     .rf-head h1 {
       margin: 0;
       font-family: "Cormorant Garamond", Georgia, serif;
-      font-size: 24px;
-      line-height: 1.1;
-      color: var(--wine-dark);
+      font-size: 26px;
+      line-height: 1.08;
+      color: #ffffff;
     }
     .rf-head p {
-      margin: 2px 0 0;
+      margin: 4px 0 0;
       font-size: 12px;
-      color: var(--muted);
+      color: rgba(255, 255, 255, 0.84);
     }
-    .rf-meta {
-      background: #faf5f8;
-      border: 1px solid #efdfea;
-      border-radius: 14px;
-      padding: 11px 13px;
-      margin-bottom: 14px;
+    .rf-body {
+      padding: 16px 15px 18px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+    .rf-card-box {
+      background: #fcf8fa;
+      border: 1.5px solid #eedee7;
+      border-radius: 18px;
+      padding: 14px;
+    }
+    .rf-search-card {
+      background: linear-gradient(180deg, #fff9fc 0%, #ffffff 100%);
+      border: 1.5px solid #e7cde0;
+      border-radius: 20px;
+      padding: 18px 15px;
+      text-align: center;
+    }
+    .rf-search-card h2 {
+      margin: 0 0 6px;
+      font-family: "Cormorant Garamond", Georgia, serif;
+      font-size: 23px;
+      color: var(--wine-dark);
+    }
+    .rf-search-card p {
+      margin: 0 0 14px;
       font-size: 13px;
+      color: var(--muted);
       line-height: 1.45;
     }
-    .rf-meta strong { color: var(--wine-dark); }
+    .rf-folio-input {
+      width: 100%;
+      height: 54px;
+      border-radius: 15px;
+      border: 2px solid #dfc5d5;
+      background: #ffffff;
+      color: var(--wine-dark);
+      font-family: inherit;
+      font-size: 22px;
+      font-weight: 800;
+      letter-spacing: 0.28em;
+      text-align: center;
+      text-transform: uppercase;
+      outline: none;
+      padding: 0 12px;
+      margin-bottom: 10px;
+      transition: border-color 0.18s ease, box-shadow 0.18s ease;
+    }
+    .rf-folio-input:focus {
+      border-color: var(--wine);
+      box-shadow: 0 0 0 4px rgba(125, 37, 82, 0.12);
+    }
+    .rf-folio-input::placeholder {
+      letter-spacing: 0.08em;
+      font-size: 14px;
+      font-weight: 600;
+      color: #a290a9;
+    }
+    .rf-meta {
+      background: linear-gradient(165deg, #fff9fc 0%, #faf3f7 100%);
+      border: 1.5px solid #ead7e3;
+      border-radius: 18px;
+      padding: 13px 14px;
+      font-size: 13px;
+      line-height: 1.5;
+    }
+    .rf-meta-top {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      margin-bottom: 8px;
+      flex-wrap: wrap;
+    }
+    .rf-folio-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 4px 10px;
+      border-radius: 999px;
+      background: var(--wine);
+      color: #ffffff;
+      font-size: 11.5px;
+      font-weight: 800;
+      letter-spacing: 0.06em;
+    }
+    .rf-meta-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+    }
+    .rf-meta-item {
+      background: #ffffff;
+      border: 1px solid #f0e3eb;
+      border-radius: 12px;
+      padding: 8px 10px;
+    }
+    .rf-meta-item.full {
+      grid-column: 1 / -1;
+    }
+    .rf-meta-item span {
+      display: block;
+      font-size: 10.5px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      color: var(--muted);
+    }
+    .rf-meta-item strong {
+      display: block;
+      font-size: 13.5px;
+      color: var(--text);
+      margin-top: 2px;
+    }
+    .rf-item-chips {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin-top: 10px;
+    }
+    .rf-item-chip {
+      border: 1.5px solid #e1c7d7;
+      background: #ffffff;
+      color: var(--wine-dark);
+      border-radius: 999px;
+      padding: 6px 12px;
+      font-size: 12px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    .rf-item-chip.active {
+      background: var(--wine);
+      border-color: var(--wine);
+      color: #ffffff;
+    }
+    .rf-progress-strip {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+    }
+    .rf-step-pill {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      padding: 8px 10px;
+      border-radius: 12px;
+      background: #f7f1f5;
+      border: 1px solid #e7d8e2;
+      font-size: 12px;
+      font-weight: 700;
+      color: var(--muted);
+    }
+    .rf-step-pill.ready {
+      background: var(--success-bg);
+      border-color: var(--success-border);
+      color: var(--success);
+    }
+    .rf-photo-section {
+      background: #ffffff;
+      border: 1.5px solid #ead8e3;
+      border-radius: 18px;
+      padding: 13px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .rf-photo-section.is-ready {
+      border-color: #9ae6b4;
+      background: #fcfffd;
+    }
+    .rf-photo-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 8px;
+    }
+    .rf-photo-head h3 {
+      margin: 0;
+      font-size: 15px;
+      font-weight: 800;
+      color: var(--wine-dark);
+      line-height: 1.25;
+    }
+    .rf-photo-head p {
+      margin: 3px 0 0;
+      font-size: 12px;
+      color: var(--muted);
+      line-height: 1.4;
+    }
+    .rf-slot-badge {
+      flex-shrink: 0;
+      padding: 3px 9px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 800;
+      background: #fef2f2;
+      color: #b91c1c;
+      border: 1px solid #fecaca;
+    }
+    .rf-slot-badge.ready {
+      background: var(--success-bg);
+      color: var(--success);
+      border-color: var(--success-border);
+    }
     .rf-pick-grid {
       display: grid;
       grid-template-columns: 1fr 1fr;
-      gap: 10px;
-      margin-bottom: 14px;
+      gap: 9px;
     }
     .rf-btn {
       display: inline-flex;
       align-items: center;
       justify-content: center;
       gap: 7px;
-      min-height: 46px;
-      padding: 10px 14px;
+      min-height: 48px;
+      padding: 10px 12px;
       border-radius: 14px;
       border: 1.5px solid var(--border);
       background: #ffffff;
@@ -96,58 +316,76 @@
       font-size: 13.5px;
       font-weight: 700;
       cursor: pointer;
+      text-decoration: none;
+      transition: transform 0.12s ease, box-shadow 0.15s ease;
     }
+    .rf-btn:active { transform: scale(0.98); }
     .rf-btn-camera {
-      background: #fdf2f7;
+      background: var(--wine-soft);
       border-color: rgba(125, 37, 82, 0.35);
       color: var(--wine-dark);
     }
-    .rf-btn-save {
+    .rf-btn-primary {
       width: 100%;
       min-height: 50px;
       border: none;
       background: linear-gradient(135deg, var(--wine), var(--wine-dark));
       color: #ffffff;
       font-size: 15px;
-      box-shadow: 0 10px 22px rgba(125, 37, 82, 0.28);
+      box-shadow: 0 10px 22px rgba(125, 37, 82, 0.25);
     }
-    .rf-btn-save:disabled {
-      opacity: 0.48;
+    .rf-btn-save {
+      width: 100%;
+      min-height: 52px;
+      border: none;
+      background: linear-gradient(135deg, var(--wine), var(--wine-dark));
+      color: #ffffff;
+      font-size: 15.5px;
+      box-shadow: 0 12px 24px rgba(125, 37, 82, 0.28);
+    }
+    .rf-btn-save:disabled,
+    .rf-btn-primary:disabled {
+      opacity: 0.45;
       cursor: not-allowed;
       box-shadow: none;
     }
     .rf-preview-box {
       border: 1.5px dashed #d8bfd0;
-      border-radius: 16px;
+      border-radius: 14px;
       background: #fcf9fb;
-      min-height: 190px;
+      min-height: 135px;
       display: grid;
       place-items: center;
       overflow: hidden;
-      margin-bottom: 14px;
-      padding: 10px;
+      padding: 8px;
       text-align: center;
       color: var(--muted);
-      font-size: 13px;
+      font-size: 12.5px;
+      line-height: 1.4;
+    }
+    .rf-preview-box.has-img {
+      border-style: solid;
+      border-color: var(--success-border);
+      background: #ffffff;
+      padding: 6px;
     }
     .rf-preview-box img {
       max-width: 100%;
-      max-height: 290px;
-      border-radius: 12px;
+      max-height: 230px;
+      border-radius: 10px;
       object-fit: contain;
       display: block;
     }
     .rf-status {
-      min-height: 20px;
+      min-height: 18px;
       font-size: 12.5px;
       font-weight: 700;
       text-align: center;
-      margin-top: 10px;
       color: var(--wine-dark);
     }
     .rf-done-card {
       text-align: center;
-      padding: 16px 8px 6px;
+      padding: 10px 4px 4px;
     }
     .rf-done-check {
       width: 66px;
@@ -161,49 +399,186 @@
       font-size: 32px;
       font-weight: 900;
     }
+    .rf-done-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+      margin-bottom: 14px;
+    }
+    .rf-done-thumb {
+      border: 1px solid #eadbe4;
+      border-radius: 14px;
+      padding: 8px;
+      background: #fcf9fb;
+    }
+    .rf-done-thumb span {
+      display: block;
+      font-size: 11px;
+      font-weight: 800;
+      color: var(--wine-dark);
+      margin-bottom: 6px;
+    }
+    .rf-done-thumb img {
+      width: 100%;
+      height: 130px;
+      object-fit: cover;
+      border-radius: 10px;
+      display: block;
+    }
+    .rf-policy-banner {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 11px 13px;
+      border-radius: 14px;
+      background: var(--gold-soft);
+      border: 1px solid rgba(201, 151, 86, 0.45);
+      font-size: 12.5px;
+      color: #4f381a;
+      text-decoration: none;
+      font-weight: 700;
+    }
+    .rf-policy-banner span:last-child {
+      color: var(--wine-dark);
+      white-space: nowrap;
+      font-weight: 800;
+    }
+    .rf-link-btn {
+      background: none;
+      border: none;
+      padding: 4px 8px;
+      color: var(--wine);
+      font-family: inherit;
+      font-size: 12px;
+      font-weight: 700;
+      text-decoration: underline;
+      cursor: pointer;
+    }
+    [hidden] { display: none !important; }
+    @media (max-width: 380px) {
+      .rf-meta-grid,
+      .rf-done-grid {
+        grid-template-columns: 1fr;
+      }
+    }
   </style>
 </head>
 <body>
-  <main class="rf-card">
-    <div class="rf-head">
-      <img src="imagenes/logo.png" alt="Total Beauty" onerror="this.style.display='none'" />
-      <div>
-        <h1>Imagen de Referencia</h1>
-        <p id="rf-folio-label">Total Beauty · Agenda</p>
+  <main class="rf-shell">
+    <header class="rf-hero">
+      <div class="rf-head">
+        <img src="imagenes/logo.png" alt="Total Beauty" onerror="this.style.display='none'" />
+        <div>
+          <div class="rf-kicker">Total Beauty Salón</div>
+          <h1>Prepara tu Cita</h1>
+          <p id="rf-folio-label">Sube tu foto actual y tu foto de referencia</p>
+        </div>
       </div>
-    </div>
+    </header>
 
-    <div class="rf-meta" id="rf-meta-box">
-      Cargando datos del servicio...
-    </div>
+    <div class="rf-body">
+      <!-- Búsqueda cuando el enlace está incompleto o sin folio -->
+      <section class="rf-search-card" id="rf-search-stage" hidden>
+        <h2>Busca tu Cita</h2>
+        <p>Ingresa tu <strong>folio de 5 caracteres</strong> que enviamos en tu confirmación de WhatsApp para cargar los datos de tu cita y subir tus 2 fotos.</p>
+        <form id="rf-search-form" novalidate>
+          <input
+            type="text"
+            class="rf-folio-input"
+            id="rf-folio-search-input"
+            maxlength="12"
+            placeholder="Ej. K7M2P"
+            autocomplete="off"
+            autocapitalize="characters"
+            spellcheck="false"
+          />
+          <button type="submit" class="rf-btn rf-btn-primary" id="btn-rf-search-folio">🔍 Buscar mi Cita</button>
+        </form>
+        <div class="rf-status" id="rf-search-status" style="margin-top:10px;"></div>
+      </section>
 
-    <div id="rf-upload-stage">
-      <input type="file" id="rf-input-camera" accept="image/*" capture="environment" hidden />
-      <input type="file" id="rf-input-gallery" accept="image/*" hidden />
+      <!-- Datos de la Cita -->
+      <section class="rf-meta" id="rf-meta-box" hidden>
+        Consultando datos de tu cita...
+      </section>
 
-      <div class="rf-pick-grid">
-        <button type="button" class="rf-btn rf-btn-camera" id="btn-take-photo">📸 Tomar Foto</button>
-        <button type="button" class="rf-btn" id="btn-pick-gallery">🖼️ Subir Imagen</button>
-      </div>
+      <!-- Etapa de subida de 2 fotos -->
+      <section id="rf-upload-stage" hidden style="display:flex; flex-direction:column; gap:12px;">
+        <div class="rf-progress-strip">
+          <div class="rf-step-pill" id="rf-pill-current">1. Estado Actual</div>
+          <div class="rf-step-pill" id="rf-pill-ref">2. Foto Referencia</div>
+        </div>
 
-      <div class="rf-preview-box" id="rf-preview-box">
-        <span>Selecciona una foto o toma una fotografía de referencia para este servicio.</span>
-      </div>
+        <!-- FOTO 1: ESTADO ACTUAL (manos/uñas, cabello, pestañas, cejas...) -->
+        <div class="rf-photo-section" id="rf-current-section">
+          <div class="rf-photo-head">
+            <div>
+              <h3 id="rf-current-title">1. Foto de tu estado actual</h3>
+              <p id="rf-current-hint">Toma o sube una foto clara del área a trabajar tal como está hoy.</p>
+            </div>
+            <span class="rf-slot-badge" id="rf-current-badge">Pendiente</span>
+          </div>
 
-      <button type="button" class="rf-btn rf-btn-save" id="btn-save-ref-photo" disabled>
-        💾 Guardar Imagen
-      </button>
-      <div class="rf-status" id="rf-status-msg"></div>
-    </div>
+          <input type="file" id="rf-current-input-camera" accept="image/*" capture="environment" hidden />
+          <input type="file" id="rf-current-input-gallery" accept="image/*" hidden />
 
-    <div class="rf-done-card" id="rf-done-stage" hidden>
-      <div class="rf-done-check">✓</div>
-      <h2 style="margin:0 0 6px; font-size:21px; color:#15803d;">¡Listo! Imagen subida</h2>
-      <p style="margin:0 0 14px; font-size:13.5px; color:var(--muted); line-height:1.45;">
-        La imagen de referencia ya quedó guardada en el servicio y se mostrará automáticamente en el calendario. Ya puedes cerrar esta página.
-      </p>
-      <div class="rf-preview-box" id="rf-done-preview" style="min-height:120px;"></div>
-      <button type="button" class="rf-btn" id="btn-close-page" style="width:100%;">Cerrar</button>
+          <div class="rf-pick-grid">
+            <button type="button" class="rf-btn rf-btn-camera" id="btn-take-current-photo">📸 Tomar Foto</button>
+            <button type="button" class="rf-btn" id="btn-pick-current-gallery">🖼️ Subir Imagen</button>
+          </div>
+
+          <div class="rf-preview-box" id="rf-current-preview-box">
+            <span>Aquí verás la vista previa de tu foto actual.</span>
+          </div>
+        </div>
+
+        <!-- FOTO 2: REFERENCIA / INSPIRACIÓN -->
+        <div class="rf-photo-section" id="rf-ref-section">
+          <div class="rf-photo-head">
+            <div>
+              <h3 id="rf-ref-title">2. Foto de referencia (Diseño deseado)</h3>
+              <p id="rf-ref-hint">Sube la imagen del estilo, tono o diseño que deseas lograr.</p>
+            </div>
+            <span class="rf-slot-badge" id="rf-ref-badge">Pendiente</span>
+          </div>
+
+          <input type="file" id="rf-input-camera" accept="image/*" capture="environment" hidden />
+          <input type="file" id="rf-input-gallery" accept="image/*" hidden />
+
+          <div class="rf-pick-grid">
+            <button type="button" class="rf-btn rf-btn-camera" id="btn-take-photo">📸 Tomar Foto</button>
+            <button type="button" class="rf-btn" id="btn-pick-gallery">🖼️ Subir Imagen</button>
+          </div>
+
+          <div class="rf-preview-box" id="rf-preview-box">
+            <span>Aquí verás la vista previa de tu imagen de referencia.</span>
+          </div>
+        </div>
+
+        <button type="button" class="rf-btn rf-btn-save" id="btn-save-ref-photo" disabled>
+          💾 Guardar Imagen
+        </button>
+        <div class="rf-status" id="rf-status-msg"></div>
+      </section>
+
+      <!-- Confirmación de guardado -->
+      <section class="rf-done-card" id="rf-done-stage" hidden>
+        <div class="rf-done-check">✓</div>
+        <h2 style="margin:0 0 6px; font-family:'Cormorant Garamond', Georgia, serif; font-size:25px; color:#15803d;">¡Listo! Imagen subida</h2>
+        <p style="margin:0 0 14px; font-size:13.5px; color:var(--muted); line-height:1.5;">
+          Tus 2 fotos quedaron guardadas en tu cita. Nuestra especialista ya las tendrá listas para atenderte.
+        </p>
+        <div class="rf-done-grid" id="rf-done-preview"></div>
+        <button type="button" class="rf-btn" id="btn-edit-more-photos" style="width:100%; margin-bottom:8px;">✏️ Cambiar o revisar fotos</button>
+        <button type="button" class="rf-btn" id="btn-close-page" style="width:100%;">Cerrar</button>
+      </section>
+
+      <!-- Enlace siempre visible a la Política de Citas -->
+      <a href="politica-total-beauty.html" target="_blank" rel="noopener" class="rf-policy-banner" id="rf-policy-link">
+        <span>📋 Revisa nuestra Política de Citas y puntualidad</span>
+        <span>Leer →</span>
+      </a>
     </div>
   </main>
 
@@ -225,143 +600,474 @@
 
       const params = new URLSearchParams(window.location.search);
       const rawCol = String(params.get('c') || 'tb_pv_apartados').trim();
-      const colKey = COL_MAP[rawCol] || 'tb_pv_apartados';
-      const docId = String(params.get('d') || '').trim();
-      const itemIdx = Math.max(0, parseInt(params.get('i') || '0', 10) || 0);
-      const folioParam = String(params.get('f') || '').trim();
+      const hasColParam = Boolean(params.get('c'));
+      let colKey = COL_MAP[rawCol] || 'tb_pv_apartados';
+      let docId = String(params.get('d') || '').trim();
+      let itemIdx = Math.max(0, parseInt(params.get('i') || '0', 10) || 0);
+      let folioParam = String(params.get('f') || '').trim();
 
       const folioEl = document.getElementById('rf-folio-label');
+      const searchStage = document.getElementById('rf-search-stage');
+      const searchForm = document.getElementById('rf-search-form');
+      const searchInput = document.getElementById('rf-folio-search-input');
+      const searchBtn = document.getElementById('btn-rf-search-folio');
+      const searchStatusEl = document.getElementById('rf-search-status');
       const metaEl = document.getElementById('rf-meta-box');
-      const previewEl = document.getElementById('rf-preview-box');
-      const statusEl = document.getElementById('rf-status-msg');
-      const saveBtn = document.getElementById('btn-save-ref-photo');
-      const camInput = document.getElementById('rf-input-camera');
-      const galInput = document.getElementById('rf-input-gallery');
       const uploadStage = document.getElementById('rf-upload-stage');
       const doneStage = document.getElementById('rf-done-stage');
       const donePreview = document.getElementById('rf-done-preview');
+      const statusEl = document.getElementById('rf-status-msg');
+      const saveBtn = document.getElementById('btn-save-ref-photo');
 
-      if (folioParam && folioEl) {
-        folioEl.textContent = `Total Beauty · ${folioParam}`;
-      }
+      const curSection = document.getElementById('rf-current-section');
+      const curTitleEl = document.getElementById('rf-current-title');
+      const curHintEl = document.getElementById('rf-current-hint');
+      const curBadgeEl = document.getElementById('rf-current-badge');
+      const curPreviewEl = document.getElementById('rf-current-preview-box');
+      const curCamInput = document.getElementById('rf-current-input-camera');
+      const curGalInput = document.getElementById('rf-current-input-gallery');
+      const curPillEl = document.getElementById('rf-pill-current');
+
+      const refSection = document.getElementById('rf-ref-section');
+      const refBadgeEl = document.getElementById('rf-ref-badge');
+      const refPreviewEl = document.getElementById('rf-preview-box');
+      const refCamInput = document.getElementById('rf-input-camera');
+      const refGalInput = document.getElementById('rf-input-gallery');
+      const refPillEl = document.getElementById('rf-pill-ref');
 
       let db = null;
       let resolvedDocId = docId;
       let loadedRecord = null;
       let loadedRawDoc = null;
-      let compressedDataUrl = '';
+      let currentStateDataUrl = '';
+      let referenceDataUrl = '';
 
       function escapeHtml(s) {
         return String(s == null ? '' : s)
           .replace(/&/g, '&amp;')
           .replace(/</g, '&lt;')
           .replace(/>/g, '&gt;')
-          .replace(/"/g, '&quot;');
+          .replace(/"/g, '&quot;')
+          .replace(/'/g, '&#39;');
       }
 
       function initDb() {
+        if (db) return db;
         if (typeof firebase === 'undefined' || !window.TB_FIREBASE_CONFIG) return null;
         try {
           if (!firebase.apps.length) firebase.initializeApp(window.TB_FIREBASE_CONFIG);
-          return firebase.firestore();
+          db = firebase.firestore();
+          return db;
         } catch {
           return null;
         }
       }
 
-      function extractMetaInfo(rec) {
-        if (!rec) return { client: 'Clienta', service: 'Servicio agendado', date: '', time: '', existingImg: '' };
-        if (colKey === 'tb_pv_apartados') {
+      function normalizeFolioInput(val) {
+        return String(val || '').trim().toUpperCase().replace(/[^A-Z0-9-]/g, '');
+      }
+
+      function getRecordClientFolio(rec) {
+        if (!rec) return '';
+        if (rec.clientFolio) return String(rec.clientFolio).trim().toUpperCase();
+        if (rec.folio5) return String(rec.folio5).trim().toUpperCase();
+        if (rec.folio != null && Number.isFinite(Number(rec.folio))) {
+          return String(rec.folio).padStart(5, '0');
+        }
+        return '';
+      }
+
+      function doesRecordMatchFolio(rec, queryRaw) {
+        if (!rec || !queryRaw) return false;
+        const q = normalizeFolioInput(queryRaw);
+        const qClean = q.replace(/-/g, '');
+        if (!qClean) return false;
+
+        const cFolio = normalizeFolioInput(rec.clientFolio || rec.folio5 || '').replace(/-/g, '');
+        if (cFolio && (cFolio === qClean)) return true;
+
+        if (rec.folio != null && Number.isFinite(Number(rec.folio))) {
+          const numStr = String(Number(rec.folio));
+          const pad5 = numStr.padStart(5, '0');
+          const apt4 = `APT${numStr.padStart(4, '0')}`;
+          const a4 = `A${numStr.padStart(4, '0')}`;
+          if (qClean === pad5 || qClean === apt4 || qClean === a4) return true;
+        }
+
+        const fLabel = normalizeFolioInput(rec.folioLabel || '').replace(/-/g, '');
+        if (fLabel && fLabel === qClean) return true;
+        return false;
+      }
+
+      function formatDateReadable(dateKey) {
+        const clean = String(dateKey || '').slice(0, 10);
+        const p = clean.split('-');
+        if (p.length !== 3) return clean || 'Por confirmar';
+        return `${p[2]}/${p[1]}/${p[0]}`;
+      }
+
+      function formatTime12h(timeStr) {
+        const parts = String(timeStr || '').split(':');
+        const hh = parseInt(parts[0], 10);
+        const mm = parts[1] || '00';
+        if (!Number.isFinite(hh)) return String(timeStr || 'Por confirmar');
+        const ampm = hh >= 12 ? 'PM' : 'AM';
+        const h12 = hh % 12 === 0 ? 12 : hh % 12;
+        return `${String(h12).padStart(2, '0')}:${String(mm).padStart(2, '0')} ${ampm}`;
+      }
+
+      function getServicePhotoGuidance(serviceName, stationName) {
+        const text = `${serviceName || ''} ${stationName || ''}`
+          .normalize('NFD')
+          .replace(/[\u0300-\u036f]/g, '')
+          .toLowerCase();
+
+        if (/una|uñas|gel|acrilic|polygel|manic|pedic|soft gel|rubber/.test(text)) {
+          return {
+            title: '1. Foto de tus uñas / manos actuales',
+            hint: 'Toma una foto clara de tus uñas o manos actuales con buena luz (sin filtros).',
+          };
+        }
+        if (/cabello|pelo|alaciad|keratina|tinte|color|balayage|mecha|corte|peinad|nanoplastia|botox cap/.test(text)) {
+          return {
+            title: '1. Foto de tu cabello actual',
+            hint: 'Toma una foto de tu cabello actual (de frente o espaldas) con luz natural.',
+          };
+        }
+        if (/pestana|pestaña|lifting|lash|extension|rimel/.test(text)) {
+          return {
+            title: '1. Foto de tus pestañas actuales',
+            hint: 'Toma una foto de cerca de tus ojos y pestañas al natural (sin rímel de preferencia).',
+          };
+        }
+        if (/ceja|laminado|microblading|henna|depilacion|planchado/.test(text)) {
+          return {
+            title: '1. Foto de tus cejas actuales',
+            hint: 'Toma una foto clara de tus cejas al natural con buena iluminación.',
+          };
+        }
+        if (/maquillaje|makeup|facial|piel|rostro/.test(text)) {
+          return {
+            title: '1. Foto de tu rostro / piel actual',
+            hint: 'Toma una foto de tu rostro con luz natural y sin filtros.',
+          };
+        }
+        return {
+          title: '1. Foto de tu estado actual',
+          hint: 'Toma o sube una foto clara de la zona a trabajar actualmente (sin filtros).',
+        };
+      }
+
+      function extractMetaInfo(rec, targetCol = colKey, targetIdx = itemIdx) {
+        if (!rec) {
+          return {
+            client: 'Clienta',
+            service: 'Servicio agendado',
+            stationName: '',
+            date: '',
+            time: '',
+            clientFolio: '',
+            items: [],
+            existingCurrentImg: '',
+            existingImg: '',
+          };
+        }
+        const cFolio = getRecordClientFolio(rec);
+        if (targetCol === 'tb_pv_apartados') {
           const items = Array.isArray(rec.items) ? rec.items : [];
-          const it = items[itemIdx] || items[0] || {};
+          const it = items[targetIdx] || items[0] || {};
           return {
             client: rec.client || 'Clienta',
             service: it.name || 'Servicio Apartado',
+            stationName: it.stationName || '',
             date: it.date || rec.appointmentDate || '',
             time: it.time || rec.appointmentTime || '',
+            clientFolio: cFolio,
+            aptFolioLabel: rec.folio != null ? `APT-${String(rec.folio).padStart(4, '0')}` : '',
+            items,
+            existingCurrentImg: it.currentStateImage || rec.currentStateImage || '',
             existingImg: it.referenceImage || rec.referenceImage || '',
           };
         }
-        if (colKey === 'tb_retoques') {
+        if (targetCol === 'tb_retoques') {
           return {
             client: rec.clientName || 'Clienta',
             service: rec.servicesText || 'Retoque',
+            stationName: rec.stationName || '',
             date: rec.retoqueDateKey || '',
             time: rec.retoqueTime || '',
+            clientFolio: cFolio,
+            aptFolioLabel: rec.saleFolio ? `Retoque #${String(rec.saleFolio).padStart(4, '0')}` : '',
+            items: [],
+            existingCurrentImg: rec.currentStateImage || '',
             existingImg: rec.referenceImage || '',
           };
         }
         return {
           client: rec.client || 'Clienta',
           service: rec.service || rec.title || 'Cita agendada',
+          stationName: rec.stationName || '',
           date: rec.date || '',
           time: rec.time || '',
+          clientFolio: cFolio,
+          aptFolioLabel: rec.folioLabel || '',
+          items: [],
+          existingCurrentImg: rec.currentStateImage || '',
           existingImg: rec.referenceImage || '',
         };
       }
 
-      async function loadServiceDoc() {
-        if (!docId) {
-          metaEl.innerHTML = '<strong style="color:#b91c1c;">Enlace incompleto: falta identificador del servicio.</strong>';
-          return;
+      function syncPhotoSlotsUi() {
+        const hasCur = Boolean(currentStateDataUrl);
+        const hasRef = Boolean(referenceDataUrl);
+
+        if (curSection) curSection.classList.toggle('is-ready', hasCur);
+        if (curBadgeEl) {
+          curBadgeEl.textContent = hasCur ? '✓ Lista' : 'Pendiente';
+          curBadgeEl.classList.toggle('ready', hasCur);
         }
-        db = initDb();
+        if (curPillEl) {
+          curPillEl.textContent = hasCur ? '✓ 1. Estado Actual' : '1. Estado Actual';
+          curPillEl.classList.toggle('ready', hasCur);
+        }
+        if (curPreviewEl) {
+          curPreviewEl.classList.toggle('has-img', hasCur);
+          curPreviewEl.innerHTML = hasCur
+            ? `<img src="${currentStateDataUrl}" alt="Foto de estado actual" />`
+            : '<span>Aquí verás la vista previa de tu foto actual.</span>';
+        }
+
+        if (refSection) refSection.classList.toggle('is-ready', hasRef);
+        if (refBadgeEl) {
+          refBadgeEl.textContent = hasRef ? '✓ Lista' : 'Pendiente';
+          refBadgeEl.classList.toggle('ready', hasRef);
+        }
+        if (refPillEl) {
+          refPillEl.textContent = hasRef ? '✓ 2. Referencia' : '2. Foto Referencia';
+          refPillEl.classList.toggle('ready', hasRef);
+        }
+        if (refPreviewEl) {
+          refPreviewEl.classList.toggle('has-img', hasRef);
+          refPreviewEl.innerHTML = hasRef
+            ? `<img src="${referenceDataUrl}" alt="Imagen actual de referencia" />`
+            : '<span>Aquí verás la vista previa de tu imagen de referencia.</span>';
+        }
+
+        const readyCount = (hasCur ? 1 : 0) + (hasRef ? 1 : 0);
+        if (saveBtn) {
+          saveBtn.disabled = !(hasCur && hasRef && loadedRecord);
+          saveBtn.textContent = readyCount === 2 ? '💾 Guardar Imagen (2/2 listas)' : `💾 Guardar Imagen (${readyCount}/2 fotos)`;
+        }
+      }
+
+      function renderLoadedAppointment() {
+        if (!loadedRecord) return;
+        const info = extractMetaInfo(loadedRecord, colKey, itemIdx);
+        const guidance = getServicePhotoGuidance(info.service, info.stationName);
+
+        if (folioEl) {
+          folioEl.textContent = info.clientFolio
+            ? `Folio: ${info.clientFolio}`
+            : (folioParam ? `Total Beauty · ${folioParam}` : 'Total Beauty · Tu Cita');
+        }
+        if (curTitleEl) curTitleEl.textContent = guidance.title;
+        if (curHintEl) curHintEl.textContent = guidance.hint;
+
+        const items = info.items || [];
+        const itemSelectorHtml = items.length > 1
+          ? `
+            <div class="rf-item-chips" id="rf-item-selector">
+              ${items.map((it, idx) => `
+                <button type="button" class="rf-item-chip ${idx === itemIdx ? 'active' : ''}" data-rf-item-idx="${idx}">
+                  ${escapeHtml(it.name || `Servicio ${idx + 1}`)}
+                </button>
+              `).join('')}
+            </div>
+          `
+          : '';
+
+        metaEl.innerHTML = `
+          <div class="rf-meta-top">
+            <span class="rf-folio-badge">🔖 Folio: ${escapeHtml(info.clientFolio || folioParam || 'CITA')}</span>
+            <button type="button" class="rf-link-btn" id="btn-rf-change-folio">Buscar otro folio</button>
+          </div>
+          <div class="rf-meta-grid">
+            <div class="rf-meta-item">
+              <span>Clienta</span>
+              <strong>${escapeHtml(info.client)}</strong>
+            </div>
+            <div class="rf-meta-item">
+              <span>Fecha y Hora</span>
+              <strong>${escapeHtml(formatDateReadable(info.date))}${info.time ? ` · ${escapeHtml(formatTime12h(info.time))}` : ''}</strong>
+            </div>
+            <div class="rf-meta-item full">
+              <span>Servicio</span>
+              <strong>${escapeHtml(info.service)}${info.stationName ? ` · ${escapeHtml(info.stationName)}` : ''}</strong>
+            </div>
+          </div>
+          ${itemSelectorHtml}
+        `;
+
+        currentStateDataUrl = info.existingCurrentImg || '';
+        referenceDataUrl = info.existingImg || '';
+
+        if (searchStage) searchStage.hidden = true;
+        metaEl.hidden = false;
+        if (uploadStage) uploadStage.hidden = false;
+        if (doneStage) doneStage.hidden = true;
+        statusEl.textContent = '';
+
+        const changeBtn = document.getElementById('btn-rf-change-folio');
+        if (changeBtn) {
+          changeBtn.addEventListener('click', () => showSearchForm(''));
+        }
+        const selectorWrap = document.getElementById('rf-item-selector');
+        if (selectorWrap) {
+          selectorWrap.addEventListener('click', (e) => {
+            const btn = e.target && typeof e.target.closest === 'function' ? e.target.closest('[data-rf-item-idx]') : null;
+            if (!btn) return;
+            itemIdx = Math.max(0, parseInt(btn.getAttribute('data-rf-item-idx') || '0', 10) || 0);
+            renderLoadedAppointment();
+          });
+        }
+
+        syncPhotoSlotsUi();
+      }
+
+      function showSearchForm(message = '') {
+        if (searchStage) searchStage.hidden = false;
+        if (metaEl) metaEl.hidden = true;
+        if (uploadStage) uploadStage.hidden = true;
+        if (doneStage) doneStage.hidden = true;
+        if (searchStatusEl) searchStatusEl.textContent = message;
+        if (folioEl) folioEl.textContent = 'Busca tu cita con tu folio de 5 caracteres';
+        if (searchInput && typeof searchInput.focus === 'function') {
+          setTimeout(() => searchInput.focus(), 40);
+        }
+      }
+
+      async function findRecordAcrossCollections({ targetId = '', targetFolio = '', preferredCol = colKey }) {
+        const searchCols = hasColParam && targetId
+          ? [preferredCol]
+          : ['tb_pv_apartados', 'tb_calendar_events', 'tb_retoques'];
+
+        initDb();
         if (db) {
-          try {
-            const colRef = db.collection('kubo_collections').doc(colKey).collection('items');
-            let snap;
+          for (const key of searchCols) {
             try {
-              snap = await colRef.doc(docId).get({ source: 'server' });
-            } catch {
-              snap = await colRef.doc(docId).get();
-            }
-            if (snap && snap.exists) {
-              const raw = snap.data() || {};
-              loadedRawDoc = raw;
-              loadedRecord = raw.payload && typeof raw.payload === 'object' ? raw.payload : raw;
-            } else {
-              // Fallback: match by id or folio across Firestore items
+              const colRef = db.collection('kubo_collections').doc(key).collection('items');
+              if (targetId) {
+                let snap;
+                try {
+                  snap = await colRef.doc(targetId).get({ source: 'server' });
+                } catch {
+                  snap = await colRef.doc(targetId).get();
+                }
+                if (snap && snap.exists) {
+                  const raw = snap.data() || {};
+                  const rec = raw.payload && typeof raw.payload === 'object' ? raw.payload : raw;
+                  return { colKey: key, docId: snap.id, rawDoc: raw, record: rec };
+                }
+              }
+
               const allSnap = await colRef.get();
-              const folioNum = folioParam ? parseInt(folioParam.replace(/\D/g, ''), 10) : NaN;
+              let foundMatch = null;
               (allSnap.docs || []).some((d) => {
                 const raw = d.data() || {};
                 const rec = raw.payload && typeof raw.payload === 'object' ? raw.payload : raw;
                 const recId = String((rec && rec.id) || d.id || '');
-                const matchesId = recId === docId;
-                const matchesFolio = Number.isFinite(folioNum) && Number(rec && rec.folio) === folioNum;
+                const matchesId = targetId && (recId === targetId || d.id === targetId);
+                const matchesFolio = targetFolio && doesRecordMatchFolio(rec, targetFolio);
                 if (matchesId || matchesFolio) {
-                  loadedRawDoc = raw;
-                  loadedRecord = rec;
-                  resolvedDocId = d.id;
+                  foundMatch = { colKey: key, docId: d.id, rawDoc: raw, record: rec };
                   return true;
                 }
                 return false;
               });
+              if (foundMatch) return foundMatch;
+            } catch {
+              // Try next collection or localStorage fallback
+            }
+          }
+        }
+
+        for (const key of searchCols) {
+          try {
+            const arr = JSON.parse(localStorage.getItem(key) || '[]');
+            if (!Array.isArray(arr)) continue;
+            const hit = arr.find((x) => {
+              if (!x) return false;
+              const matchesId = targetId && (String(x.id) === targetId || String(x._docId) === targetId);
+              const matchesFolio = targetFolio && doesRecordMatchFolio(x, targetFolio);
+              return matchesId || matchesFolio;
+            });
+            if (hit) {
+              return { colKey: key, docId: String(hit._docId || hit.id || targetId || ''), rawDoc: null, record: hit };
             }
           } catch {
-            // Try localStorage fallback below
+            // Ignore malformed local storage
           }
         }
-        if (!loadedRecord) {
-          try {
-            const arr = JSON.parse(localStorage.getItem(colKey) || '[]');
-            loadedRecord = Array.isArray(arr) ? arr.find((x) => x && (String(x.id) === docId || String(x._docId) === docId)) : null;
-          } catch {
-            loadedRecord = null;
-          }
-        }
-        if (!loadedRecord) {
-          metaEl.innerHTML = '<strong style="color:#b91c1c;">No se encontró esta cita o ya fue eliminada.</strong>';
+        return null;
+      }
+
+      async function loadServiceDoc() {
+        if (!docId && !folioParam) {
+          showSearchForm('');
           return;
         }
-        const info = extractMetaInfo(loadedRecord);
-        metaEl.innerHTML = `
-          <div><strong>Clienta:</strong> ${escapeHtml(info.client)}</div>
-          <div><strong>Servicio:</strong> ${escapeHtml(info.service)}</div>
-          ${info.date ? `<div><strong>Cita:</strong> ${escapeHtml(info.date)}${info.time ? ` · ${escapeHtml(info.time)}` : ''}</div>` : ''}
-        `;
-        if (info.existingImg) {
-          previewEl.innerHTML = `<img src="${info.existingImg}" alt="Imagen actual de referencia" />`;
+        if (metaEl) {
+          metaEl.hidden = false;
+          metaEl.innerHTML = 'Consultando datos de tu cita...';
+        }
+        const match = await findRecordAcrossCollections({
+          targetId: docId,
+          targetFolio: folioParam,
+          preferredCol: colKey,
+        });
+        if (!match || !match.record) {
+          showSearchForm('No encontramos una cita con ese enlace o folio. Verifica tu folio de 5 caracteres.');
+          return;
+        }
+        colKey = match.colKey;
+        resolvedDocId = match.docId || docId;
+        loadedRawDoc = match.rawDoc;
+        loadedRecord = match.record;
+        renderLoadedAppointment();
+      }
+
+      async function handleFolioSearchSubmit(e) {
+        if (e && typeof e.preventDefault === 'function') e.preventDefault();
+        const code = normalizeFolioInput(searchInput ? searchInput.value : '').replace(/-/g, '');
+        if (!code || code.length < 4) {
+          if (searchStatusEl) searchStatusEl.textContent = 'Ingresa tu folio de 5 caracteres (ejemplo: K7M2P).';
+          return;
+        }
+        if (searchBtn) {
+          searchBtn.disabled = true;
+          searchBtn.textContent = 'Buscando cita...';
+        }
+        if (searchStatusEl) searchStatusEl.textContent = '';
+
+        try {
+          const match = await findRecordAcrossCollections({ targetFolio: code });
+          if (!match || !match.record) {
+            if (searchStatusEl) searchStatusEl.textContent = `No encontramos ninguna cita con el folio "${code}". Revisa los 5 caracteres e intenta de nuevo.`;
+            return;
+          }
+          colKey = match.colKey;
+          resolvedDocId = match.docId || '';
+          docId = String(match.record.id || resolvedDocId || '');
+          folioParam = getRecordClientFolio(match.record) || code;
+          loadedRawDoc = match.rawDoc;
+          loadedRecord = match.record;
+          itemIdx = 0;
+          renderLoadedAppointment();
+        } finally {
+          if (searchBtn) {
+            searchBtn.disabled = false;
+            searchBtn.textContent = '🔍 Buscar mi Cita';
+          }
         }
       }
 
@@ -373,9 +1079,9 @@
             const img = new Image();
             img.onerror = () => reject(new Error('Archivo de imagen inválido.'));
             img.onload = () => {
-              const maxSide = 720;
-              let w = img.width || 720;
-              let h = img.height || 720;
+              const maxSide = 640;
+              let w = img.width || 640;
+              let h = img.height || 640;
               if (w > maxSide || h > maxSide) {
                 if (w >= h) {
                   h = Math.round((h * maxSide) / w);
@@ -392,10 +1098,10 @@
               ctx.fillStyle = '#ffffff';
               ctx.fillRect(0, 0, w, h);
               ctx.drawImage(img, 0, 0, w, h);
-              // Output compact Base64 data URL (safe under Firestore 1 MB document limit)
-              let base64Url = canvas.toDataURL('image/jpeg', 0.72);
-              if (base64Url.length > 620000) base64Url = canvas.toDataURL('image/jpeg', 0.55);
-              if (base64Url.length > 620000) base64Url = canvas.toDataURL('image/jpeg', 0.40);
+              // Keep each image compact so both Base64 photos fit well below Firestore 1 MB document limit
+              let base64Url = canvas.toDataURL('image/jpeg', 0.66);
+              if (base64Url.length > 360000) base64Url = canvas.toDataURL('image/jpeg', 0.50);
+              if (base64Url.length > 360000) base64Url = canvas.toDataURL('image/jpeg', 0.36);
               resolve(base64Url);
             };
             img.src = String(reader.result || '');
@@ -404,46 +1110,71 @@
         });
       }
 
-      async function handleFileSelect(ev) {
+      async function handleFileSelect(ev, slotKind) {
         const file = ev && ev.target && ev.target.files && ev.target.files[0];
         if (!file) return;
-        statusEl.textContent = 'Optimizando imagen...';
-        saveBtn.disabled = true;
+        statusEl.textContent = slotKind === 'current'
+          ? 'Optimizando foto de estado actual...'
+          : 'Optimizando foto de referencia...';
+        if (saveBtn) saveBtn.disabled = true;
         try {
-          compressedDataUrl = await compressImageFile(file);
-          previewEl.innerHTML = `<img src="${compressedDataUrl}" alt="Vista previa" />`;
-          saveBtn.disabled = false;
-          statusEl.textContent = 'Imagen lista. Toca "Guardar Imagen".';
+          const dataUrl = await compressImageFile(file);
+          if (slotKind === 'current') {
+            currentStateDataUrl = dataUrl;
+          } else {
+            referenceDataUrl = dataUrl;
+          }
+          syncPhotoSlotsUi();
+          statusEl.textContent = (currentStateDataUrl && referenceDataUrl)
+            ? '✓ Tus 2 fotos están listas. Toca "Guardar Imagen".'
+            : (currentStateDataUrl
+                ? '✓ Foto actual lista. Ahora sube tu foto de referencia.'
+                : '✓ Foto de referencia lista. Ahora sube tu foto de estado actual.');
         } catch (err) {
-          compressedDataUrl = '';
           statusEl.textContent = (err && err.message) || 'Error procesando la imagen.';
+          syncPhotoSlotsUi();
         }
       }
 
+      function applyBothImagesToRecord(rec, nowIso) {
+        const nextRec = { ...rec };
+        if (colKey === 'tb_pv_apartados') {
+          const items = Array.isArray(nextRec.items) ? nextRec.items.map((it) => ({ ...it })) : [];
+          if (items[itemIdx]) {
+            items[itemIdx].currentStateImage = currentStateDataUrl;
+            items[itemIdx].currentStateImageAt = nowIso;
+            items[itemIdx].referenceImage = referenceDataUrl;
+            items[itemIdx].referenceImageAt = nowIso;
+          } else {
+            nextRec.currentStateImage = currentStateDataUrl;
+            nextRec.currentStateImageAt = nowIso;
+            nextRec.referenceImage = referenceDataUrl;
+            nextRec.referenceImageAt = nowIso;
+          }
+          nextRec.items = items;
+        } else {
+          nextRec.currentStateImage = currentStateDataUrl;
+          nextRec.currentStateImageAt = nowIso;
+          nextRec.referenceImage = referenceDataUrl;
+          nextRec.referenceImageAt = nowIso;
+        }
+        return nextRec;
+      }
+
       async function saveUploadedImage() {
-        if (!compressedDataUrl || !loadedRecord) return;
+        if (!currentStateDataUrl || !referenceDataUrl || !loadedRecord) {
+          statusEl.textContent = 'Debes subir ambas fotos (estado actual y referencia) antes de guardar.';
+          return;
+        }
         saveBtn.disabled = true;
-        saveBtn.textContent = 'Guardando en agenda...';
+        saveBtn.textContent = 'Guardando tus 2 fotos...';
         statusEl.textContent = '';
 
         const nowIso = new Date().toISOString();
-        let nextRecord = { ...loadedRecord };
-        if (colKey === 'tb_pv_apartados') {
-          const items = Array.isArray(nextRecord.items) ? nextRecord.items.map((it) => ({ ...it })) : [];
-          if (items[itemIdx]) {
-            items[itemIdx].referenceImage = compressedDataUrl;
-            items[itemIdx].referenceImageAt = nowIso;
-          } else {
-            nextRecord.referenceImage = compressedDataUrl;
-            nextRecord.referenceImageAt = nowIso;
-          }
-          nextRecord.items = items;
-        } else {
-          nextRecord.referenceImage = compressedDataUrl;
-          nextRecord.referenceImageAt = nowIso;
-        }
+        let nextRecord = applyBothImagesToRecord(loadedRecord, nowIso);
 
         let savedRemote = false;
+        initDb();
         if (db && resolvedDocId) {
           try {
             const docRef = db.collection('kubo_collections').doc(colKey).collection('items').doc(resolvedDocId);
@@ -453,32 +1184,19 @@
             const latestSnap = await docRef.get();
             const latestRaw = latestSnap && latestSnap.exists ? (latestSnap.data() || {}) : (loadedRawDoc || {});
             const latestRec = latestRaw.payload && typeof latestRaw.payload === 'object' ? latestRaw.payload : nextRecord;
-            const finalRec = { ...latestRec };
-            if (colKey === 'tb_pv_apartados') {
-              const items = Array.isArray(finalRec.items) ? finalRec.items.map((it) => ({ ...it })) : [];
-              if (items[itemIdx]) {
-                items[itemIdx].referenceImage = compressedDataUrl;
-                items[itemIdx].referenceImageAt = nowIso;
-              } else {
-                finalRec.referenceImage = compressedDataUrl;
-                finalRec.referenceImageAt = nowIso;
-              }
-              finalRec.items = items;
-            } else {
-              finalRec.referenceImage = compressedDataUrl;
-              finalRec.referenceImageAt = nowIso;
-            }
+            const finalRec = applyBothImagesToRecord(latestRec, nowIso);
             await docRef.set({
               payload: finalRec,
               orderIndex: Number.isFinite(Number(latestRaw.orderIndex)) ? Number(latestRaw.orderIndex) : 0,
-              updatedBy: 'qr_phone_upload',
+              updatedBy: 'client_ref_foto_upload',
               updatedAt: serverTs,
             });
+            nextRecord = finalRec;
+            loadedRecord = finalRec;
             savedRemote = true;
           } catch (err) {
             statusEl.textContent = `No se pudo guardar en Firebase (${(err && err.message) || 'error'}).`;
-            saveBtn.disabled = false;
-            saveBtn.textContent = '💾 Guardar Imagen';
+            syncPhotoSlotsUi();
             return;
           }
         }
@@ -486,7 +1204,8 @@
         try {
           const arr = JSON.parse(localStorage.getItem(colKey) || '[]');
           if (Array.isArray(arr)) {
-            const idx = arr.findIndex((x) => x && (String(x.id) === docId || String(x._docId) === docId));
+            const targetIdStr = String((loadedRecord && loadedRecord.id) || docId || resolvedDocId || '');
+            const idx = arr.findIndex((x) => x && (String(x.id) === targetIdStr || String(x._docId) === resolvedDocId));
             if (idx !== -1) {
               arr[idx] = nextRecord;
               localStorage.setItem(colKey, JSON.stringify(arr));
@@ -498,24 +1217,64 @@
 
         if (uploadStage) uploadStage.hidden = true;
         if (doneStage) doneStage.hidden = false;
-        if (donePreview) donePreview.innerHTML = `<img src="${compressedDataUrl}" alt="Imagen guardada" />`;
+        if (donePreview) {
+          donePreview.innerHTML = `
+            <div class="rf-done-thumb">
+              <span>📸 Estado Actual</span>
+              <img src="${currentStateDataUrl}" alt="Estado actual guardado" />
+            </div>
+            <div class="rf-done-thumb">
+              <span>🖼️ Referencia</span>
+              <img src="${referenceDataUrl}" alt="Referencia guardada" />
+            </div>
+          `;
+        }
         if (savedRemote) {
           setTimeout(() => {
             try { window.close(); } catch { /* ignore */ }
-          }, 900);
+          }, 1200);
         }
       }
 
-      document.getElementById('btn-take-photo').addEventListener('click', () => camInput && camInput.click());
-      document.getElementById('btn-pick-gallery').addEventListener('click', () => galInput && galInput.click());
-      camInput.addEventListener('change', handleFileSelect);
-      galInput.addEventListener('change', handleFileSelect);
+      if (searchInput) {
+        searchInput.addEventListener('input', () => {
+          searchInput.value = normalizeFolioInput(searchInput.value);
+          if (searchStatusEl && searchStatusEl.textContent) searchStatusEl.textContent = '';
+        });
+      }
+      if (searchForm) searchForm.addEventListener('submit', handleFolioSearchSubmit);
+
+      document.getElementById('btn-take-current-photo').addEventListener('click', () => curCamInput && curCamInput.click());
+      document.getElementById('btn-pick-current-gallery').addEventListener('click', () => curGalInput && curGalInput.click());
+      curCamInput.addEventListener('change', (ev) => handleFileSelect(ev, 'current'));
+      curGalInput.addEventListener('change', (ev) => handleFileSelect(ev, 'current'));
+
+      document.getElementById('btn-take-photo').addEventListener('click', () => refCamInput && refCamInput.click());
+      document.getElementById('btn-pick-gallery').addEventListener('click', () => refGalInput && refGalInput.click());
+      refCamInput.addEventListener('change', (ev) => handleFileSelect(ev, 'reference'));
+      refGalInput.addEventListener('change', (ev) => handleFileSelect(ev, 'reference'));
+
       saveBtn.addEventListener('click', saveUploadedImage);
+      document.getElementById('btn-edit-more-photos').addEventListener('click', () => {
+        if (doneStage) doneStage.hidden = true;
+        if (uploadStage) uploadStage.hidden = false;
+        syncPhotoSlotsUi();
+      });
       document.getElementById('btn-close-page').addEventListener('click', () => {
         try { window.close(); } catch { /* ignore */ }
       });
 
-      window.TBRefFoto = { extractMetaInfo };
+      window.TBRefFoto = {
+        extractMetaInfo,
+        getServicePhotoGuidance,
+        doesRecordMatchFolio,
+        handleFolioSearchSubmit,
+        setTestImages(curUrl, refUrl) {
+          currentStateDataUrl = curUrl || '';
+          referenceDataUrl = refUrl || '';
+          syncPhotoSlotsUi();
+        },
+      };
       loadServiceDoc();
     })();
   </script>

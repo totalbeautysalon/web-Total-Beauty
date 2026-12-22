@@ -7,7 +7,7 @@
   <link rel="icon" type="image/png" href="imagenes/logo.png" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,600;0,700;1,600;1,700&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="../css/pv.css" />
   <link rel="stylesheet" href="../css/academia.css" />
   <link rel="stylesheet" href="../css/monthly-theme.css" />
@@ -74,6 +74,14 @@
             <circle cx="12" cy="12" r="3" />
           </svg>
           <span>Configuración Cursos</span>
+        </button>
+
+        <button class="nav-btn" data-tab="reconocimientos" id="nav-tab-reconocimientos" type="button" hidden style="display:none;">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="12" cy="8" r="6" />
+            <path d="M15.477 12.89 17 22l-5-3-5 3 1.523-9.11" />
+          </svg>
+          <span>Reconocimientos</span>
         </button>
 
         <button class="nav-btn" id="btn-aca-logout" type="button">
@@ -337,6 +345,83 @@
             </div>
           </div>
         </section>
+
+        <!-- ================================================================
+             TAB 5: RECONOCIMIENTOS MANUALES (Solo Administrador / Gerente)
+             ================================================================ -->
+        <section class="tab-panel scroll-panel" id="tab-reconocimientos" hidden style="display:none;">
+          <form class="card config-form-card" id="form-add-recognition">
+            <h3>Crear Reconocimiento Manual</h3>
+            <div class="aca-config-row">
+              <div class="form-group">
+                <label class="form-label" for="rec-create-name">Nombre de la alumna *</label>
+                <input type="text" class="form-control" id="rec-create-name" placeholder="Nombre completo de la alumna" required autocomplete="off" />
+              </div>
+              <div class="form-group">
+                <label class="form-label" for="rec-create-enddate">Fecha de término *</label>
+                <input type="date" class="form-control tabular" id="rec-create-enddate" required />
+              </div>
+              <div class="form-group">
+                <label class="form-label" for="rec-create-course">Curso</label>
+                <input type="text" class="form-control" id="rec-create-course" list="rec-create-course-list" placeholder="Ej. Estilismo Profesional" autocomplete="off" />
+                <datalist id="rec-create-course-list"></datalist>
+              </div>
+              <div class="form-group">
+                <label class="form-label" for="rec-create-days">Duración (días) *</label>
+                <input type="number" class="form-control tabular" id="rec-create-days" min="1" step="1" value="1" required />
+              </div>
+              <div class="form-group">
+                <label class="form-label" for="rec-create-instructor">Instructora asignada</label>
+                <select class="form-control" id="rec-create-instructor">
+                  <option value="__AUTO__">Automática según curso</option>
+                </select>
+              </div>
+              <div class="form-group">
+                <label class="form-label" for="rec-create-manager">Gerente que firma</label>
+                <select class="form-control" id="rec-create-manager">
+                  <option value="__AUTO__">Automático (Gerente / Admin)</option>
+                </select>
+              </div>
+              <div class="form-group">
+                <label class="form-label" for="rec-create-matricula">Matrícula (opcional)</label>
+                <input type="text" class="form-control tabular" id="rec-create-matricula" placeholder="Automática si queda vacía" autocomplete="off" />
+              </div>
+              <button type="submit" class="btn btn-primary" id="btn-create-recognition">Crear Reconocimiento</button>
+            </div>
+            <div style="display:flex; flex-wrap:wrap; align-items:center; gap:14px; margin-top:10px;">
+              <label style="display:inline-flex; align-items:center; gap:8px; font-size:13px; cursor:pointer;">
+                <input type="checkbox" id="rec-create-web-active" checked />
+                <span>Activar inmediatamente en la web del salón (ON)</span>
+              </label>
+              <div class="form-group" style="flex:1; min-width:240px; margin-bottom:0;">
+                <input type="text" class="form-control" id="rec-create-mention" placeholder="Mención / dedicatoria (opcional, usa texto estándar si queda vacío)" autocomplete="off" />
+              </div>
+            </div>
+          </form>
+
+          <div class="card section-header-bar">
+            <div class="filter-group">
+              <div class="filter-pills">
+                <button type="button" class="pill-btn active" data-rec-filter="all">Todos (<span id="rec-count-all">0</span>)</button>
+                <button type="button" class="pill-btn" data-rec-filter="on">En Web ON (<span id="rec-count-on">0</span>)</button>
+                <button type="button" class="pill-btn" data-rec-filter="off">Ocultos OFF (<span id="rec-count-off">0</span>)</button>
+              </div>
+            </div>
+            <div class="filter-group">
+              <input type="text" class="form-control" id="aca-rec-search" placeholder="Buscar por alumna, matrícula o curso..." style="width: 260px;" autocomplete="off" />
+            </div>
+          </div>
+
+          <div class="card table-card">
+            <div class="table-card-header">
+              <h3>Reconocimientos Creados</h3>
+              <span class="badge badge-neutral tabular" id="aca-rec-list-badge">0 reconocimientos</span>
+            </div>
+            <div class="table-scroll" id="aca-rec-container">
+              <!-- Populated dynamically -->
+            </div>
+          </div>
+        </section>
       </main>
     </div>
   </div>
@@ -405,7 +490,17 @@
             <label class="form-label" for="rec-date-input">Fecha de conclusión</label>
             <input type="date" class="form-control tabular" id="rec-date-input" />
           </div>
-          <div class="form-group rec-editor-mention" style="display: none;">
+          <div class="form-group">
+            <label class="form-label" for="rec-days-input">Duración (días)</label>
+            <input type="number" class="form-control tabular" id="rec-days-input" min="1" step="1" />
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="rec-modal-instructor">Instructora asignada</label>
+            <select class="form-control" id="rec-modal-instructor">
+              <option value="__AUTO__">Automática según curso</option>
+            </select>
+          </div>
+          <div class="form-group rec-editor-mention">
             <label class="form-label" for="rec-mention-input">Dedicatoria / Mensaje de reconocimiento</label>
             <input type="text" class="form-control" id="rec-mention-input" placeholder="Por haber concluido satisfactoriamente su curso con dedicación, práctica y estilo..." />
           </div>

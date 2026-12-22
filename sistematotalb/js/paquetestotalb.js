@@ -613,6 +613,7 @@
   }
 
   let floatingCloseTimer = null;
+  let floatingEnterTimer = null;
 
   function renderFloatingExtrasPanel(options = {}) {
     const panelEl = document.getElementById('pkg-floating-extras-panel');
@@ -622,6 +623,10 @@
     const isActive = Boolean(selected);
 
     if (!isActive) {
+      if (floatingEnterTimer) {
+        clearTimeout(floatingEnterTimer);
+        floatingEnterTimer = null;
+      }
       panelEl.classList.remove('is-active', 'is-entering', 'is-leaving');
       panelEl.classList.add('is-hidden', 'is-inactive');
       panelEl.hidden = true;
@@ -637,16 +642,6 @@
 
     const wasHidden = panelEl.hidden || panelEl.classList.contains('is-hidden') || panelEl.style.display === 'none';
     const shouldAnimateIn = Boolean(options.animateIn || wasHidden);
-
-    panelEl.hidden = false;
-    panelEl.style.display = 'block';
-    panelEl.classList.remove('is-hidden', 'is-inactive', 'is-leaving');
-    panelEl.classList.add('is-active');
-    if (shouldAnimateIn) {
-      panelEl.classList.remove('is-entering');
-      if (typeof panelEl.offsetWidth === 'number') { void panelEl.offsetWidth; }
-      panelEl.classList.add('is-entering');
-    }
 
     const targetLabel = `Agregando a: ${selected.name || 'Persona'}`;
 
@@ -685,6 +680,7 @@
             .join('')
         : '<div style="font-size:12px; color:var(--text-muted); padding:8px; background:var(--bg-elevated); border-radius:10px;">Configura servicios adicionales en el engrane ⚙️ de la esquina superior.</div>';
 
+    // Poblar contenido primero para que la animación de entrada no sea interrumpida por un cambio posterior de DOM
     panelEl.innerHTML = `
       <div class="pkg-floating-header">
         <div>
@@ -698,6 +694,34 @@
       </div>
       <div class="pkg-extra-tiles-grid">${tilesHtml}</div>
     `;
+
+    panelEl.hidden = false;
+    panelEl.style.display = 'block';
+    panelEl.classList.remove('is-hidden', 'is-inactive', 'is-leaving');
+    panelEl.classList.add('is-active');
+
+    if (shouldAnimateIn) {
+      if (floatingEnterTimer) {
+        clearTimeout(floatingEnterTimer);
+        floatingEnterTimer = null;
+      }
+      panelEl.classList.remove('is-entering');
+      if (panelEl.style) panelEl.style.animation = 'none';
+      if (typeof panelEl.offsetWidth === 'number') { void panelEl.offsetWidth; }
+      if (panelEl.style) panelEl.style.animation = '';
+      panelEl.classList.add('is-entering');
+      floatingEnterTimer = setTimeout(() => {
+        floatingEnterTimer = null;
+        if (panelEl && !panelEl.classList.contains('is-leaving')) {
+          panelEl.classList.remove('is-entering');
+        }
+      }, 390);
+      if (floatingEnterTimer && typeof floatingEnterTimer.unref === 'function') {
+        floatingEnterTimer.unref();
+      }
+    } else {
+      panelEl.classList.remove('is-entering');
+    }
   }
 
   function closeFloatingExtrasPanel() {
@@ -719,8 +743,15 @@
 
     const panelEl = document.getElementById('pkg-floating-extras-panel');
     if (!panelEl) return;
+    if (floatingEnterTimer) {
+      clearTimeout(floatingEnterTimer);
+      floatingEnterTimer = null;
+    }
     if (floatingCloseTimer) clearTimeout(floatingCloseTimer);
     panelEl.classList.remove('is-entering', 'is-active');
+    if (panelEl.style) panelEl.style.animation = 'none';
+    if (typeof panelEl.offsetWidth === 'number') { void panelEl.offsetWidth; }
+    if (panelEl.style) panelEl.style.animation = '';
     panelEl.classList.add('is-leaving');
 
     const finishHide = () => {
@@ -732,7 +763,7 @@
       panelEl.style.display = 'none';
       panelEl.innerHTML = '';
     };
-    floatingCloseTimer = setTimeout(finishHide, 220);
+    floatingCloseTimer = setTimeout(finishHide, 225);
     if (floatingCloseTimer && typeof floatingCloseTimer.unref === 'function') {
       floatingCloseTimer.unref();
     }

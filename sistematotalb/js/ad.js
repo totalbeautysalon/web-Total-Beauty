@@ -137,23 +137,24 @@
     return words.slice(0, Math.max(2, endIdx)).join(' ');
   }
 
+  function formatSignerFullName(rawName, fallbackLabel) {
+    const clean = String(rawName || '').trim().replace(/\s+/g, ' ');
+    return clean || fallbackLabel;
+  }
+
   function syncPublicRecognitionsFromUsers() {
     try {
       const stuRaw = localStorage.getItem('tb_aca_students');
       const students = stuRaw ? JSON.parse(stuRaw) : [];
-      if (!Array.isArray(students)) return;
+      const manualRaw = localStorage.getItem('tb_aca_manual_recognitions');
+      const manualList = manualRaw ? JSON.parse(manualRaw) : [];
+      if (!Array.isArray(students) && !Array.isArray(manualList)) return;
       const activeUsers = state.users.filter((u) => u && u.active !== false);
-      const norm = (val) =>
-        String(val || '')
-          .normalize('NFD')
-          .replace(/[\u0300-\u036f]/g, '')
-          .trim()
-          .toLowerCase();
 
       const instructors = activeUsers.filter((u) => u.role === 'Instructora');
       const managers = activeUsers.filter((u) => u.role === 'Gerente');
       const admins = activeUsers.filter((u) => u.role === 'Administrador');
-      const mgr =
+      const defaultMgr =
         managers.find((u) => u.signatureDataUrl) ||
         managers[0] ||
         admins.find((u) => u.signatureDataUrl) ||
@@ -167,42 +168,62 @@
           .trim()
           .toLowerCase();
 
-      const publicList = students
-        .filter((s) => Boolean(s.showRecognitionOnWeb))
-        .map((s) => {
-          const cid = String(s.courseId || '');
-          const cname = normalizeStr(s.courseName);
-          const inst =
-            instructors.find((u) => doesInstructorMatchCourse(u, cid, cname, normalizeStr)) ||
-            instructors.find((u) => getUserAssignedCourses(u).some((c) => c.id === '__ALL__')) ||
-            instructors[0] ||
-            null;
-          return {
-            id: s.id,
-            studentId: s.id,
-            name: formatNameAndOneSurname(s.name),
-            fullName: s.name,
-            matricula: s.matricula,
-            courseName: s.courseName,
-            durationDays: Number(s.durationDays || 1),
-            modality: s.modality || '',
-            startDate: s.startDate || '',
-            endDate: s.endDate || '',
-            recognitionDate: s.recognitionDate || s.endDate || getLocalDateKey(new Date()),
-            recognitionMention:
-              s.recognitionMention ||
-              'Por haber concluido satisfactoriamente su curso con dedicación, práctica y estilo.',
-            instructorName: formatNameAndOneSurname(
-              inst ? String(inst.name || inst.username || 'Instructora') : 'Instructora por asignar'
-            ),
-            instructorSignature: inst && inst.signatureDataUrl ? inst.signatureDataUrl : '',
-            managerName: formatNameAndOneSurname(
-              mgr ? String(mgr.name || mgr.username || 'Gerente') : 'Gerente por asignar'
-            ),
-            managerSignature: mgr && mgr.signatureDataUrl ? mgr.signatureDataUrl : '',
-            publishedAt: s.recognitionPublishedAt || s.createdAt || new Date().toISOString(),
-          };
-        });
+      const buildItem = (rec, isManual) => {
+        const cid = String(rec.courseId || '');
+        const cname = normalizeStr(rec.courseName);
+        const explicitInstId = String(rec.instructorId || '').trim();
+        const explicitMgrId = String(rec.managerId || '').trim();
+        const inst =
+          (explicitInstId && explicitInstId !== '__AUTO__'
+            ? instructors.find((u) => String(u.id || '') === explicitInstId || String(u.username || '') === explicitInstId)
+            : null) ||
+          instructors.find((u) => doesInstructorMatchCourse(u, cid, cname, normalizeStr)) ||
+          instructors.find((u) => getUserAssignedCourses(u).some((c) => c.id === '__ALL__')) ||
+          instructors[0] ||
+          null;
+        const mgr =
+          (explicitMgrId && explicitMgrId !== '__AUTO__'
+            ? [...managers, ...admins].find((u) => String(u.id || '') === explicitMgrId || String(u.username || '') === explicitMgrId)
+            : null) ||
+          defaultMgr;
+        return {
+          id: rec.id,
+          studentId: rec.id,
+          isManualRecognition: Boolean(isManual),
+          name: formatSignerFullName(rec.name, ''),
+          fullName: formatSignerFullName(rec.name, ''),
+          matricula: rec.matricula,
+          courseName: rec.courseName || 'Curso Total Beauty',
+          durationDays: Number(rec.durationDays || 1),
+          modality: rec.modality || '',
+          startDate: rec.startDate || '',
+          endDate: rec.endDate || '',
+          recognitionDate: rec.recognitionDate || rec.endDate || getLocalDateKey(new Date()),
+          recognitionMention:
+            rec.recognitionMention ||
+            'Por haber concluido satisfactoriamente su formación, demostrando dedicación, compromiso y habilidad en el desarrollo de técnicas y conocimientos, destacando su creatividad, práctica y pasión por la belleza, en el curso de:',
+          instructorId: inst ? String(inst.id || '') : explicitInstId,
+          instructorName: formatSignerFullName(
+            inst ? inst.name || inst.username : rec.instructorName,
+            'Instructora por asignar'
+          ),
+          instructorSignature: inst && inst.signatureDataUrl ? inst.signatureDataUrl : '',
+          managerId: mgr ? String(mgr.id || '') : explicitMgrId,
+          managerName: formatSignerFullName(
+            mgr ? mgr.name || mgr.username : rec.managerName,
+            'Gerente por asignar'
+          ),
+          managerSignature: mgr && mgr.signatureDataUrl ? mgr.signatureDataUrl : '',
+          publishedAt: rec.recognitionPublishedAt || rec.createdAt || new Date().toISOString(),
+        };
+      };
+
+      const safeStudents = Array.isArray(students) ? students : [];
+      const safeManuals = Array.isArray(manualList) ? manualList : [];
+      const publicList = [
+        ...safeStudents.filter((s) => Boolean(s && s.showRecognitionOnWeb)).map((s) => buildItem(s, false)),
+        ...safeManuals.filter((r) => Boolean(r && r.showRecognitionOnWeb)).map((r) => buildItem(r, true)),
+      ];
 
       localStorage.setItem('tb_public_recognitions', JSON.stringify(publicList));
     } catch (_) {}
@@ -219,6 +240,9 @@
     localStorage.setItem(STORAGE_KEYS.users, JSON.stringify(state.users));
     localStorage.setItem(STORAGE_KEYS.securityPolicies, JSON.stringify(policies));
     syncPublicRecognitionsFromUsers();
+    if (window.TBFirebaseSync && typeof window.TBFirebaseSync.flushNow === 'function') {
+      window.TBFirebaseSync.flushNow().catch(() => false);
+    }
   }
 
   function getDefaultSectionsForRole(role) {
@@ -236,6 +260,10 @@
 
   function isSignatureRole(role) {
     return role === 'Instructora' || role === 'Gerente';
+  }
+
+  function isSignatureRequiredForRole(role) {
+    return role === 'Gerente';
   }
 
   function getUserAssignedCourses(user) {
@@ -483,6 +511,7 @@
     const isInst = role === 'Instructora';
     const needsSig = isSignatureRole(role);
 
+    const sigLabel = document.querySelector('#usr-signature-group .form-label');
     extraCard.style.display = needsSig ? 'flex' : 'none';
     if (courseGroup) courseGroup.style.display = isInst ? 'block' : 'none';
     if (kuboFields) kuboFields.style.display = isInst ? 'none' : 'flex';
@@ -492,9 +521,14 @@
     if (nameInput) {
       nameInput.placeholder = needsSig ? 'Nombre y apellidos completos' : 'Ej. Dayana';
     }
+    if (sigLabel) {
+      sigLabel.textContent = isInst
+        ? 'Cuadro para firma (Opcional para Instructora)'
+        : 'Cuadro para firma (Reconocimientos)';
+    }
     if (infoNote) {
       infoNote.textContent = isInst
-        ? 'Las instructoras no inician sesión en Plataforma Kubo; su curso asignado y firma se aplican automáticamente en los Reconocimientos.'
+        ? 'Las instructoras no inician sesión en Plataforma Kubo; su curso asignado y firma opcional se aplican automáticamente en los Reconocimientos.'
         : 'Los usuarios configurados y sus políticas de acceso se guardan en Firebase y se descargan al iniciar sesión.';
     }
     if (isInst && addCoursesManager) {
@@ -860,11 +894,11 @@
         assignedCourseId = assignedCourses[0].id;
         assignedCourseName = assignedCourses.map((c) => c.name).join(', ');
       }
-      if (!addSignaturePad || !addSignaturePad.hasSignature()) {
+      if (isSignatureRequiredForRole(role) && (!addSignaturePad || !addSignaturePad.hasSignature())) {
         showToast(`Traza la firma en el recuadro para ${role}.`, 'error');
         return;
       }
-      signatureDataUrl = addSignaturePad.getDataUrl();
+      signatureDataUrl = addSignaturePad && addSignaturePad.hasSignature() ? addSignaturePad.getDataUrl() : '';
     }
 
     if (isInstructorOnly) {
@@ -945,6 +979,7 @@
       username,
       passwordHash: hashCredential(password),
       mustChangePassword,
+      passwordUpdatedAt: now.toISOString(),
       canLogin: true,
       role,
       greetingGender,
@@ -1123,7 +1158,7 @@
           </div>
           <div class="form-group">
             <div class="admin-sections-header">
-              <label class="form-label" style="margin:0;">Cuadro para firma (Reconocimientos)</label>
+              <label class="form-label" id="modal-edit-signature-label" style="margin:0;">${initiallyInst ? 'Cuadro para firma (Opcional para Instructora)' : 'Cuadro para firma (Reconocimientos)'}</label>
               <button type="button" class="btn-edit-ghost" id="btn-clear-modal-signature">Limpiar firma</button>
             </div>
             <div class="signature-pad-wrap">
@@ -1207,11 +1242,11 @@
                 newAssignedCourseId = newAssignedCourses[0].id;
                 newAssignedCourseName = newAssignedCourses.map((c) => c.name).join(', ');
               }
-              if (!modalSignaturePad || !modalSignaturePad.hasSignature()) {
+              if (isSignatureRequiredForRole(newRole) && (!modalSignaturePad || !modalSignaturePad.hasSignature())) {
                 showToast(`Traza la firma en el recuadro para ${newRole}.`, 'error');
                 return;
               }
-              newSignatureDataUrl = modalSignaturePad.getDataUrl();
+              newSignatureDataUrl = modalSignaturePad && modalSignaturePad.hasSignature() ? modalSignaturePad.getDataUrl() : '';
             } else {
               newSignatureDataUrl = '';
             }
@@ -1285,6 +1320,7 @@
             if (newPass) {
               user.passwordHash = hashCredential(newPass);
               user.mustChangePassword = newPass === DEFAULT_TEMP_PASSWORD;
+              user.passwordUpdatedAt = new Date().toISOString();
             }
 
             saveUsers();
@@ -1348,10 +1384,16 @@
         const cGrp = document.getElementById('modal-edit-course-group');
         const nLbl = document.getElementById('modal-edit-name-label');
         const kuboGrp = document.getElementById('modal-edit-kubo-fields');
+        const sigLbl = document.getElementById('modal-edit-signature-label');
         if (extra) extra.style.display = isSignatureRole(r) ? 'flex' : 'none';
         if (cGrp) cGrp.style.display = isInst ? 'block' : 'none';
         if (kuboGrp) kuboGrp.style.display = isInst ? 'none' : 'flex';
         if (nLbl) nLbl.textContent = isSignatureRole(r) ? 'Nombre completo (para Reconocimientos)' : 'Nombre';
+        if (sigLbl) {
+          sigLbl.textContent = isInst
+            ? 'Cuadro para firma (Opcional para Instructora)'
+            : 'Cuadro para firma (Reconocimientos)';
+        }
       });
     }
   }
@@ -1391,6 +1433,7 @@
             }
             user.passwordHash = hashCredential(p1);
             user.mustChangePassword = p1 === DEFAULT_TEMP_PASSWORD;
+            user.passwordUpdatedAt = new Date().toISOString();
             saveUsers();
             closeModal();
             renderUsersTable();
@@ -1509,6 +1552,126 @@
   // TAB 3: CUPONES
   // =========================================================================
 
+  function getCurrentAdUserRole() {
+    try {
+      const raw = sessionStorage.getItem('tb_active_user');
+      const parsed = raw ? JSON.parse(raw) : null;
+      if (!parsed || !parsed.username) return null;
+      const users = loadJson(STORAGE_KEYS.users, []);
+      const rec = Array.isArray(users)
+        ? users.find((u) => String((u && u.username) || '').toLowerCase() === String(parsed.username).toLowerCase())
+        : null;
+      return rec || parsed;
+    } catch {
+      return null;
+    }
+  }
+
+  function isPrivilegedAdVisitRole() {
+    const u = getCurrentAdUserRole();
+    const role = String((u && u.role) || '').trim();
+    return role === 'Administrador' || role === 'Gerente';
+  }
+
+  function syncAdManualVisitButton() {
+    const btn = document.getElementById('btn-ad-add-manual-visit');
+    if (!btn) return;
+    const allowed = isPrivilegedAdVisitRole();
+    btn.hidden = !allowed;
+    btn.style.display = allowed ? 'inline-flex' : 'none';
+  }
+
+  function openAdManualVisitModal() {
+    if (!isPrivilegedAdVisitRole()) {
+      showToast('Solo Administrador o Gerente puede agregar visitas manuales.', 'error');
+      return false;
+    }
+    const todayKey = getLocalDateKey(new Date());
+    openModal({
+      title: '🎟️ Agregar Visitas Manuales por Teléfono',
+      bodyHtml: `
+        <p style="margin:0 0 12px; font-size:12.5px; color:var(--text-secondary);">
+          Asigna visitas manuales al número telefónico de una clienta (solo Administrador o Gerente). Se acumulan para cupones (10, 17, 28, 35 visitas).
+        </p>
+        <div class="form-group">
+          <label class="form-label" for="ad-vis-phone">Teléfono / WhatsApp (10 dígitos) *</label>
+          <input type="tel" class="form-control tabular" id="ad-vis-phone" placeholder="Ej. 5512345678" />
+          <div id="ad-vis-preview" style="margin-top:6px; font-size:12px; font-weight:600; color:var(--accent-primary);">
+            Ingresa un teléfono de 10 dígitos.
+          </div>
+        </div>
+        <div style="display:grid; grid-template-columns:1fr 1fr; gap:10px;">
+          <div class="form-group">
+            <label class="form-label" for="ad-vis-count">Visitas a agregar *</label>
+            <input type="number" class="form-control tabular" id="ad-vis-count" min="1" max="100" step="1" value="1" />
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="ad-vis-date">Fecha</label>
+            <input type="date" class="form-control tabular" id="ad-vis-date" value="${escapeHtml(todayKey)}" />
+          </div>
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="ad-vis-client">Nombre de la clienta (opcional)</label>
+          <input type="text" class="form-control" id="ad-vis-client" placeholder="Ej. Sofía" />
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="ad-vis-note">Motivo / Nota (opcional)</label>
+          <input type="text" class="form-control" id="ad-vis-note" placeholder="Ej. Visitas previas registradas" />
+        </div>
+      `,
+      buttons: [
+        { label: 'Cancelar', className: 'btn btn-secondary' },
+        {
+          label: '💾 Guardar Visitas',
+          className: 'btn btn-primary',
+          onClick: () => {
+            if (!window.TBManualVisits) return false;
+            const phone = (document.getElementById('ad-vis-phone') || {}).value || '';
+            const visitsAdded = Number(((document.getElementById('ad-vis-count') || {}).value) || 1);
+            const visitDateKey = (document.getElementById('ad-vis-date') || {}).value || todayKey;
+            const clientName = (document.getElementById('ad-vis-client') || {}).value || '';
+            const note = (document.getElementById('ad-vis-note') || {}).value || '';
+            const res = window.TBManualVisits.addManualVisitRecord({
+              phone,
+              visitsAdded,
+              visitDateKey,
+              clientName,
+              note,
+            }, getCurrentAdUserRole());
+            if (!res.ok) {
+              showToast(res.error || 'No se pudo registrar la visita manual.', 'error');
+              return false;
+            }
+            renderCouponsTab();
+            const cMsg = res.generatedCoupons && res.generatedCoupons.length > 0
+              ? ` ¡Cupón generado: ${res.generatedCoupons.map((c) => c.code).join(', ')}!`
+              : '';
+            showToast(`✓ Se sumaron ${res.record.visitsAdded} visita(s) al teléfono ${res.record.phoneRaw} (Total: ${res.newTotal}).${cMsg}`, 'success', 5000);
+          },
+        },
+      ],
+    });
+    const phoneIn = document.getElementById('ad-vis-phone');
+    const countIn = document.getElementById('ad-vis-count');
+    const previewEl = document.getElementById('ad-vis-preview');
+    const refresh = () => {
+      if (!previewEl || !phoneIn || !window.TBManualVisits) return;
+      const norm = window.TBManualVisits.normalizeVisitPhone(phoneIn.value);
+      if (!norm) {
+        previewEl.textContent = 'Ingresa un teléfono de 10 dígitos.';
+        return;
+      }
+      const cur = window.TBManualVisits.getTotalVisitsCountForPhone(norm);
+      const addN = Math.max(1, Math.floor(Number((countIn && countIn.value) || 1)));
+      const next = cur + addN;
+      const ms = window.TBManualVisits.getNextVisitMilestoneInfo(next);
+      previewEl.textContent = `Actuales: ${cur} · Quedará en ${next} visitas.${ms.exact ? ` ¡Alcanza ${ms.exact.shortTitle}!` : (ms.next ? ` Faltarán ${ms.remaining} para ${ms.next.shortTitle}.` : '')}`;
+    };
+    if (phoneIn) phoneIn.addEventListener('input', refresh);
+    if (countIn) countIn.addEventListener('input', refresh);
+    return true;
+  }
+
   function renderCouponsTab() {
     state.coupons = loadJson(STORAGE_KEYS.coupons, []);
     document.getElementById('ad-coupons-badge').textContent = `${state.coupons.length} ${state.coupons.length === 1 ? 'cupón' : 'cupones'}`;
@@ -1593,6 +1756,11 @@
         closeSidebar();
       });
     });
+
+    const addManualVisitBtn = document.getElementById('btn-ad-add-manual-visit');
+    if (addManualVisitBtn) {
+      addManualVisitBtn.addEventListener('click', openAdManualVisitModal);
+    }
 
     document.getElementById('btn-ad-logout').addEventListener('click', () => {
       if (window.TBSessionManager) window.TBSessionManager.manualLogout('index.html');
@@ -1719,6 +1887,7 @@
       document.getElementById('usr-signature-guide')
     );
     syncAddFormRoleFields();
+    syncAdManualVisitButton();
     bindEvents();
     const roleSel = document.getElementById('usr-role');
     renderSectionsCheckboxes(

@@ -276,9 +276,18 @@ body.tb-mobile-drawer-mode .tb-rail-logout-btn {
   font-size: 23px !important;
 }
 
+.menu-hero-right {
+  width: 100% !important;
+  align-items: stretch !important;
+}
+
 .menu-clock-box {
   width: 100% !important;
   text-align: left !important;
+}
+
+.btn-menu-add-visit {
+  width: 100% !important;
 }
 
 .menu-cards-grid,

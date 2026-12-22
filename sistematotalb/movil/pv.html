@@ -136,6 +136,10 @@
 
                 <div class="ticket-footer">
                   <div class="ticket-summary">
+                    <div class="summary-row" id="ticket-fee-summary-row" style="display:none; font-size:12px;">
+                      <span id="ticket-fee-summary-label">Cargo Tarjeta / Aplazo (+4.7%)</span>
+                      <strong class="tabular" id="ticket-fee-summary-amount">$0.00</strong>
+                    </div>
                     <div class="summary-row total" style="border-top: none; padding-top: 0;">
                       <span>Total Pagado</span>
                       <strong class="tabular" id="ticket-sale-total">$0.00</strong>
@@ -179,6 +183,8 @@
                       <option value="Tarjeta Digital de Regalo">Tarjeta Digital de Regalo</option>
                     </select>
                   </div>
+
+                  <div id="sale-payment-fee-note" style="display:none; margin-top:-6px; margin-bottom:12px; padding:8px 11px; border-radius:10px; font-size:12px; font-weight:600; line-height:1.35;"></div>
 
                   <div id="sale-giftcard-box" style="display:none; padding:12px; border-radius:12px; border:1px solid rgba(184,134,75,0.42); background:rgba(244,211,139,0.1); margin-bottom:12px;">
                     <label class="form-label" for="sale-giftcard-code" style="margin-bottom:6px;">Código Tarjeta Digital de Regalo (12 dígitos)</label>
@@ -515,6 +521,7 @@
                 <span style="font-size:12px; color:var(--text-secondary);">Solo muestra lo recibido ese día para el salón (sin venta total ni pagos de otros días).</span>
               </div>
               <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+                <button type="button" class="btn btn-primary btn-sm" id="btn-pv-add-manual-visit" title="Agregar visitas manuales a teléfono (Solo Administrador o Gerente)" hidden style="display:none;">🎟️ + Visita Manual</button>
                 <span class="badge badge-station tabular" id="daily-sales-total-badge">Recibido POS: $0.00</span>
                 <span class="badge badge-neutral tabular" id="daily-table-badge">0 registros</span>
               </div>
@@ -548,86 +555,142 @@
              TAB 4: CONFIGURACIÓN (Estaciones, Servicios y Precios)
              ================================================================ -->
         <section class="tab-panel" id="tab-config">
-          <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; margin-bottom:12px; flex-wrap:wrap;">
+          <div class="config-subnav-bar">
             <button type="button" class="btn btn-secondary btn-sm" id="btn-config-back-pos">← Volver</button>
+            <div class="config-subnav-pills" id="config-subnav" role="tablist" aria-label="Opciones de Configuración">
+              <button type="button" class="pill-btn active" data-config-subtab="estaciones" id="btn-cfg-subtab-estaciones" role="tab" aria-selected="true">Estaciones</button>
+              <button type="button" class="pill-btn" data-config-subtab="servicios" id="btn-cfg-subtab-servicios" role="tab" aria-selected="false">Agregar Servicio y Precios</button>
+              <button type="button" class="pill-btn" data-config-subtab="ventas-anteriores" id="btn-cfg-subtab-retro" role="tab" aria-selected="false" hidden style="display:none;">Agregar Ventas Anteriores</button>
+            </div>
           </div>
           <div id="config-no-cash-banner" style="display:none; align-items:center; justify-content:space-between; gap:12px; padding:12px 16px; margin-bottom:16px; border-radius:12px; background:rgba(212,166,74,0.14); border:1px solid rgba(212,166,74,0.45);">
             <span style="font-size:13px; font-weight:600; color:#5a3e10;">Modo Configuración sin apertura de caja. Cuando termines, presiona «Aperturar Caja» para comenzar a vender.</span>
             <button type="button" class="btn btn-primary btn-sm" id="btn-config-open-cash-modal">Aperturar Caja</button>
           </div>
-          <div class="config-layout">
-            <!-- Left Column: Estaciones -->
-            <div class="config-column">
-              <form class="card config-form-card" id="form-add-station">
-                <h3>Estaciones</h3>
-                <div class="form-group">
-                  <label class="form-label" for="station-name-input">Nombre de la estación</label>
-                  <input type="text" class="form-control" id="station-name-input" placeholder="Ej. Cabina 1, Área de Uñas..." required autocomplete="off" />
-                </div>
-                <button type="submit" class="btn btn-primary">Agregar Estación</button>
-              </form>
 
-              <div class="card table-card">
-                <div class="table-card-header">
-                  <h3>Estaciones Registradas</h3>
-                  <span class="badge badge-neutral tabular" id="config-stations-badge">0</span>
-                </div>
-                <div class="station-list" id="config-stations-list">
-                  <!-- Populated dynamically -->
-                </div>
+          <!-- Sub-vista 1: Estaciones (primera por defecto) -->
+          <div class="config-subpane active" id="config-pane-estaciones">
+            <form class="card config-form-card" id="form-add-station">
+              <h3>Estaciones</h3>
+              <div class="form-group">
+                <label class="form-label" for="station-name-input">Nombre de la estación</label>
+                <input type="text" class="form-control" id="station-name-input" placeholder="Ej. Cabina 1, Área de Uñas..." required autocomplete="off" />
+              </div>
+              <button type="submit" class="btn btn-primary">Agregar Estación</button>
+            </form>
+
+            <div class="card table-card">
+              <div class="table-card-header">
+                <h3>Estaciones Registradas</h3>
+                <span class="badge badge-neutral tabular" id="config-stations-badge">0</span>
+              </div>
+              <div class="station-list" id="config-stations-list">
+                <!-- Populated dynamically -->
               </div>
             </div>
+          </div>
 
-            <!-- Right Column: Servicios y Precios -->
-            <div class="config-column">
-              <form class="card config-form-card" id="form-add-service">
-                <h3>Agregar Servicio y Precios</h3>
+          <!-- Sub-vista 2: Agregar Servicio y Precios -->
+          <div class="config-subpane" id="config-pane-servicios" hidden style="display:none;">
+            <form class="card config-form-card" id="form-add-service">
+              <h3>Agregar Servicio y Precios</h3>
+              <div class="inline-form-row">
+                <div class="form-group">
+                  <label class="form-label" for="service-name-input">Nombre del servicio</label>
+                  <input type="text" class="form-control" id="service-name-input" placeholder="Nombre del servicio" required autocomplete="off" />
+                </div>
+                <div class="form-group">
+                  <label class="form-label" for="service-station-select">Estación asignada</label>
+                  <select class="form-control" id="service-station-select" required>
+                    <!-- Populated dynamically -->
+                  </select>
+                </div>
+                <div class="form-group">
+                  <label class="form-label" for="service-sale-price-input">Precio de venta</label>
+                  <input type="number" class="form-control tabular" id="service-sale-price-input" min="0" step="0.01" placeholder="0.00" required />
+                </div>
+                <div class="form-group">
+                  <label class="form-label" for="service-salon-price-input">Precio del salón</label>
+                  <input type="number" class="form-control tabular" id="service-salon-price-input" min="0" step="0.01" placeholder="0.00" required />
+                </div>
+                <button type="submit" class="btn btn-primary" id="btn-submit-service">Agregar</button>
+              </div>
+            </form>
+
+            <div class="card table-card">
+              <div class="table-card-header" style="flex-wrap:wrap; gap:10px;">
+                <h3>Catálogo de Servicios y Precios</h3>
+                <span class="badge badge-neutral tabular" id="config-services-badge">0 servicios</span>
+              </div>
+              <div class="config-services-toolbar" style="display:flex; flex-wrap:wrap; gap:8px; padding:10px 14px 12px; border-bottom:1px solid var(--border-subtle, #ece4ea); background:rgba(250,247,250,0.7); align-items:center;">
+                <input type="search" class="form-control" id="config-services-search" placeholder="Buscar servicio o estación..." autocomplete="off" style="flex:1 1 180px; min-width:150px;" />
+                <select class="form-control" id="config-services-station-filter" aria-label="Filtrar por estación" style="flex:1 1 150px;">
+                  <option value="all">Todas las estaciones</option>
+                </select>
+                <select class="form-control" id="config-services-sort" aria-label="Ordenar catálogo" style="flex:1 1 190px;">
+                  <option value="station_az">Orden: Por Estación y A → Z</option>
+                  <option value="az">Orden: Alfabético A → Z</option>
+                  <option value="za">Orden: Alfabético Z → A</option>
+                  <option value="station_za">Orden: Por Estación y Z → A</option>
+                  <option value="default">Orden: Registro original</option>
+                </select>
+                <button type="button" class="btn btn-secondary btn-sm" id="btn-save-services-order" title="Guardar este orden en la base de datos">✓ Guardar orden</button>
+              </div>
+              <div class="table-scroll" id="config-services-container">
+                <!-- Populated dynamically -->
+              </div>
+            </div>
+          </div>
+
+          <!-- Sub-vista 3: Ventas de servicios de fechas anteriores (Solo Administrador / Gerente) -->
+          <div class="config-subpane" id="config-pane-ventas-anteriores" hidden style="display:none;">
+            <div class="card config-form-card" id="config-retro-sale-card" hidden style="display:none;">
+              <div class="table-card-header" style="padding:0 0 12px; margin-bottom:12px; border-bottom:1px solid var(--border-subtle, #ece4ea); flex-wrap:wrap; gap:8px;">
+                <div>
+                  <h3 style="margin:0;">Agregar Venta de Fecha Anterior</h3>
+                  <p style="margin:3px 0 0; font-size:12px; color:var(--text-secondary);">Registra servicios realizados en días anteriores (el total cobrado se suma a la caja del salón en la fecha elegida).</p>
+                </div>
+                <span class="badge badge-station">Solo Admin / Gerente</span>
+              </div>
+              <form id="form-add-retro-sale">
                 <div class="inline-form-row">
                   <div class="form-group">
-                    <label class="form-label" for="service-name-input">Nombre del servicio</label>
-                    <input type="text" class="form-control" id="service-name-input" placeholder="Nombre del servicio" required autocomplete="off" />
+                    <label class="form-label" for="retro-sale-date">Fecha anterior *</label>
+                    <input type="date" class="form-control tabular" id="retro-sale-date" required />
                   </div>
                   <div class="form-group">
-                    <label class="form-label" for="service-station-select">Estación asignada</label>
-                    <select class="form-control" id="service-station-select" required>
-                      <!-- Populated dynamically -->
+                    <label class="form-label" for="retro-sale-client">Nombre de la clienta *</label>
+                    <input type="text" class="form-control" id="retro-sale-client" placeholder="Nombre completo" required autocomplete="off" />
+                  </div>
+                  <div class="form-group">
+                    <label class="form-label" for="retro-sale-service">Servicio *</label>
+                    <input type="text" class="form-control" id="retro-sale-service" list="retro-sale-services-list" placeholder="Ej. Aplicación de Gel" required autocomplete="off" />
+                    <datalist id="retro-sale-services-list"></datalist>
+                  </div>
+                  <div class="form-group">
+                    <label class="form-label" for="retro-sale-salon-amount">Total cobrado (Salón $) *</label>
+                    <input type="number" class="form-control tabular" id="retro-sale-salon-amount" min="0.01" step="0.01" placeholder="0.00" required />
+                  </div>
+                  <div class="form-group">
+                    <label class="form-label" for="retro-sale-method">Método de pago</label>
+                    <select class="form-control" id="retro-sale-method">
+                      <option value="Efectivo">Efectivo</option>
+                      <option value="Transferencia">Transferencia</option>
+                      <option value="Tarjeta">Tarjeta</option>
+                      <option value="Aplazo">Aplazo</option>
                     </select>
                   </div>
-                  <div class="form-group">
-                    <label class="form-label" for="service-sale-price-input">Precio de venta</label>
-                    <input type="number" class="form-control tabular" id="service-sale-price-input" min="0" step="0.01" placeholder="0.00" required />
-                  </div>
-                  <div class="form-group">
-                    <label class="form-label" for="service-salon-price-input">Precio del salón</label>
-                    <input type="number" class="form-control tabular" id="service-salon-price-input" min="0" step="0.01" placeholder="0.00" required />
-                  </div>
-                  <button type="submit" class="btn btn-primary" id="btn-submit-service">Agregar</button>
+                  <button type="submit" class="btn btn-primary" id="btn-submit-retro-sale">Agregar Venta</button>
                 </div>
               </form>
+            </div>
 
-              <div class="card table-card">
-                <div class="table-card-header" style="flex-wrap:wrap; gap:10px;">
-                  <h3>Catálogo de Servicios y Precios</h3>
-                  <span class="badge badge-neutral tabular" id="config-services-badge">0 servicios</span>
-                </div>
-                <div class="config-services-toolbar" style="display:flex; flex-wrap:wrap; gap:8px; padding:10px 14px 12px; border-bottom:1px solid var(--border-subtle, #ece4ea); background:rgba(250,247,250,0.7); align-items:center;">
-                  <input type="search" class="form-control" id="config-services-search" placeholder="Buscar servicio o estación..." autocomplete="off" style="flex:1 1 180px; min-width:150px;" />
-                  <select class="form-control" id="config-services-station-filter" aria-label="Filtrar por estación" style="flex:1 1 150px;">
-                    <option value="all">Todas las estaciones</option>
-                  </select>
-                  <select class="form-control" id="config-services-sort" aria-label="Ordenar catálogo" style="flex:1 1 190px;">
-                    <option value="station_az">Orden: Por Estación y A → Z</option>
-                    <option value="az">Orden: Alfabético A → Z</option>
-                    <option value="za">Orden: Alfabético Z → A</option>
-                    <option value="station_za">Orden: Por Estación y Z → A</option>
-                    <option value="default">Orden: Registro original</option>
-                  </select>
-                  <button type="button" class="btn btn-secondary btn-sm" id="btn-save-services-order" title="Guardar este orden en la base de datos">✓ Guardar orden</button>
-                </div>
-                <div class="table-scroll" id="config-services-container">
-                  <!-- Populated dynamically -->
-                </div>
+            <div class="card table-card">
+              <div class="table-card-header">
+                <h3>Ventas anteriores registradas</h3>
+                <span class="badge badge-neutral tabular" id="config-retro-sales-badge">0 registros</span>
               </div>
+              <div class="table-scroll" id="config-retro-sales-container"></div>
             </div>
           </div>
         </section>

@@ -19,9 +19,11 @@
     'tb_aca_courses',
     'tb_aca_leads',
     'tb_aca_students',
+    'tb_aca_manual_recognitions',
     'tb_public_recognitions',
     'tb_egresos',
     'tb_retoques',
+    'tb_client_manual_visits',
     'tb_calendar_events',
     'tb_apartados_weekly_transfers',
     'tb_gift_cards',
@@ -64,6 +66,7 @@
   const clientInstanceId = `cli_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
   const CLOSED_TOMBSTONE_KEY = 'tb_closed_register_ids';
   const DEVICE_ID_KEY = 'tb_device_id';
+  const USERS_DIRTY_KEY = 'tb_users_dirty_ts';
 
   const nativeSetItem = Storage.prototype.setItem;
   const nativeRemoveItem = Storage.prototype.removeItem;
@@ -245,6 +248,13 @@
     if (ops.length > 0) {
       await commitOpsInChunks(ops);
     }
+    if (key === 'tb_users') {
+      try {
+        nativeRemoveItem.call(window.localStorage, USERS_DIRTY_KEY);
+      } catch { /* ignore */ }
+      markKeyPulled('tb_users');
+      lastSecurityBootstrapAt = Date.now();
+    }
   }
 
   async function syncScalarKeyToFirestore(key, rawValue) {
@@ -323,6 +333,11 @@
   Storage.prototype.setItem = function patchedSetItem(key, value) {
     nativeSetItem.call(this, key, value);
     if (this === window.localStorage && !isApplyingRemote && ALL_SYNCED_KEYS.has(key)) {
+      if (key === 'tb_users') {
+        try {
+          nativeSetItem.call(window.localStorage, USERS_DIRTY_KEY, String(Date.now()));
+        } catch { /* ignore */ }
+      }
       pendingWrites.set(key, String(value));
       scheduleFlush();
     }
@@ -347,7 +362,78 @@
     if (document.hidden) flushPendingWrites();
   });
 
-  function mergeArrayRecords(localArr, cloudDocs) {
+  function parseTimestampMs(isoVal) {
+    if (!isoVal) return 0;
+    const ms = Date.parse(String(isoVal));
+    return Number.isFinite(ms) ? ms : 0;
+  }
+
+  function hasLocalDirtyUsers() {
+    try {
+      return Boolean(localStorage.getItem(USERS_DIRTY_KEY));
+    } catch {
+      return false;
+    }
+  }
+
+  function findMatchingLocalUser(localList, cloudUser) {
+    if (!Array.isArray(localList) || !cloudUser) return null;
+    const cid = cloudUser.id ? String(cloudUser.id) : '';
+    const uname = String(cloudUser.username || '').trim().toLowerCase();
+    return localList.find((lu) => {
+      if (!lu) return false;
+      if (cid && lu.id && String(lu.id) === cid) return true;
+      return uname && String(lu.username || '').trim().toLowerCase() === uname;
+    }) || null;
+  }
+
+  function mergeUsersPreservingNewerPasswords(localArr, cloudArr) {
+    const safeLocal = Array.isArray(localArr) ? localArr : [];
+    const safeCloud = Array.isArray(cloudArr) ? cloudArr : [];
+    const isDirty = hasLocalDirtyUsers();
+    let shouldPushBack = false;
+
+    const merged = safeCloud.map((cu) => {
+      if (!cu || typeof cu !== 'object') return cu;
+      const lu = findMatchingLocalUser(safeLocal, cu);
+      if (!lu) return cu;
+
+      const localPwdTs = parseTimestampMs(lu.passwordUpdatedAt);
+      const cloudPwdTs = parseTimestampMs(cu.passwordUpdatedAt);
+      const localClearedDefault = Boolean(isDirty && lu.passwordHash && lu.passwordHash !== cu.passwordHash && cu.mustChangePassword && !lu.mustChangePassword);
+      const localHasNewerPwd = Boolean(
+        lu.passwordHash &&
+        lu.passwordHash !== cu.passwordHash &&
+        ((localPwdTs > 0 && localPwdTs > cloudPwdTs) || (isDirty && localPwdTs >= cloudPwdTs) || localClearedDefault)
+      );
+
+      if (localHasNewerPwd) {
+        shouldPushBack = true;
+        return {
+          ...cu,
+          passwordHash: lu.passwordHash,
+          mustChangePassword: Boolean(lu.mustChangePassword),
+          passwordUpdatedAt: lu.passwordUpdatedAt || cu.passwordUpdatedAt || new Date().toISOString(),
+        };
+      }
+      return cu;
+    });
+
+    if (isDirty) {
+      safeLocal.forEach((lu) => {
+        if (!lu || typeof lu !== 'object') return;
+        const already = findMatchingLocalUser(merged, lu);
+        if (!already) {
+          shouldPushBack = true;
+          merged.push(lu);
+        }
+      });
+    }
+
+    return { merged, shouldPushBack };
+  }
+
+  function mergeArrayRecords(localArr, cloudDocs, key = '') {
     const map = new Map();
 
     // Start with cloud records
@@ -367,6 +453,11 @@
     const sorted = [...map.values()]
       .sort((a, b) => a.orderIndex - b.orderIndex)
       .map((x) => x.item);
+
+    if (key === 'tb_users') {
+      const userMerge = mergeUsersPreservingNewerPasswords(localArr, sorted);
+      return { merged: userMerge.merged, shouldPushToCloud: userMerge.shouldPushBack };
+    }
 
     return { merged: sorted, shouldPushToCloud: false };
   }
@@ -394,19 +485,29 @@
 
       async function initArrayCollection(key, { forcePull = false } = {}) {
         const colRef = db.collection('kubo_collections').doc(key).collection('items');
-        const skipInitialGet = !forcePull && isKeyRecentlyPulled(key);
+        const dirtyUsers = key === 'tb_users' && hasLocalDirtyUsers();
+        const skipInitialGet = !forcePull && !dirtyUsers && isKeyRecentlyPulled(key);
         if (!skipInitialGet) {
           const snap = await colRef.get();
           const cloudDocs = snap.docs.map((d) => ({ id: d.id, data: d.data() }));
           const localArr = safeJsonParse(localStorage.getItem(key), []);
-          const { merged, shouldPushToCloud } = mergeArrayRecords(localArr, cloudDocs);
+          const { merged, shouldPushToCloud } = mergeArrayRecords(localArr, cloudDocs, key);
 
           if (shouldPushToCloud) {
+            isApplyingRemote = true;
+            try {
+              nativeSetItem.call(window.localStorage, key, JSON.stringify(merged));
+            } finally {
+              isApplyingRemote = false;
+            }
             await syncArrayKeyToFirestore(key, JSON.stringify(merged));
           } else if (cloudDocs.length > 0) {
             isApplyingRemote = true;
             try {
               nativeSetItem.call(window.localStorage, key, JSON.stringify(merged));
+              if (key === 'tb_users') {
+                nativeRemoveItem.call(window.localStorage, USERS_DIRTY_KEY);
+              }
             } finally {
               isApplyingRemote = false;
             }
@@ -425,19 +526,34 @@
           if (!remoteChangedFromOther) return;
 
           const docsList = liveSnap.docs.map((d) => ({ id: d.id, data: d.data() }));
-          const mergedList = docsList
+          const cloudList = docsList
             .sort((a, b) => Number(a.data.orderIndex ?? 999999) - Number(b.data.orderIndex ?? 999999))
             .map((d) => d.data.payload)
             .filter(Boolean);
 
+          let finalList = cloudList;
+          let pushUsersBack = false;
+          if (key === 'tb_users') {
+            const localUsers = safeJsonParse(localStorage.getItem('tb_users'), []);
+            const res = mergeUsersPreservingNewerPasswords(localUsers, cloudList);
+            finalList = res.merged;
+            pushUsersBack = res.shouldPushBack;
+          }
+
           isApplyingRemote = true;
           try {
-            nativeSetItem.call(window.localStorage, key, JSON.stringify(mergedList));
+            nativeSetItem.call(window.localStorage, key, JSON.stringify(finalList));
+            if (key === 'tb_users' && !pushUsersBack) {
+              nativeRemoveItem.call(window.localStorage, USERS_DIRTY_KEY);
+            }
             markKeyPulled(key);
           } finally {
             isApplyingRemote = false;
           }
           emitSyncUpdate(key);
+          if (pushUsersBack) {
+            syncArrayKeyToFirestore('tb_users', JSON.stringify(finalList)).catch(() => {});
+          }
         });
       }
 
@@ -649,16 +765,26 @@
         }
 
         if (!usrSnap.empty) {
-          cloudUsers = usrSnap.docs
+          const rawCloudUsers = usrSnap.docs
             .map((d) => d.data())
             .sort((a, b) => Number(a.orderIndex ?? 999999) - Number(b.orderIndex ?? 999999))
             .map((d) => d.payload)
             .filter(Boolean);
+          const localUsers = safeJsonParse(localStorage.getItem('tb_users'), []);
+          const userMerge = mergeUsersPreservingNewerPasswords(localUsers, rawCloudUsers);
+          cloudUsers = userMerge.merged;
           isApplyingRemote = true;
           try {
             nativeSetItem.call(window.localStorage, 'tb_users', JSON.stringify(cloudUsers));
+            if (!userMerge.shouldPushBack) {
+              nativeRemoveItem.call(window.localStorage, USERS_DIRTY_KEY);
+            }
+            markKeyPulled('tb_users');
           } finally {
             isApplyingRemote = false;
+          }
+          if (userMerge.shouldPushBack) {
+            syncArrayKeyToFirestore('tb_users', JSON.stringify(cloudUsers)).catch(() => {});
           }
         }
         fetchedFromCloud = true;
@@ -689,6 +815,150 @@
     };
   }
 
+  async function refreshUsersFromCloud() {
+    await waitReadySoft(4000);
+    if (!firebaseReady || !db) return false;
+    try {
+      const colRef = db.collection('kubo_collections').doc('tb_users').collection('items');
+      let snap;
+      try {
+        snap = await colRef.get({ source: 'server' });
+      } catch {
+        snap = await colRef.get();
+      }
+      if (!snap || snap.empty) return false;
+      const cloudList = snap.docs
+        .map((d) => d.data())
+        .sort((a, b) => Number((a && a.orderIndex) ?? 999999) - Number((b && b.orderIndex) ?? 999999))
+        .map((d) => d && d.payload)
+        .filter(Boolean);
+
+      const localUsers = safeJsonParse(localStorage.getItem('tb_users'), []);
+      const { merged, shouldPushBack } = mergeUsersPreservingNewerPasswords(localUsers, cloudList);
+
+      isApplyingRemote = true;
+      try {
+        nativeSetItem.call(window.localStorage, 'tb_users', JSON.stringify(merged));
+        if (!shouldPushBack) {
+          nativeRemoveItem.call(window.localStorage, USERS_DIRTY_KEY);
+        }
+        markKeyPulled('tb_users');
+        lastSecurityBootstrapAt = Date.now();
+      } finally {
+        isApplyingRemote = false;
+      }
+      emitSyncUpdate('tb_users');
+
+      if (shouldPushBack) {
+        await syncArrayKeyToFirestore('tb_users', JSON.stringify(merged));
+      }
+      return true;
+    } catch (err) {
+      console.warn('[Firebase Sync] Error refrescando usuarios desde Firestore:', err);
+      return false;
+    }
+  }
+
+  async function updateUserCredentialsInCloud({ username, passwordHash, mustChangePassword = false, passwordUpdatedAt }) {
+    const unameLower = String(username || '').trim().toLowerCase();
+    if (!unameLower || !passwordHash) return { ok: false, reason: 'invalid_params' };
+    const updatedIso = passwordUpdatedAt || new Date().toISOString();
+
+    const localUsers = safeJsonParse(localStorage.getItem('tb_users'), []);
+    if (Array.isArray(localUsers)) {
+      let touchedLocal = false;
+      localUsers.forEach((u) => {
+        if (u && String(u.username || '').trim().toLowerCase() === unameLower) {
+          u.passwordHash = passwordHash;
+          u.mustChangePassword = Boolean(mustChangePassword);
+          u.passwordUpdatedAt = updatedIso;
+          touchedLocal = true;
+        }
+      });
+      if (touchedLocal) {
+        isApplyingRemote = true;
+        try {
+          nativeSetItem.call(window.localStorage, 'tb_users', JSON.stringify(localUsers));
+          nativeSetItem.call(window.localStorage, USERS_DIRTY_KEY, String(Date.now()));
+        } finally {
+          isApplyingRemote = false;
+        }
+      }
+    }
+
+    await waitReadySoft(4500);
+    if (!firebaseReady || !db) {
+      return { ok: false, offline: true };
+    }
+
+    try {
+      const colRef = db.collection('kubo_collections').doc('tb_users').collection('items');
+      let snap;
+      try {
+        snap = await colRef.get({ source: 'server' });
+      } catch {
+        snap = await colRef.get();
+      }
+
+      const docs = (snap && snap.docs) || [];
+      let matchedCloudDoc = false;
+      const mergedCloudList = [];
+
+      for (let i = 0; i < docs.length; i += 1) {
+        const doc = docs[i];
+        const data = (doc && typeof doc.data === 'function' ? doc.data() : null) || {};
+        const payload = data.payload;
+        if (!payload || typeof payload !== 'object') continue;
+
+        if (String(payload.username || '').trim().toLowerCase() === unameLower) {
+          matchedCloudDoc = true;
+          const nextPayload = sanitizeForFirestore({
+            ...payload,
+            passwordHash,
+            mustChangePassword: Boolean(mustChangePassword),
+            passwordUpdatedAt: updatedIso,
+          });
+          await doc.ref.set({
+            payload: nextPayload,
+            orderIndex: Number(data.orderIndex ?? i),
+            updatedBy: clientInstanceId,
+            updatedAt: firebase.firestore.FieldValue.serverTimestamp(),
+          });
+          mergedCloudList.push({ item: nextPayload, orderIndex: Number(data.orderIndex ?? i) });
+        } else {
+          mergedCloudList.push({ item: payload, orderIndex: Number(data.orderIndex ?? i) });
+        }
+      }
+
+      if (!matchedCloudDoc) {
+        const rawLocal = localStorage.getItem('tb_users');
+        if (rawLocal) {
+          await syncArrayKeyToFirestore('tb_users', rawLocal);
+        }
+      } else {
+        const sortedUsers = mergedCloudList
+          .sort((a, b) => a.orderIndex - b.orderIndex)
+          .map((x) => x.item);
+        isApplyingRemote = true;
+        try {
+          nativeSetItem.call(window.localStorage, 'tb_users', JSON.stringify(sortedUsers));
+          nativeRemoveItem.call(window.localStorage, USERS_DIRTY_KEY);
+          markKeyPulled('tb_users');
+          lastSecurityBootstrapAt = Date.now();
+        } finally {
+          isApplyingRemote = false;
+        }
+        pendingWrites.delete('tb_users');
+        emitSyncUpdate('tb_users');
+      }
+
+      return { ok: true };
+    } catch (err) {
+      console.warn('[Firebase Sync] Error guardando cambio de contraseña en Firestore:', err);
+      return { ok: false, error: err?.message || 'write_error' };
+    }
+  }
+
   async function pushAllLocalToCloud() {
     if (!firebaseReady || !db) return false;
     for (const key of ARRAY_COLLECTIONS) {
@@ -705,10 +975,23 @@
   function getOrCreateDeviceId() {
     try {
       let id = localStorage.getItem(DEVICE_ID_KEY);
+      if (!id && typeof sessionStorage !== 'undefined') {
+        id = sessionStorage.getItem(DEVICE_ID_KEY);
+      }
+      if (!id) {
+        const sessRaw = localStorage.getItem('tb_persistent_session');
+        const sess = safeJsonParse(sessRaw, null);
+        if (sess && sess.deviceId) id = String(sess.deviceId);
+      }
       if (!id) {
         id = `dev_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
-        nativeSetItem.call(window.localStorage, DEVICE_ID_KEY, id);
       }
+      try {
+        nativeSetItem.call(window.localStorage, DEVICE_ID_KEY, id);
+      } catch { /* ignore quota errors */ }
+      try {
+        if (typeof sessionStorage !== 'undefined') sessionStorage.setItem(DEVICE_ID_KEY, id);
+      } catch { /* ignore sessionStorage errors */ }
       return id;
     } catch {
       return clientInstanceId;
@@ -916,13 +1199,22 @@
     let unsub = null;
     let cancelled = false;
     let hadOwnDoc = false;
+    let verifyingServer = false;
+
+    const isForeignActiveSession = (d) => {
+      if (!d || d.active !== true) return false;
+      if (d.expiresAtMs && Number(d.expiresAtMs) <= Date.now()) return false;
+      return Boolean(d.deviceId && d.deviceId !== myDev);
+    };
 
     waitReadySoft(4000).then(() => {
       if (cancelled || !firebaseReady || !db) return;
       const docRef = getDeviceSessionsCol().doc(uname);
       unsub = docRef.onSnapshot((snap) => {
         if (cancelled) return;
+        const fromCache = Boolean(snap && snap.metadata && snap.metadata.fromCache);
         if (!snap.exists) {
+          if (fromCache) return;
           if (hadOwnDoc) {
             onDisplaced({ deleted: true });
           }
@@ -933,7 +1225,29 @@
           hadOwnDoc = true;
           return;
         }
-        if (d.active === true && d.deviceId && d.deviceId !== myDev) {
+        if (isForeignActiveSession(d)) {
+          if (fromCache || !hadOwnDoc) {
+            // Never kick from stale IndexedDB cache or startup mismatch before confirming directly with Firestore server
+            if (verifyingServer) return;
+            verifyingServer = true;
+            docRef.get({ source: 'server' })
+              .then((srvSnap) => {
+                verifyingServer = false;
+                if (cancelled || !srvSnap || !srvSnap.exists) return;
+                const sd = srvSnap.data() || {};
+                if (sd.deviceId === myDev && sd.active === true) {
+                  hadOwnDoc = true;
+                  return;
+                }
+                if (isForeignActiveSession(sd)) {
+                  onDisplaced(sd);
+                }
+              })
+              .catch(() => {
+                verifyingServer = false;
+              });
+            return;
+          }
           onDisplaced(d);
         }
       });
@@ -1367,6 +1681,8 @@
     watchPriceAuthRequests,
     acknowledgePriceAuthNotice,
     fetchUserSecurityPolicy,
+    refreshUsersFromCloud,
+    updateUserCredentialsInCloud,
     pushAllLocalToCloud,
     forcePullAll: forcePullAllFromCloud,
     syncedKeys: [...ALL_SYNCED_KEYS],

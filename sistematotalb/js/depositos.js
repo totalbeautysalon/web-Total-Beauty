@@ -144,12 +144,18 @@
       const ss = ctx.shiftSummary || {};
       statusPill.textContent = 'Turno en curso';
       expectedSub.textContent = `Desglose: Apertura ${formatCurrency(ss.expectedOpening)} + Ventas efec. ${formatCurrency(ss.salesEfectivo || 0)} + Apartados efec. ${formatCurrency(ss.apartadosEfectivo || 0)} − Egresos ${formatCurrency(ss.egresosShift || 0)} − Depósitos turno ${formatCurrency(ss.depositsShift || 0)}.`;
+    } else if (!ctx.ledger.lastClosedDateKey && (ctx.ledger.retroSalesSinceLastClose || 0) > 0) {
+      statusPill.textContent = 'Ventas anteriores pendientes';
+      expectedSub.textContent = `Desglose: Ventas anteriores en efectivo ${formatCurrency(ctx.ledger.retroSalesSinceLastClose || 0)} − Depósitos posteriores ${formatCurrency(ctx.ledger.depositsSinceLastClose || 0)}.`;
     } else if (!ctx.ledger.initialized) {
       statusPill.textContent = 'Día 1 · Fondo inicial $0.00';
       expectedSub.textContent = 'Inicio en $0.00. Cuando realices ventas y cortes en efectivo, aquí aparecerá el monto disponible para depositar.';
     } else {
       statusPill.textContent = ctx.ledger.lastClosedDateKey ? `Último cierre: ${ctx.ledger.lastClosedDateKey}` : 'Caja cerrada';
-      expectedSub.textContent = `Desglose: Último cierre ${formatCurrency(ctx.ledger.lastCloseExpectedCash || 0)} − Depósitos posteriores ${formatCurrency(ctx.ledger.depositsSinceLastClose || 0)}.`;
+      const retroPart = (ctx.ledger.retroSalesSinceLastClose || 0) > 0
+        ? ` + Ventas ant. ${formatCurrency(ctx.ledger.retroSalesSinceLastClose)}`
+        : '';
+      expectedSub.textContent = `Desglose: Último cierre ${formatCurrency(ctx.ledger.lastCloseExpectedCash || 0)}${retroPart} − Depósitos posteriores ${formatCurrency(ctx.ledger.depositsSinceLastClose || 0)}.`;
     }
 
     const shortageAlert = document.getElementById('dep-shortage-alert');

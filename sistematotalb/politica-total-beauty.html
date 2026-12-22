@@ -2,75 +2,542 @@
 <html lang="es">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
-<meta name="theme-color" content="#101010">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<meta name="theme-color" content="#0d0b0a">
 <meta name="description" content="Política de puntualidad, reprogramaciones y cancelaciones de Total Beauty Salón y Academia.">
 <title>Política de citas | Total Beauty</title>
+<link rel="icon" type="image/png" href="imagenes/logo.png">
 <style>
-:root{--bg:#0b0b0b;--panel:#151515;--gold:#c9a45c;--gold2:#ead39a;--text:#f5f1e8;--muted:#b8b1a3;--line:rgba(201,164,92,.28)}
-*{box-sizing:border-box}html{scroll-behavior:smooth}body{margin:0;background:radial-gradient(ellipse at 50% -15%,#302619 0,transparent 42%),var(--bg);color:var(--text);font-family:Arial,Helvetica,sans-serif;line-height:1.65}.wrap{width:min(980px,calc(100% - 36px));margin:auto;padding:42px 0 60px}.top{text-align:center;padding:30px 18px 38px;border-bottom:1px solid var(--line)}.monogram{width:62px;height:62px;border:1px solid var(--gold);border-radius:50%;display:grid;place-items:center;margin:0 auto 18px;color:var(--gold2);font-family:Georgia,serif;font-size:22px;letter-spacing:2px}.eyebrow{color:var(--gold2);font-size:11px;letter-spacing:4px;text-transform:uppercase}.top h1{font:500 clamp(32px,6vw,54px)/1.12 Georgia,serif;margin:12px 0;color:var(--gold2)}.top p{max-width:650px;margin:14px auto 0;color:var(--muted);font-size:15px}.notice{margin:28px 0;padding:17px 20px;border:1px solid var(--line);border-left:3px solid var(--gold);background:rgba(201,164,92,.07);color:#e9dfca;border-radius:8px}.section{margin-top:34px}.section h2{font:500 25px Georgia,serif;color:var(--gold2);margin:0 0 14px}.section-intro{color:var(--muted);margin-top:-5px}.rules{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}.rule{background:linear-gradient(145deg,#191919,#111);border:1px solid var(--line);border-radius:12px;padding:20px}.rule .num{font-size:11px;letter-spacing:2px;color:var(--gold);text-transform:uppercase}.rule h3{font-size:17px;margin:7px 0 9px}.rule p{margin:0;color:var(--muted);font-size:14px}.fee{display:inline-block;margin-top:13px;padding:6px 10px;border-radius:5px;background:rgba(201,164,92,.12);color:var(--gold2);font-weight:700;font-size:13px}.table-wrap{overflow-x:auto;border:1px solid var(--line);border-radius:10px}table{border-collapse:collapse;width:100%;min-width:560px}th,td{text-align:left;padding:14px 16px;border-bottom:1px solid rgba(255,255,255,.08);font-size:14px}th{background:#201b13;color:var(--gold2);font-weight:600}td{color:#ddd6c9}tr:last-child td{border-bottom:0}.plain{padding-left:20px;color:var(--muted)}.plain li{margin:8px 0}.accept{margin-top:38px;padding:24px;border:1px solid var(--line);border-radius:12px;background:#131313}.accept h2{margin-top:0}.accept p{color:var(--muted);font-size:14px}.check{display:flex;gap:11px;align-items:flex-start;margin:18px 0;color:#eee7d9;font-size:14px}.check input{margin-top:5px;accent-color:var(--gold);width:17px;height:17px;flex:none}.btn{display:inline-block;border:0;border-radius:6px;padding:12px 18px;background:var(--gold);color:#17120a;font-weight:700;cursor:pointer}.btn:disabled{opacity:.45;cursor:not-allowed}.status{min-height:22px;color:var(--gold2);font-size:13px;margin-top:10px}.foot{text-align:center;border-top:1px solid var(--line);margin-top:42px;padding-top:24px;color:#958d7e;font-size:12px}.foot strong{display:block;color:var(--gold2);font:20px Georgia,serif;letter-spacing:2px;margin-bottom:5px}.small{font-size:12px;color:#938b7e}
-@media(max-width:680px){.wrap{width:min(100% - 24px,980px);padding-top:18px}.rules{grid-template-columns:1fr}.rule{padding:17px}.top{padding:25px 8px 30px}.section h2{font-size:23px}}
-@media print{body{background:#fff;color:#111}.top h1,.section h2,.rule h3{color:#5d451c}.top p,.rule p,.section-intro,.plain,.accept p,td{color:#333}.rule,.accept,.notice{background:#fff;break-inside:avoid}.btn{display:none}}
+:root{
+  --bg:#0b0a09;
+  --bg-soft:#141210;
+  --panel:#171412;
+  --panel-2:#1f1a15;
+  --gold:#c9a45c;
+  --gold2:#f1dcb0;
+  --gold-soft:rgba(201,164,92,.14);
+  --text:#f7f2e9;
+  --muted:#c4bcae;
+  --line:rgba(201,164,92,.26);
+  --ok-bg:rgba(62,158,112,.14);
+  --ok-bd:rgba(104,209,154,.32);
+  --ok-tx:#a7ebc6;
+  --warn-bg:rgba(201,164,92,.14);
+  --warn-bd:rgba(234,211,154,.32);
+  --warn-tx:#f2dca9;
+  --alert-bg:rgba(190,74,94,.16);
+  --alert-bd:rgba(232,126,144,.36);
+  --alert-tx:#f9b8c3;
+  --radius:16px;
+}
+
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html{scroll-behavior:smooth}
+body{
+  margin:0;
+  min-height:100vh;
+  background:
+    radial-gradient(ellipse 85% 42% at 50% -10%, rgba(201,164,92,.22) 0%, transparent 65%),
+    radial-gradient(circle at 12% 28%, rgba(201,164,92,.07) 0%, transparent 38%),
+    radial-gradient(circle at 88% 72%, rgba(201,164,92,.06) 0%, transparent 40%),
+    var(--bg);
+  color:var(--text);
+  font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Arial,Helvetica,sans-serif;
+  line-height:1.65;
+  padding-bottom:env(safe-area-inset-bottom);
+}
+
+.wrap{
+  width:min(1060px, calc(100% - 36px));
+  margin:0 auto;
+  padding:max(28px, env(safe-area-inset-top)) 0 56px;
+}
+
+/* Header & Logo oficial */
+.top{
+  position:relative;
+  text-align:center;
+  padding:34px 26px 32px;
+  border:1px solid var(--line);
+  border-radius:24px;
+  background:
+    radial-gradient(circle at 50% 0%, rgba(201,164,92,.14), transparent 62%),
+    linear-gradient(160deg, rgba(28,24,20,.96), rgba(14,12,11,.98));
+  box-shadow:0 22px 60px rgba(0,0,0,.48), inset 0 1px 0 rgba(255,244,218,.08);
+}
+
+.brand-lockup{
+  display:flex;
+  flex-direction:column;
+  align-items:center;
+  gap:14px;
+}
+
+.logo-frame{
+  width:108px;
+  height:108px;
+  padding:10px;
+  border-radius:50%;
+  border:1.5px solid rgba(201,164,92,.58);
+  background:radial-gradient(circle at 35% 28%, rgba(255,249,235,.98), rgba(242,229,201,.94));
+  box-shadow:
+    0 10px 28px rgba(0,0,0,.45),
+    0 0 0 6px rgba(201,164,92,.1),
+    inset 0 2px 6px rgba(255,255,255,.7);
+  display:grid;
+  place-items:center;
+  overflow:hidden;
+}
+
+.logo-frame img{
+  width:100%;
+  height:100%;
+  object-fit:contain;
+  display:block;
+}
+
+.monogram-fallback{
+  display:none;
+  color:#4a3513;
+  font-family:Georgia,serif;
+  font-size:28px;
+  font-weight:700;
+  letter-spacing:2px;
+}
+
+.eyebrow{
+  display:inline-flex;
+  align-items:center;
+  gap:8px;
+  padding:5px 14px;
+  border-radius:999px;
+  border:1px solid rgba(201,164,92,.32);
+  background:rgba(201,164,92,.09);
+  color:var(--gold2);
+  font-size:11px;
+  font-weight:700;
+  letter-spacing:3px;
+  text-transform:uppercase;
+}
+
+.top h1{
+  font:500 clamp(30px, 5vw, 52px)/1.12 Georgia,"Times New Roman",serif;
+  margin:14px 0 10px;
+  color:var(--gold2);
+  letter-spacing:.3px;
+}
+
+.top p{
+  max-width:670px;
+  margin:0 auto;
+  color:var(--muted);
+  font-size:clamp(14.5px, 1.8vw, 16px);
+}
+
+/* Navegación rápida PC y Móvil */
+.quick-nav{
+  margin-top:22px;
+  display:flex;
+  justify-content:center;
+  gap:8px;
+  flex-wrap:wrap;
+}
+
+.quick-nav a{
+  display:inline-flex;
+  align-items:center;
+  min-height:36px;
+  padding:7px 14px;
+  border-radius:999px;
+  border:1px solid rgba(201,164,92,.26);
+  background:rgba(255,255,255,.03);
+  color:#e9dcc0;
+  text-decoration:none;
+  font-size:12.5px;
+  font-weight:600;
+  white-space:nowrap;
+  transition:background .18s ease, border-color .18s ease, transform .15s ease;
+}
+
+.quick-nav a:hover{
+  background:rgba(201,164,92,.14);
+  border-color:rgba(201,164,92,.55);
+  transform:translateY(-1px);
+}
+
+/* Aviso importante */
+.notice{
+  margin:24px 0 6px;
+  padding:18px 20px;
+  border:1px solid var(--line);
+  border-left:4px solid var(--gold);
+  background:linear-gradient(135deg, rgba(201,164,92,.1), rgba(201,164,92,.04));
+  color:#eee4cf;
+  border-radius:14px;
+  font-size:14.5px;
+}
+
+.notice strong{
+  color:var(--gold2);
+}
+
+/* Secciones */
+.section{
+  margin-top:34px;
+  scroll-margin-top:18px;
+}
+
+.section-head{
+  display:flex;
+  align-items:baseline;
+  justify-content:space-between;
+  gap:12px;
+  flex-wrap:wrap;
+  margin-bottom:14px;
+  padding-bottom:10px;
+  border-bottom:1px solid rgba(201,164,92,.18);
+}
+
+.section h2{
+  font:500 clamp(22px, 3vw, 27px)/1.2 Georgia,"Times New Roman",serif;
+  color:var(--gold2);
+  margin:0;
+}
+
+.section-intro{
+  color:var(--muted);
+  margin:0;
+  font-size:14.5px;
+}
+
+.rules{
+  display:grid;
+  gap:16px;
+  grid-template-columns:repeat(2, minmax(0, 1fr));
+}
+
+.rules.cols-3{
+  grid-template-columns:repeat(3, minmax(0, 1fr));
+}
+
+.rule{
+  display:flex;
+  flex-direction:column;
+  background:linear-gradient(155deg, #1b1714, #11100f);
+  border:1px solid var(--line);
+  border-radius:var(--radius);
+  padding:22px 20px;
+  box-shadow:0 12px 28px rgba(0,0,0,.28);
+  transition:border-color .2s ease, transform .2s ease;
+}
+
+.rule:hover{
+  border-color:rgba(201,164,92,.5);
+}
+
+.rule .num{
+  font-size:11px;
+  font-weight:700;
+  letter-spacing:2px;
+  color:var(--gold);
+  text-transform:uppercase;
+}
+
+.rule h3{
+  font-size:17.5px;
+  line-height:1.3;
+  margin:8px 0 9px;
+  color:#fbf6ec;
+}
+
+.rule p{
+  margin:0;
+  color:var(--muted);
+  font-size:14.5px;
+  flex:1;
+}
+
+.fee{
+  display:inline-flex;
+  align-items:center;
+  align-self:flex-start;
+  margin-top:15px;
+  padding:7px 12px;
+  border-radius:999px;
+  background:var(--warn-bg);
+  border:1px solid var(--warn-bd);
+  color:var(--warn-tx);
+  font-weight:700;
+  font-size:12.5px;
+  letter-spacing:.2px;
+}
+
+.fee.is-ok{
+  background:var(--ok-bg);
+  border-color:var(--ok-bd);
+  color:var(--ok-tx);
+}
+
+.fee.is-alert{
+  background:var(--alert-bg);
+  border-color:var(--alert-bd);
+  color:var(--alert-tx);
+}
+
+.small{
+  font-size:13px;
+  color:#a8a092;
+  margin:12px 2px 0;
+}
+
+/* Lista general */
+.general-box{
+  background:linear-gradient(155deg, #181512, #11100f);
+  border:1px solid var(--line);
+  border-radius:var(--radius);
+  padding:20px 22px;
+}
+
+.plain{
+  margin:0;
+  padding-left:20px;
+  color:#d9d1c4;
+}
+
+.plain li{
+  margin:10px 0;
+  font-size:14.5px;
+}
+
+.plain li::marker{
+  color:var(--gold);
+}
+
+/* Footer */
+.foot{
+  text-align:center;
+  border-top:1px solid var(--line);
+  margin-top:42px;
+  padding-top:26px;
+  color:#9c9485;
+  font-size:12.5px;
+}
+
+.foot-logo{
+  width:46px;
+  height:46px;
+  margin:0 auto 10px;
+  padding:5px;
+  border-radius:50%;
+  border:1px solid rgba(201,164,92,.45);
+  background:rgba(255,247,230,.95);
+  display:grid;
+  place-items:center;
+  overflow:hidden;
+}
+
+.foot-logo img{
+  width:100%;
+  height:100%;
+  object-fit:contain;
+}
+
+.foot strong{
+  display:block;
+  color:var(--gold2);
+  font:19px Georgia,serif;
+  letter-spacing:2.5px;
+  margin-bottom:4px;
+}
+
+/* Tablet */
+@media (max-width: 920px){
+  .rules.cols-3{
+    grid-template-columns:repeat(2, minmax(0, 1fr));
+  }
+  .rules.cols-3 .rule:last-child{
+    grid-column:1 / -1;
+  }
+}
+
+/* Móvil */
+@media (max-width: 680px){
+  .wrap{
+    width:min(100% - 22px, 1060px);
+    padding:max(14px, env(safe-area-inset-top)) 0 38px;
+  }
+  .top{
+    padding:24px 14px 22px;
+    border-radius:18px;
+  }
+  .logo-frame{
+    width:88px;
+    height:88px;
+    padding:8px;
+  }
+  .eyebrow{
+    font-size:10px;
+    letter-spacing:2.4px;
+  }
+  .quick-nav{
+    flex-wrap:nowrap;
+    justify-content:flex-start;
+    overflow-x:auto;
+    padding:2px 2px 6px;
+    margin-top:18px;
+    scrollbar-width:none;
+  }
+  .quick-nav::-webkit-scrollbar{display:none}
+  .notice{
+    margin:18px 0 4px;
+    padding:14px 15px;
+    font-size:14px;
+  }
+  .section{
+    margin-top:26px;
+  }
+  .rules,
+  .rules.cols-3{
+    grid-template-columns:1fr;
+    gap:12px;
+  }
+  .rules.cols-3 .rule:last-child{
+    grid-column:auto;
+  }
+  .rule{
+    padding:17px 16px;
+    border-radius:14px;
+  }
+  .general-box{
+    padding:18px 16px;
+    border-radius:14px;
+  }
+}
+
+@media print{
+  body{background:#fff;color:#111}
+  .top,.rule,.notice,.general-box{background:#fff;box-shadow:none;border-color:#c8b07b}
+  .top h1,.section h2,.rule h3,.foot strong,.notice strong{color:#5d451c}
+  .top p,.rule p,.section-intro,.plain,.small,.foot{color:#333}
+  .quick-nav{display:none}
+  .rule,.notice{break-inside:avoid}
+}
 </style>
 </head>
 <body>
 <main class="wrap">
-<header class="top">
-  <div class="monogram" aria-hidden="true">TB</div>
-  <div class="eyebrow">Salón y Academia</div>
-  <h1>Política de citas</h1>
-  <p>En Total Beauty valoramos su tiempo y el de nuestras especialistas. Estas condiciones nos ayudan a mantener una agenda organizada y brindar una atención puntual y de calidad.</p>
-</header>
-<div class="notice"><strong>Importante:</strong> Al reservar una cita, realizar un apartado o confirmar un servicio, le pedimos revisar estas condiciones. Las penalizaciones se informarán antes de confirmar la reservación y se aplicarán conforme a lo aceptado por la clienta.</div>
-<section class="section">
-  <h2>01. Puntualidad</h2>
-  <p class="section-intro">Le solicitamos presentarse a la hora indicada en su confirmación.</p>
-  <div class="rules">
-    <article class="rule"><div class="num">Tolerancia</div><h3>Retraso de 1 a 10 minutos</h3><p>Se conserva la cita y no se genera penalización.</p><span class="fee">Sin penalización</span></article>
-    <article class="rule"><div class="num">Retraso moderado</div><h3>Retraso de 11 a 15 minutos</h3><p>Se aplicará un cargo equivalente al 15% del precio total del servicio reservado.</p><span class="fee">15% del servicio</span></article>
-    <article class="rule"><div class="num">Retraso mayor</div><h3>Más de 15 minutos</h3><p>La cita deberá reprogramarse, de acuerdo con la disponibilidad del salón. Se aplicará un cargo equivalente al 17% del precio total del servicio reservado.</p><span class="fee">17% del servicio</span></article>
+  <header class="top">
+    <div class="brand-lockup">
+      <div class="logo-frame">
+        <img
+          src="imagenes/logo.png"
+          alt="Logo oficial de Total Beauty Salón y Academia"
+          onerror="this.style.display='none';this.nextElementSibling.style.display='block';"
+        >
+        <span class="monogram-fallback" aria-hidden="true">TB</span>
+      </div>
+      <div class="eyebrow">Total Beauty · Salón y Academia</div>
+    </div>
+    <h1>Política de citas</h1>
+    <p>En Total Beauty valoramos su tiempo y el de nuestras especialistas. Estas condiciones nos ayudan a mantener una agenda organizada y brindar una atención puntual y de calidad.</p>
+    <nav class="quick-nav" aria-label="Secciones de la política">
+      <a href="#puntualidad">01. Puntualidad</a>
+      <a href="#reprogramaciones">02. Reprogramaciones</a>
+      <a href="#cancelaciones">03. Cancelaciones</a>
+      <a href="#generales">04. Generales</a>
+    </nav>
+  </header>
+
+  <div class="notice">
+    <strong>Importante:</strong> Al reservar una cita, realizar un apartado o confirmar un servicio, le pedimos revisar estas condiciones. Las penalizaciones se informarán antes de confirmar la reservación y se aplicarán conforme a lo aceptado por la clienta.
   </div>
-</section>
-<section class="section">
-  <h2>02. Reprogramaciones</h2>
-  <div class="rules">
-    <article class="rule"><div class="num">Primer cambio</div><h3>Con más de 24 horas de anticipación</h3><p>La primera reprogramación no genera penalización, siempre que se solicite con más de 24 horas antes de la cita.</p><span class="fee">Primera ocasión: gratis</span></article>
-    <article class="rule"><div class="num">Cambios posteriores</div><h3>Segunda reprogramación o posteriores</h3><p>Por cada reprogramación a partir de la segunda, se aplicará un cargo equivalente al 20% del precio total del servicio.</p><span class="fee">20% del servicio</span></article>
-  </div>
-  <p class="small">Los cambios de fecha y horario están sujetos a disponibilidad. La reprogramación debe solicitarse directamente con recepción.</p>
-</section>
-<section class="section">
-  <h2>03. Cancelaciones e inasistencias</h2>
-  <div class="rule">
-    <div class="num">Cancelación el mismo día / No show</div>
-    <h3>Cancelación el día de la cita o no presentarse</h3>
-    <p>Cuando la clienta cancele el servicio el mismo día de la cita o no se presente sin aviso, se retendrá el 100% del apartado realizado para esa reservación, conforme a las condiciones previamente informadas y aceptadas.</p>
-    <span class="fee">Retención del 100% del apartado</span>
-  </div>
-</section>
-<section class="section">
-  <h2>04. Consideraciones generales</h2>
-  <ul class="plain">
-    <li>Los porcentajes indicados se calculan sobre el precio total del servicio reservado, salvo la cancelación el mismo día o inasistencia, cuya consecuencia se refiere al apartado.</li>
-    <li>Los cargos y condiciones aplicables deben comunicarse de forma clara antes de confirmar la reservación.</li>
-    <li>Si Total Beauty necesita modificar o cancelar una cita, se informará a la clienta y se ofrecerá una alternativa razonable, respetando sus derechos como consumidora.</li>
-    <li>Cualquier situación extraordinaria podrá revisarse directamente con la administración.</li>
-    <li>La aceptación de esta política no limita los derechos que reconoce la legislación de protección al consumidor.</li>
-  </ul>
-</section>
-<section class="accept">
-  <h2>Confirmación de conocimiento</h2>
-  <p>Este apartado es informativo. Marcar la casilla permite confirmar que la persona ha leído la política; esta página por sí sola no registra ni acredita una aceptación contractual.</p>
-  <label class="check"><input type="checkbox" id="agree"><span>He leído y comprendido la Política de citas de Total Beauty Salón y Academia, y conozco las condiciones de puntualidad, reprogramación, cancelación y apartado.</span></label>
-  <button class="btn" id="copyBtn" type="button" disabled>Copiar confirmación</button>
-  <div class="status" id="status" role="status" aria-live="polite"></div>
-</section>
-<footer class="foot"><strong>TOTAL BEAUTY</strong> SALÓN Y ACADEMIA<br>Gracias por su preferencia.<br><span class="small">Política de atención y reservaciones</span></footer>
+
+  <section class="section" id="puntualidad">
+    <div class="section-head">
+      <h2>01. Puntualidad</h2>
+      <p class="section-intro">Le solicitamos presentarse a la hora indicada en su confirmación.</p>
+    </div>
+    <div class="rules cols-3">
+      <article class="rule">
+        <div class="num">Tolerancia</div>
+        <h3>Retraso de 1 a 10 minutos</h3>
+        <p>Se conserva la cita y no se genera penalización.</p>
+        <span class="fee is-ok">Sin penalización</span>
+      </article>
+      <article class="rule">
+        <div class="num">Retraso moderado</div>
+        <h3>Retraso de 11 a 15 minutos</h3>
+        <p>Se aplicará un cargo equivalente al 15% del precio total del servicio reservado.</p>
+        <span class="fee">15% del servicio</span>
+      </article>
+      <article class="rule">
+        <div class="num">Retraso mayor</div>
+        <h3>Más de 15 minutos</h3>
+        <p>La cita deberá reprogramarse, de acuerdo con la disponibilidad del salón. Se aplicará un cargo equivalente al 17% del precio total del servicio reservado.</p>
+        <span class="fee is-alert">17% del servicio</span>
+      </article>
+    </div>
+  </section>
+
+  <section class="section" id="reprogramaciones">
+    <div class="section-head">
+      <h2>02. Reprogramaciones</h2>
+      <p class="section-intro">Solicita cualquier cambio directamente con recepción.</p>
+    </div>
+    <div class="rules">
+      <article class="rule">
+        <div class="num">Primer cambio</div>
+        <h3>Con más de 24 horas de anticipación</h3>
+        <p>La primera reprogramación no genera penalización, siempre que se solicite con más de 24 horas antes de la cita.</p>
+        <span class="fee is-ok">Primera ocasión: gratis</span>
+      </article>
+      <article class="rule">
+        <div class="num">Cambios posteriores</div>
+        <h3>Segunda reprogramación o posteriores</h3>
+        <p>Por cada reprogramación a partir de la segunda, se aplicará un cargo equivalente al 20% del precio total del servicio.</p>
+        <span class="fee is-alert">20% del servicio</span>
+      </article>
+    </div>
+    <p class="small">Los cambios de fecha y horario están sujetos a disponibilidad. La reprogramación debe solicitarse directamente con recepción.</p>
+  </section>
+
+  <section class="section" id="cancelaciones">
+    <div class="section-head">
+      <h2>03. Cancelaciones e inasistencias</h2>
+      <p class="section-intro">Cuidado de espacios reservados en agenda.</p>
+    </div>
+    <article class="rule">
+      <div class="num">Cancelación el mismo día / No show</div>
+      <h3>Cancelación el día de la cita o no presentarse</h3>
+      <p>Cuando la clienta cancele el servicio el mismo día de la cita o no se presente sin aviso, se retendrá el 100% del apartado realizado para esa reservación, conforme a las condiciones previamente informadas y aceptadas.</p>
+      <span class="fee is-alert">Retención del 100% del apartado</span>
+    </article>
+  </section>
+
+  <section class="section" id="generales">
+    <div class="section-head">
+      <h2>04. Consideraciones generales</h2>
+    </div>
+    <div class="general-box">
+      <ul class="plain">
+        <li>Los porcentajes indicados se calculan sobre el precio total del servicio reservado, salvo la cancelación el mismo día o inasistencia, cuya consecuencia se refiere al apartado.</li>
+        <li>Los cargos y condiciones aplicables deben comunicarse de forma clara antes de confirmar la reservación.</li>
+        <li>Si Total Beauty necesita modificar o cancelar una cita, se informará a la clienta y se ofrecerá una alternativa razonable, respetando sus derechos como consumidora.</li>
+        <li>Cualquier situación extraordinaria podrá revisarse directamente con la administración.</li>
+        <li>La aceptación de esta política no limita los derechos que reconoce la legislación de protección al consumidor.</li>
+      </ul>
+    </div>
+  </section>
+
+  <footer class="foot">
+    <div class="foot-logo">
+      <img src="imagenes/logo.png" alt="Total Beauty" onerror="this.parentElement.style.display='none'">
+    </div>
+    <strong>TOTAL BEAUTY</strong>
+    SALÓN Y ACADEMIA<br>
+    Gracias por su preferencia.<br>
+    <span class="small">Política de atención y reservaciones</span>
+  </footer>
 </main>
-<script>
-const check=document.getElementById('agree');const btn=document.getElementById('copyBtn');const status=document.getElementById('status');
-check.addEventListener('change',()=>{btn.disabled=!check.checked;status.textContent='';});
-btn.addEventListener('click',async()=>{const msg='Confirmo que he leído y comprendido la Política de citas de Total Beauty Salón y Academia, incluyendo las condiciones de puntualidad, reprogramación, cancelación y apartado.';try{await navigator.clipboard.writeText(msg);status.textContent='Confirmación copiada. Puede pegarla en su conversación con recepción.';}catch(e){status.textContent=msg;}});
-</script>
 </body>
 </html>
