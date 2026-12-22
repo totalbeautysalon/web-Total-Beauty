@@ -294,82 +294,117 @@
             <!-- Left: Crear Apartado -->
             <aside class="card apartados-builder">
               <div class="ticket-header">
-                <h2>Nuevo Apartado</h2>
+                <div>
+                  <h2>Nuevo Apartado</h2>
+                  <span style="font-size:11.5px; color:var(--text-secondary);">Agenda con disponibilidad real por especialista y duración</span>
+                </div>
                 <span class="badge badge-station">Kubo App</span>
               </div>
 
               <div class="apartados-builder-body">
-                <div class="ticket-meta-grid">
-                  <div class="form-group">
-                    <label class="form-label" for="apt-client">Nombre</label>
-                    <input type="text" class="form-control" id="apt-client" placeholder="(solo el nombre) Ej. Sofía" autocomplete="off" />
-                  </div><br>
-                  <div class="form-group">
-                    <label class="form-label" for="apt-phone">Número de teléfono</label>
-                    <input type="tel" class="form-control tabular" id="apt-phone" placeholder="Ej. 5512345678" autocomplete="off" />
+                <!-- Paso 1: Datos de la clienta -->
+                <div class="apt-step-card">
+                  <div class="apt-step-header">
+                    <span class="apt-step-num">1</span>
+                    <strong>Datos de la Clienta</strong>
+                  </div>
+                  <div class="apt-fields-2col">
+                    <div class="form-group">
+                      <label class="form-label" for="apt-client">Nombre y apellido</label>
+                      <input type="text" class="form-control" id="apt-client" placeholder="Ej. Sofía Martínez" autocomplete="off" />
+                    </div>
+                    <div class="form-group">
+                      <label class="form-label" for="apt-phone">Número de WhatsApp</label>
+                      <input type="tel" class="form-control tabular" id="apt-phone" placeholder="Ej. 5512345678" autocomplete="off" />
+                    </div>
                   </div>
                 </div>
-<br>
-                <div class="apt-add-service-box">
-                  <span class="coupon-title" style="text-align: center;">Agregar servicios</span>
-                  <div class="apt-add-grid">
-                    <div class="form-group" style="grid-column: 1 / -1;"><br>
-                      <div class="search-box" style="width: 100%;">
-                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                          <circle cx="11" cy="11" r="8" />
-                          <path d="m21 21-4.3-4.3" />
-                        </svg>
-                        <input type="text" class="form-control" id="apt-service-search" placeholder="Buscar servicio por nombre o estación..." autocomplete="off" />
-                      </div>
-                    </div>
-                    <div class="form-group" style="grid-column: 1 / -1;">
-                      <label class="form-label" for="apt-service-select" style="text-align: center;">Servicio</label>
-                      <select class="form-control" id="apt-service-select"></select>
-                    </div>
-                    <div class="form-group">
-                      <label class="form-label" for="apt-service-date" style="text-align: center;">Día</label>
-                      <input type="date" class="form-control tabular" id="apt-service-date" />
-                    </div>
-                    <div class="form-group">
-                      <label class="form-label" for="apt-service-time" style="text-align: center;">Hora</label>
-                      <input type="time" class="form-control tabular" id="apt-service-time" />
-                    </div><br></div>
-                    <button type="button" class="btn btn-secondary" id="btn-apt-add-service" style="height: 35px; width: 100%;">+ Agregar</button>
-                  
-                </div>
 
-                <div class="apt-draft-list" id="apt-draft-items">
-                  <!-- Populated dynamically -->
-                </div><br>
-<hr><br>
-                <div class="ticket-meta-grid">
-                  <div class="form-group" style="margin-bottom: 10px;">
+                <!-- Paso 2: Agregar servicios (Especialista -> Buscador/Servicio -> Día/Horarios disponibles) -->
+                <div class="apt-step-card apt-add-service-box">
+                  <div class="apt-step-header">
+                    <span class="apt-step-num">2</span>
+                    <strong>Agregar Servicios</strong>
+                  </div>
+
+                  <div class="form-group">
                     <label class="form-label" for="apt-specialist-select">Especialista asignada</label>
                     <select class="form-control" id="apt-specialist-select">
                       <option value="">— Seleccionar especialista —</option>
                     </select>
                   </div>
-                  <div class="apt-add-grid">
+
                   <div class="form-group">
-                    <label class="form-label" for="apt-deposit-input">Anticipo ($ con el que aparta)</label>
-                    <input type="number" class="form-control tabular" id="apt-deposit-input" min="50" step="0.01" placeholder="Mínimo 50.00" />
+                    <label class="form-label" for="apt-service-search">Buscar y elegir servicio</label>
+                    <div class="search-box" style="width: 100%; margin-bottom: 6px;">
+                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                        <circle cx="11" cy="11" r="8" />
+                        <path d="m21 21-4.3-4.3" />
+                      </svg>
+                      <input type="text" class="form-control" id="apt-service-search" placeholder="Buscar servicio por nombre o estación..." autocomplete="off" />
+                    </div>
+                    <select class="form-control" id="apt-service-select"></select>
                   </div>
-                  <div class="form-group">
-                    <label class="form-label" for="apt-deposit-method">Método del anticipo</label>
-                    <select class="form-control" id="apt-deposit-method">
-                      <option value="Efectivo">Efectivo</option>
-                      <option value="Tarjeta">Tarjeta</option>
-                      <option value="Transferencia">Transferencia</option>
-                      <option value="Aplazo">Aplazo</option>
-                      <option value="Tarjeta Digital de Regalo">Tarjeta Digital de Regalo</option>
-                    </select>
+
+                  <div class="apt-fields-2col">
+                    <div class="form-group">
+                      <label class="form-label" for="apt-service-date">Día</label>
+                      <input type="date" class="form-control tabular" id="apt-service-date" />
+                    </div>
+                    <div class="form-group">
+                      <label class="form-label" for="apt-service-time">Hora disponible</label>
+                      <select class="form-control tabular" id="apt-service-time"></select>
+                    </div>
                   </div>
+
+                  <div class="apt-availability-box" id="apt-availability-hint">
+                    Selecciona especialista, servicio y día para ver los horarios disponibles.
+                  </div>
+                  <div class="apt-time-slots-grid" id="apt-time-slots-pills"></div>
+
+                  <button type="button" class="btn btn-secondary" id="btn-apt-add-service" style="width: 100%;">
+                    + Agregar Servicio a la Cita
+                  </button>
+                </div>
+
+                <!-- Paso 3: Servicios agregados a la cita -->
+                <div class="apt-step-card">
+                  <div class="apt-step-header">
+                    <span class="apt-step-num">3</span>
+                    <strong>Servicios Agregados</strong>
+                  </div>
+                  <div class="apt-draft-list" id="apt-draft-items">
+                    <!-- Populated dynamically -->
+                  </div>
+                </div>
+
+                <!-- Paso 4: Anticipo y método -->
+                <div class="apt-step-card">
+                  <div class="apt-step-header">
+                    <span class="apt-step-num">4</span>
+                    <strong>Anticipo y Método de Pago</strong>
+                  </div>
+                  <div class="apt-fields-2col">
+                    <div class="form-group">
+                      <label class="form-label" for="apt-deposit-input">Anticipo ($ con el que aparta)</label>
+                      <input type="number" class="form-control tabular" id="apt-deposit-input" min="50" step="0.01" placeholder="Mínimo 50.00" />
+                    </div>
+                    <div class="form-group">
+                      <label class="form-label" for="apt-deposit-method">Método del anticipo</label>
+                      <select class="form-control" id="apt-deposit-method">
+                        <option value="Efectivo">Efectivo</option>
+                        <option value="Tarjeta">Tarjeta</option>
+                        <option value="Transferencia">Transferencia</option>
+                        <option value="Aplazo">Aplazo</option>
+                        <option value="Tarjeta Digital de Regalo">Tarjeta Digital de Regalo</option>
+                      </select>
+                    </div>
                   </div>
                   <div id="apt-giftcard-box" style="display:none; padding:12px; border-radius:12px; border:1px solid rgba(184,134,75,0.42); background:rgba(244,211,139,0.1); margin-top:8px;">
                     <label class="form-label" for="apt-giftcard-code" style="margin-bottom:6px;">Código Tarjeta Digital de Regalo (12 dígitos)</label>
                     <input type="text" class="form-control tabular" id="apt-giftcard-code" placeholder="Ej. 4829 1048 5732" maxlength="16" autocomplete="off" style="letter-spacing:0.08em; font-weight:700;" />
                     <div id="apt-giftcard-status" style="margin-top:6px; font-size:12px; font-weight:600; color:var(--text-secondary);">Ingresa los 12 dígitos de la tarjeta para validar su saldo.</div>
-                  </div><br>
+                  </div>
                 </div>
 
                 <div class="apt-calendar-guests" style="display: none;">
@@ -611,6 +646,20 @@
                 <div class="form-group">
                   <label class="form-label" for="service-salon-price-input">Precio del salón</label>
                   <input type="number" class="form-control tabular" id="service-salon-price-input" min="0" step="0.01" placeholder="0.00" required />
+                </div>
+                <div class="form-group">
+                  <label class="form-label" for="service-duration-input">Tiempo estimado del servicio (min)</label>
+                  <input type="number" class="form-control tabular" id="service-duration-input" min="15" max="600" step="5" value="60" placeholder="60" list="service-duration-presets" required />
+                  <datalist id="service-duration-presets">
+                    <option value="30"></option>
+                    <option value="45"></option>
+                    <option value="60"></option>
+                    <option value="90"></option>
+                    <option value="120"></option>
+                    <option value="150"></option>
+                    <option value="180"></option>
+                    <option value="240"></option>
+                  </datalist>
                 </div>
                 <button type="submit" class="btn btn-primary" id="btn-submit-service">Agregar</button>
               </div>

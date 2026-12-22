@@ -481,13 +481,13 @@
       <!-- Búsqueda cuando el enlace está incompleto o sin folio -->
       <section class="rf-search-card" id="rf-search-stage" hidden>
         <h2>Busca tu Cita</h2>
-        <p>Ingresa tu <strong>folio de 5 caracteres</strong> que enviamos en tu confirmación de WhatsApp para cargar los datos de tu cita y subir tus 2 fotos.</p>
+        <p>Ingresa tu <strong>folio de 5 caracteres</strong> en <strong>MAYÚSCULAS</strong> (combinación de letras y números, ej. <strong>K7M2P</strong>) que enviamos en tu confirmación de WhatsApp.</p>
         <form id="rf-search-form" novalidate>
           <input
             type="text"
             class="rf-folio-input"
             id="rf-folio-search-input"
-            maxlength="12"
+            maxlength="5"
             placeholder="Ej. K7M2P"
             autocomplete="off"
             autocapitalize="characters"
@@ -664,39 +664,27 @@
       }
 
       function normalizeFolioInput(val) {
-        return String(val || '').trim().toUpperCase().replace(/[^A-Z0-9-]/g, '');
+        return String(val || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 5);
+      }
+
+      function isValidRandomClientFolio(val) {
+        const s = String(val || '').trim().toUpperCase();
+        return /^[A-Z0-9]{5}$/.test(s) && /[A-Z]/.test(s) && /[0-9]/.test(s);
       }
 
       function getRecordClientFolio(rec) {
         if (!rec) return '';
-        if (rec.clientFolio) return String(rec.clientFolio).trim().toUpperCase();
-        if (rec.folio5) return String(rec.folio5).trim().toUpperCase();
-        if (rec.folio != null && Number.isFinite(Number(rec.folio))) {
-          return String(rec.folio).padStart(5, '0');
-        }
-        return '';
+        const raw = normalizeFolioInput(rec.clientFolio || rec.folio5 || '');
+        return isValidRandomClientFolio(raw) ? raw : '';
       }
 
       function doesRecordMatchFolio(rec, queryRaw) {
         if (!rec || !queryRaw) return false;
         const q = normalizeFolioInput(queryRaw);
-        const qClean = q.replace(/-/g, '');
-        if (!qClean) return false;
+        if (!isValidRandomClientFolio(q)) return false;
 
-        const cFolio = normalizeFolioInput(rec.clientFolio || rec.folio5 || '').replace(/-/g, '');
-        if (cFolio && (cFolio === qClean)) return true;
-
-        if (rec.folio != null && Number.isFinite(Number(rec.folio))) {
-          const numStr = String(Number(rec.folio));
-          const pad5 = numStr.padStart(5, '0');
-          const apt4 = `APT${numStr.padStart(4, '0')}`;
-          const a4 = `A${numStr.padStart(4, '0')}`;
-          if (qClean === pad5 || qClean === apt4 || qClean === a4) return true;
-        }
-
-        const fLabel = normalizeFolioInput(rec.folioLabel || '').replace(/-/g, '');
-        if (fLabel && fLabel === qClean) return true;
-        return false;
+        const cFolio = getRecordClientFolio(rec);
+        return Boolean(cFolio && cFolio === q);
       }
 
       function formatDateReadable(dateKey) {
@@ -1038,9 +1026,12 @@
 
       async function handleFolioSearchSubmit(e) {
         if (e && typeof e.preventDefault === 'function') e.preventDefault();
-        const code = normalizeFolioInput(searchInput ? searchInput.value : '').replace(/-/g, '');
-        if (!code || code.length < 4) {
-          if (searchStatusEl) searchStatusEl.textContent = 'Ingresa tu folio de 5 caracteres (ejemplo: K7M2P).';
+        const code = normalizeFolioInput(searchInput ? searchInput.value : '');
+        if (searchInput) searchInput.value = code;
+        if (!isValidRandomClientFolio(code)) {
+          if (searchStatusEl) {
+            searchStatusEl.textContent = 'Ingresa tu folio de 5 caracteres en MAYÚSCULAS combinando letras y números (ejemplo: K7M2P).';
+          }
           return;
         }
         if (searchBtn) {
@@ -1237,9 +1228,24 @@
       }
 
       if (searchInput) {
+        const enforceUpperAlnum = () => {
+          const cleaned = normalizeFolioInput(searchInput.value);
+          if (searchInput.value !== cleaned) searchInput.value = cleaned;
+        };
+        searchInput.addEventListener('keypress', (ev) => {
+          if (ev.ctrlKey || ev.metaKey || ev.altKey) return;
+          const k = ev.key || '';
+          if (k.length === 1 && !/^[a-zA-Z0-9]$/.test(k) && typeof ev.preventDefault === 'function') {
+            ev.preventDefault();
+          }
+        });
         searchInput.addEventListener('input', () => {
-          searchInput.value = normalizeFolioInput(searchInput.value);
+          enforceUpperAlnum();
           if (searchStatusEl && searchStatusEl.textContent) searchStatusEl.textContent = '';
+        });
+        searchInput.addEventListener('change', enforceUpperAlnum);
+        searchInput.addEventListener('paste', () => {
+          setTimeout(enforceUpperAlnum, 0);
         });
       }
       if (searchForm) searchForm.addEventListener('submit', handleFolioSearchSubmit);
@@ -1267,6 +1273,8 @@
       window.TBRefFoto = {
         extractMetaInfo,
         getServicePhotoGuidance,
+        normalizeFolioInput,
+        isValidRandomClientFolio,
         doesRecordMatchFolio,
         handleFolioSearchSubmit,
         setTestImages(curUrl, refUrl) {

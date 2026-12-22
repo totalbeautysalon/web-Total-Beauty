@@ -356,8 +356,8 @@
       btn.type = 'button';
       btn.className = btnConfig.className || 'btn btn-secondary';
       btn.textContent = btnConfig.label;
-      btn.addEventListener('click', () => {
-        if (btnConfig.onClick) btnConfig.onClick();
+      btn.addEventListener('click', async () => {
+        if (btnConfig.onClick) await btnConfig.onClick();
         if (btnConfig.closeOnClick !== false) closeModal();
       });
       modalFooterEl.appendChild(btn);
@@ -2742,12 +2742,12 @@
     const uniqueSlots = new Set(sorted.map((i) => `${i.date} ${i.time}`));
 
     const linksHtml = [
-      `<a class="btn btn-secondary btn-sm" href="${escapeHtml(buildInternalCalendarUrl(apartado))}">📅 Ver o Reagendar en Agenda Total Beauty</a>`,
+      `<a class="btn btn-secondary btn-sm" href="${escapeHtml(buildInternalCalendarUrl(apartado))}" target="_blank" rel="noopener">📅 Ver o Reagendar en Agenda Total Beauty</a>`,
       `<a class="btn btn-secondary btn-sm" href="https://wa.me/?text=${encodeURIComponent(buildApartadoBlockMessage(apartado))}" target="_blank" rel="noopener">📲 Enviar Bloque Apartado WA</a>`,
       ...(uniqueSlots.size > 1
         ? sorted.map(
             (item) =>
-              `<a class="btn btn-secondary btn-sm" href="${escapeHtml(buildInternalCalendarUrl(apartado, item))}">📅 ${escapeHtml(item.name)} (${escapeHtml(item.date)} ${escapeHtml(item.time)})</a>`
+              `<a class="btn btn-secondary btn-sm" href="${escapeHtml(buildInternalCalendarUrl(apartado, item))}" target="_blank" rel="noopener">📅 ${escapeHtml(item.name)} (${escapeHtml(item.date)} ${escapeHtml(item.time)})</a>`
           )
         : []),
     ].join('');
@@ -2759,6 +2759,38 @@
     statusEl.className = 'receipt-status-pill';
     statusEl.textContent = 'Generando captura del ticket de cita...';
     document.getElementById('receipt-modal').classList.add('open');
+  }
+
+  async function dispatchApartadoTicketComprobante(apartado, toastMsg = '') {
+    if (!apartado) return;
+    openApartadoReceiptModal(apartado);
+    if (toastMsg) showToast(toastMsg, 'success');
+
+    const statusEl = document.getElementById('receipt-clipboard-status');
+    try {
+      const blob = await renderApartadoToCanvasBlob(apartado);
+      currentReceiptBlob = blob;
+      const copyRes = await copyBlobToClipboard(blob);
+      if (statusEl) {
+        if (copyRes.ok) {
+          statusEl.className = 'receipt-status-pill';
+          statusEl.textContent = '✓ Ticket copiado. En WhatsApp presiona Ctrl+V (Pegar) para enviarlo.';
+        } else {
+          statusEl.className = 'receipt-status-pill warning';
+          statusEl.textContent = 'Usa "Copiar Imagen" o "Descargar PNG" para pegar el comprobante en WhatsApp.';
+        }
+      }
+    } catch {
+      if (statusEl) {
+        statusEl.className = 'receipt-status-pill warning';
+        statusEl.textContent = 'Vista previa lista. Usa los botones debajo para copiar o descargar.';
+      }
+    }
+
+    const waWin = window.open(buildApartadoWhatsappUrl(apartado), '_blank', 'noopener');
+    if (!waWin) {
+      showToast('Si el navegador bloqueó la pestaña de WhatsApp, usa el botón "Abrir WhatsApp" en el ticket.', 'info');
+    }
   }
 
   function closeReceiptModal() {
@@ -2999,6 +3031,7 @@
       }));
       state.retoques.unshift({
         id: generateId('ret'),
+        clientFolio: generateFiveCharClientFolio(state.apartados),
         saleId: newSale.id,
         folio: newSale.folio,
         clientName,
@@ -3085,32 +3118,83 @@
     return `APT-${String(folio).padStart(4, '0')}`;
   }
 
-  const CLIENT_FOLIO_CHARS = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ';
+  const CLIENT_FOLIO_LETTERS = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
+  const CLIENT_FOLIO_DIGITS = '23456789';
+  const CLIENT_FOLIO_ALL = CLIENT_FOLIO_LETTERS + CLIENT_FOLIO_DIGITS;
+
+  function isValidRandomClientFolio(val) {
+    const s = String(val || '').trim().toUpperCase();
+    return /^[A-Z0-9]{5}$/.test(s) && /[A-Z]/.test(s) && /[0-9]/.test(s);
+  }
+
+  function collectUsedClientFolios(extraList = []) {
+    const used = new Set();
+    const pushList = (list) => {
+      (Array.isArray(list) ? list : []).forEach((item) => {
+        if (!item) return;
+        const code = String(item.clientFolio || item.folio5 || '').trim().toUpperCase();
+        if (isValidRandomClientFolio(code)) used.add(code);
+      });
+    };
+    pushList(extraList);
+    pushList(state.apartados);
+    pushList(state.retoques);
+    try {
+      [STORAGE_KEYS.apartados, STORAGE_KEYS.retoques, 'tb_calendar_events'].forEach((k) => {
+        const raw = localStorage.getItem(k);
+        if (raw) pushList(JSON.parse(raw));
+      });
+    } catch {
+      // Ignore storage parse issues
+    }
+    return used;
+  }
 
   function generateFiveCharClientFolio(existingList = state.apartados) {
-    const used = new Set(
-      (Array.isArray(existingList) ? existingList : [])
-        .map((a) => String((a && (a.clientFolio || a.folio5)) || '').trim().toUpperCase())
-        .filter(Boolean)
-    );
-    for (let attempt = 0; attempt < 80; attempt += 1) {
-      let code = '';
-      for (let i = 0; i < 5; i += 1) {
-        code += CLIENT_FOLIO_CHARS[Math.floor(Math.random() * CLIENT_FOLIO_CHARS.length)];
+    const used = collectUsedClientFolios(existingList);
+    const pick = (pool) => pool[Math.floor(Math.random() * pool.length)];
+
+    for (let attempt = 0; attempt < 400; attempt += 1) {
+      const chars = [
+        pick(CLIENT_FOLIO_LETTERS),
+        pick(CLIENT_FOLIO_LETTERS),
+        pick(CLIENT_FOLIO_DIGITS),
+        pick(CLIENT_FOLIO_DIGITS),
+        pick(CLIENT_FOLIO_ALL),
+      ];
+      for (let i = chars.length - 1; i > 0; i -= 1) {
+        const j = Math.floor(Math.random() * (i + 1));
+        const tmp = chars[i];
+        chars[i] = chars[j];
+        chars[j] = tmp;
       }
-      if (!used.has(code)) return code;
+      const code = chars.join('');
+      if (isValidRandomClientFolio(code) && !used.has(code)) return code;
     }
-    return `A${Date.now().toString(36).toUpperCase().slice(-4)}`;
+
+    let suffix = 2;
+    while (suffix < 99) {
+      const candidate = `${pick(CLIENT_FOLIO_LETTERS)}${pick(CLIENT_FOLIO_LETTERS)}${pick(CLIENT_FOLIO_LETTERS)}${String(suffix).padStart(2, '0')}`;
+      if (!used.has(candidate)) return candidate;
+      suffix += 1;
+    }
+    return `${pick(CLIENT_FOLIO_LETTERS)}${pick(CLIENT_FOLIO_DIGITS)}${Date.now().toString(36).toUpperCase().replace(/[^A-Z]/g, 'K').slice(-2)}${pick(CLIENT_FOLIO_DIGITS)}`;
   }
 
   function getApartadoClientFolio(apartado) {
     if (!apartado) return '';
     const existing = String(apartado.clientFolio || apartado.folio5 || '').trim().toUpperCase();
-    if (existing.length === 5) return existing;
-    if (apartado.folio != null && Number.isFinite(Number(apartado.folio))) {
-      return String(apartado.folio).padStart(5, '0');
+    if (isValidRandomClientFolio(existing)) return existing;
+    const assigned = generateFiveCharClientFolio(state.apartados);
+    apartado.clientFolio = assigned;
+    try {
+      if (Array.isArray(state.apartados) && state.apartados.some((a) => a && a.id === apartado.id)) {
+        saveCollectionLocal(STORAGE_KEYS.apartados, state.apartados);
+      }
+    } catch {
+      // Ignore storage persistence errors
     }
-    return '00001';
+    return assigned;
   }
 
   function resolvePublicPageRootUrl() {
@@ -3155,6 +3239,83 @@
     return q ? `calendario.html?${q}` : 'calendario.html';
   }
 
+  function getApartadoStatusMeta(apartado) {
+    if (!apartado) {
+      return {
+        kicker: 'COMPROBANTE DE APARTADO',
+        badgeLabel: 'Agendado',
+        colorHex: '#247a53',
+      };
+    }
+    const status = String(apartado.status || 'scheduled');
+    const rem = Math.max(0, Number(apartado.remaining || 0));
+    const payments = Array.isArray(apartado.payments) ? apartado.payments : [];
+    const arrived = Boolean(apartado.arrived) || status === 'arrived' || status === 'completed';
+
+    if (status === 'cancelled' || status === 'canceled') {
+      return {
+        kicker: 'CITA CANCELADA',
+        badgeLabel: 'Cancelado',
+        colorHex: '#9f1239',
+      };
+    }
+    if (status === 'completed') {
+      const vnt = apartado.saleFolio ? ` (${formatFolio(apartado.saleFolio)})` : '';
+      return {
+        kicker: 'LIQUIDACIÓN · SERVICIO COMPLETADO',
+        badgeLabel: `Liquidado · Servicio Completado${vnt}`,
+        colorHex: '#15803d',
+      };
+    }
+    if (rem <= 0.009 && Number(apartado.totalSale || 0) > 0) {
+      return {
+        kicker: 'APARTADO LIQUIDADO',
+        badgeLabel: arrived ? 'Liquidado · En Salón (Por Completar)' : 'Liquidado (100% Pagado)',
+        colorHex: '#15803d',
+      };
+    }
+    if (arrived) {
+      return {
+        kicker: payments.length > 1 ? 'COMPROBANTE DE ABONO' : 'ASISTENCIA CONFIRMADA',
+        badgeLabel: payments.length > 1 ? 'En Salón · Abono Registrado' : 'Ya vino · En Salón',
+        colorHex: '#0369a1',
+      };
+    }
+    if (payments.length > 1) {
+      return {
+        kicker: 'COMPROBANTE DE ABONO',
+        badgeLabel: 'Abono Registrado · Pendiente de Liquidar',
+        colorHex: '#b45309',
+      };
+    }
+    return {
+      kicker: 'CITA AGENDADA EXITOSAMENTE',
+      badgeLabel: 'Confirmada y Agendada',
+      colorHex: '#247a53',
+    };
+  }
+
+  function getApartadoPaymentsList(apartado) {
+    const raw = apartado && Array.isArray(apartado.payments) ? apartado.payments : [];
+    const rem = Math.max(0, Number((apartado && apartado.remaining) || 0));
+    const status = String((apartado && apartado.status) || 'scheduled');
+    return raw
+      .filter((p) => p && Number(p.amount || 0) > 0)
+      .map((p, idx, arr) => {
+        const isLast = idx === arr.length - 1;
+        const isLiquidacion = idx > 0 && isLast && (status === 'completed' || rem <= 0.009);
+        const typeLabel = idx === 0 ? 'Anticipo' : (isLiquidacion ? 'Liquidación' : `Abono #${idx}`);
+        const dateLabel = p.dateKey ? formatDateDMYKey(p.dateKey) : '—';
+        const methodLabel = String(p.method || 'Efectivo');
+        return {
+          typeLabel,
+          dateLabel,
+          methodLabel,
+          amount: Number(p.amount || 0),
+        };
+      });
+  }
+
   function buildApartadoWhatsappUrl(apartado) {
     const waNumber = normalizeWhatsappNumber(apartado.phone);
     const sorted = [...(apartado.items || [])].sort((a, b) => `${a.date} ${a.time}`.localeCompare(`${b.date} ${b.time}`));
@@ -3167,6 +3328,43 @@
     const clientFolio = getApartadoClientFolio(apartado);
     const refUrl = buildClientRefPhotoUrl(apartado, 0);
     const policyUrl = buildClientPolicyUrl();
+    const statusMeta = getApartadoStatusMeta(apartado);
+    const paymentsList = getApartadoPaymentsList(apartado);
+    const isUpdateReceipt =
+      apartado.status === 'completed' ||
+      apartado.status === 'arrived' ||
+      Boolean(apartado.arrived) ||
+      paymentsList.length > 1 ||
+      Number(apartado.remaining || 0) <= 0.009;
+
+    const historyLines = paymentsList.map(
+      (p) => `  • *${p.typeLabel}* (${p.dateLabel} · ${p.methodLabel}): ${formatMoney(p.amount)}`
+    );
+
+    if (isUpdateReceipt) {
+      const rem = Math.max(0, Number(apartado.remaining || 0));
+      const lines = [
+        `¡Hola ${apartado.client}! ✨ Te compartimos tu comprobante actualizado de *Total Beauty* (${formatApartadoFolio(apartado.folio)}).`,
+        ``,
+        `📌 *Status actual:* ${statusMeta.badgeLabel}`,
+        `🔖 *Folio de tu cita:* ${clientFolio}`,
+        serviciosDetalle ? `💅 *Servicio(s):* ${serviciosDetalle}` : '',
+        `💰 *Total de servicios:* ${formatMoney(apartado.totalSale)}`,
+        `✅ *Total abonado:* ${formatMoney(apartado.paidTotal)}`,
+        rem > 0.009 ? `💳 *Resta por pagar:* ${formatMoney(rem)}` : `🎉 *Saldo pendiente:* $0.00 (Liquidado)`,
+        historyLines.length > 0 ? `` : '',
+        historyLines.length > 0 ? `🧾 *Historial de pagos:*` : '',
+        ...historyLines,
+        apartado.status !== 'completed' ? `` : '',
+        apartado.status !== 'completed'
+          ? `📸 *Sube tus 2 fotos (estado actual y referencia)* con el folio *${clientFolio}* aquí:\n👉 ${refUrl}`
+          : '',
+        apartado.status !== 'completed'
+          ? `📋 *Política de Citas:* ${policyUrl}`
+          : `💖 ¡Muchas gracias por tu preferencia! Visita totalbeautysalon.com.mx`,
+      ];
+      return `https://wa.me/${waNumber}?text=${encodeURIComponent(lines.filter((l) => l !== '').join('\n'))}`;
+    }
 
     const message = [
       `¡Hola ${apartado.client}! ✨ Tu cita en *Total Beauty* ha sido confirmada.`,
@@ -3190,6 +3388,9 @@
 
   function renderApartadoReceiptHtml(apartado) {
     const sorted = [...apartado.items].sort((a, b) => `${a.date} ${a.time}`.localeCompare(`${b.date} ${b.time}`));
+    const statusMeta = getApartadoStatusMeta(apartado);
+    const paymentsList = getApartadoPaymentsList(apartado);
+    const remVal = Math.max(0, Number(apartado.remaining || 0));
     const itemsHtml = sorted
       .map(
         (item) => `
@@ -3204,13 +3405,34 @@
       )
       .join('');
 
+    const paymentsHtml =
+      paymentsList.length > 0
+        ? `
+          <div class="receipt-payments-history" style="margin:10px 0 12px; padding:10px 12px; border-radius:11px; background:#f8fafc; border:1.5px solid #e2e8f0;">
+            <div style="font-size:10.5px; font-weight:800; letter-spacing:0.05em; text-transform:uppercase; color:#475569; margin-bottom:6px;">
+              Historial de Pagos
+            </div>
+            ${paymentsList
+              .map(
+                (p) => `
+                  <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; font-size:12px; padding:4px 0; border-bottom:1px dashed #e2e8f0;">
+                    <span style="color:#334155;"><strong>${escapeHtml(p.typeLabel)}</strong> · ${escapeHtml(p.dateLabel)} (${escapeHtml(p.methodLabel)})</span>
+                    <strong class="tabular" style="color:#15803d;">${formatMoney(p.amount)}</strong>
+                  </div>
+                `
+              )
+              .join('')}
+          </div>
+        `
+        : '';
+
     return `
       <div class="receipt-hero">
         <div class="receipt-logo-wrap">
           <img src="imagenes/logo.png" alt="Total Beauty" onerror="this.style.display='none'; this.nextElementSibling.style.display='inline-flex';" />
           <span class="receipt-logo-fallback" style="display:none;">TB</span>
         </div>
-        <div class="receipt-kicker">Cita Agendada Exitosamente</div>
+        <div class="receipt-kicker">${escapeHtml(statusMeta.kicker)}</div>
         <div class="receipt-folio-row tabular">
           <span>Apartado ${formatApartadoFolio(apartado.folio)}</span>
           <span>·</span>
@@ -3239,8 +3461,8 @@
               : ''
           }
           <div class="receipt-client-field" ${apartado.specialistName ? '' : 'style="grid-column: 1 / -1;"'}>
-            <span>Estado de Cita</span>
-            <strong style="color: var(--success);">Confirmada y Agendada</strong>
+            <span>Status Actual</span>
+            <strong style="color: ${escapeHtml(statusMeta.colorHex)};">${escapeHtml(statusMeta.badgeLabel)}</strong>
           </div>
         </div>
 
@@ -3248,20 +3470,22 @@
           ${itemsHtml}
         </div>
 
+        ${paymentsHtml}
+
         <div class="ticket-summary">
           <div class="summary-row">
             <span>Total de Servicios</span>
             <strong class="tabular">${formatMoney(apartado.totalSale)}</strong>
           </div>
           <div class="summary-row">
-            <span>Anticipo / Abonado</span>
+            <span>Total Abonado / Pagado</span>
             <strong class="tabular" style="color: var(--success);">${formatMoney(apartado.paidTotal)}</strong>
           </div>
         </div>
 
         <div class="receipt-total-banner">
-          <span>Resta el día de tu cita</span>
-          <strong class="tabular">${formatMoney(apartado.remaining)}</strong>
+          <span>${remVal <= 0.009 ? 'Saldo Pendiente (Liquidado)' : 'Resta el día de tu cita'}</span>
+          <strong class="tabular" style="${remVal <= 0.009 ? 'color:var(--success);' : ''}">${formatMoney(remVal)}</strong>
         </div>
 
         <div class="receipt-arrival-alert" style="margin:12px 0 10px; padding:11px 13px; border-radius:11px; background:#fffbeb; border:2px solid #d97706; color:#78350f; text-align:center;">
@@ -3320,9 +3544,14 @@
       return { item, titleLines, rowHeight };
     });
 
+    const statusMeta = getApartadoStatusMeta(apartado);
+    const paymentsList = getApartadoPaymentsList(apartado);
+    const remVal = Math.max(0, Number(apartado.remaining || 0));
+
     const itemsTotalH = itemLayouts.reduce((sum, l) => sum + l.rowHeight + 8, 0);
     const heroH = 182;
     const clientBoxH = 104;
+    const historyBoxH = paymentsList.length > 0 ? 34 + paymentsList.length * 22 + 10 : 0;
     const summaryBoxH = 62;
     const remainingBoxH = 56;
     const arrivalNoticeBoxH = 64;
@@ -3335,6 +3564,7 @@
       clientBoxH +
       16 +
       itemsTotalH +
+      (historyBoxH > 0 ? historyBoxH + 12 : 0) +
       12 +
       summaryBoxH +
       10 +
@@ -3364,7 +3594,7 @@
       cx,
       heroH,
       logoImg,
-      'CITA AGENDADA EXITOSAMENTE',
+      statusMeta.kicker,
       `Apartado ${formatApartadoFolio(apartado.folio)}  ·  Folio: ${getApartadoClientFolio(apartado)}  ·  ${apartado.createdDateKey}`
     );
 
@@ -3381,7 +3611,7 @@
     ctx.font = '700 10px "Plus Jakarta Sans", "Segoe UI", sans-serif';
     ctx.fillText('CLIENTA', padX + 14, y + 22);
     ctx.fillText('TELÉFONO', padX + contentW / 2 + 6, y + 22);
-    ctx.fillText('ESTADO DE CITA', padX + 14, y + 66);
+    ctx.fillText('STATUS ACTUAL', padX + 14, y + 66);
     if (apartado.specialistName) {
       ctx.fillText('ESPECIALISTA', padX + contentW / 2 + 6, y + 66);
     }
@@ -3390,10 +3620,12 @@
     ctx.font = '600 13px "Plus Jakarta Sans", "Segoe UI", sans-serif';
     ctx.fillText(String(apartado.client || '').slice(0, 24), padX + 14, y + 40);
     ctx.fillText(String(apartado.phone || '').slice(0, 20), padX + contentW / 2 + 6, y + 40);
-    ctx.fillStyle = '#247a53';
-    ctx.fillText('Confirmada y Agendada', padX + 14, y + 84);
+    ctx.fillStyle = statusMeta.colorHex;
+    ctx.font = '700 12px "Plus Jakarta Sans", "Segoe UI", sans-serif';
+    ctx.fillText(String(statusMeta.badgeLabel).slice(0, 32), padX + 14, y + 84);
     if (apartado.specialistName) {
       ctx.fillStyle = '#1a161d';
+      ctx.font = '600 13px "Plus Jakarta Sans", "Segoe UI", sans-serif';
       ctx.fillText(String(apartado.specialistName).slice(0, 20), padX + contentW / 2 + 6, y + 84);
     }
 
@@ -3429,6 +3661,35 @@
       y += rowHeight + 8;
     });
 
+    if (historyBoxH > 0) {
+      y += 4;
+      drawRoundedRect(ctx, padX, y, contentW, historyBoxH, 10);
+      ctx.fillStyle = '#f8fafc';
+      ctx.fill();
+      ctx.strokeStyle = '#e2e8f0';
+      ctx.lineWidth = 1;
+      ctx.stroke();
+
+      ctx.textAlign = 'left';
+      ctx.fillStyle = '#475569';
+      ctx.font = '800 10px "Plus Jakarta Sans", "Segoe UI", sans-serif';
+      ctx.fillText('HISTORIAL DE PAGOS', padX + 14, y + 20);
+
+      paymentsList.forEach((p, idx) => {
+        const py = y + 40 + idx * 22;
+        ctx.textAlign = 'left';
+        ctx.fillStyle = '#334155';
+        ctx.font = '600 11px "Plus Jakarta Sans", "Segoe UI", sans-serif';
+        ctx.fillText(`${p.typeLabel} · ${p.dateLabel} (${p.methodLabel})`.slice(0, 40), padX + 14, py);
+
+        ctx.textAlign = 'right';
+        ctx.fillStyle = '#15803d';
+        ctx.font = '700 11.5px "Plus Jakarta Sans", "Segoe UI", sans-serif';
+        ctx.fillText(formatMoney(p.amount), width - padX - 14, py);
+      });
+      y += historyBoxH + 8;
+    }
+
     y += 6;
     drawRoundedRect(ctx, padX, y, contentW, summaryBoxH, 10);
     ctx.fillStyle = '#fbf9f6';
@@ -3440,7 +3701,7 @@
     ctx.fillStyle = '#5e5563';
     ctx.font = '600 12px "Plus Jakarta Sans", "Segoe UI", sans-serif';
     ctx.fillText('Total de Servicios', padX + 14, y + 24);
-    ctx.fillText('Anticipo / Abonado', padX + 14, y + 46);
+    ctx.fillText('Total Abonado / Pagado', padX + 14, y + 46);
 
     ctx.textAlign = 'right';
     ctx.fillStyle = '#1a161d';
@@ -3462,12 +3723,12 @@
     ctx.textAlign = 'left';
     ctx.fillStyle = '#5e5563';
     ctx.font = '700 12px "Plus Jakarta Sans", "Segoe UI", sans-serif';
-    ctx.fillText('RESTA EL DÍA DE TU CITA', padX + 16, y + 33);
+    ctx.fillText(remVal <= 0.009 ? 'SALDO PENDIENTE (LIQUIDADO)' : 'RESTA EL DÍA DE TU CITA', padX + 16, y + 33);
 
     ctx.textAlign = 'right';
-    ctx.fillStyle = '#a1723b';
+    ctx.fillStyle = remVal <= 0.009 ? '#15803d' : '#a1723b';
     ctx.font = '700 21px "Plus Jakarta Sans", "Segoe UI", sans-serif';
-    ctx.fillText(formatMoney(apartado.remaining), width - padX - 16, y + 36);
+    ctx.fillText(formatMoney(remVal), width - padX - 16, y + 36);
 
     y += remainingBoxH + 12;
     // Visible Reception Check-In Box
@@ -3584,10 +3845,250 @@
     }
   }
 
+  const DEFAULT_SERVICE_DURATION_MIN = 60;
+  const SALON_START_MIN = 9 * 60;
+  const SALON_LAST_START_MIN = 20 * 60 + 30;
+  const SALON_CLOSE_MAX_MIN = 22 * 60;
+  const SALON_SLOT_STEP_MIN = 30;
+
+  function getServiceDurationMinutes(service) {
+    const raw = Number(service && (service.estimatedDurationMinutes != null ? service.estimatedDurationMinutes : service.durationMinutes));
+    if (!Number.isFinite(raw) || raw < 10) return DEFAULT_SERVICE_DURATION_MIN;
+    return Math.min(600, Math.round(raw));
+  }
+
+  function getServiceDurationByIdOrName(serviceId, serviceName) {
+    const srv =
+      (serviceId && state.services.find((s) => String(s.id) === String(serviceId))) ||
+      (serviceName && state.services.find((s) => String(s.name || '').trim().toLowerCase() === String(serviceName).trim().toLowerCase())) ||
+      null;
+    return getServiceDurationMinutes(srv);
+  }
+
+  function parseHHMMToMinutes(timeStr) {
+    const parts = String(timeStr || '').trim().split(':');
+    if (parts.length < 2) return NaN;
+    const hh = parseInt(parts[0], 10);
+    const mm = parseInt(parts[1], 10);
+    if (!Number.isFinite(hh) || !Number.isFinite(mm) || hh < 0 || hh > 23 || mm < 0 || mm > 59) return NaN;
+    return hh * 60 + mm;
+  }
+
+  function formatMinutesToHHMM(totalMin) {
+    const hh = Math.floor(totalMin / 60);
+    const mm = totalMin % 60;
+    return `${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}`;
+  }
+
+  function getSpecialistIdentityKeys(specObj) {
+    if (!specObj) return { id: '', username: '', name: '' };
+    return {
+      id: String(specObj.id || specObj.userId || '').trim(),
+      username: String(specObj.username || '').trim().toLowerCase(),
+      name: String(specObj.name || specObj.username || '').trim().toLowerCase(),
+    };
+  }
+
+  function doesItemMatchSpecialist(item, parentRec, specKeys) {
+    if (!specKeys || (!specKeys.id && !specKeys.username && !specKeys.name)) return false;
+    const itemId = String((item && item.performedByUserId) || (parentRec && parentRec.specialistUserId) || '').trim();
+    const itemUser = String((item && item.performedByUsername) || (parentRec && parentRec.specialistUsername) || '').trim().toLowerCase();
+    const itemName = String((item && item.performedByName) || (parentRec && parentRec.specialistName) || '').trim().toLowerCase();
+    if (specKeys.id && itemId && specKeys.id === itemId) return true;
+    if (specKeys.username && itemUser && specKeys.username === itemUser) return true;
+    if (specKeys.name && itemName && specKeys.name === itemName) return true;
+    return false;
+  }
+
+  function getSpecialistBusyIntervals(specObj, dateKey, excludeDraftUid = '') {
+    const cleanDate = String(dateKey || '').slice(0, 10);
+    if (!cleanDate) return [];
+    const specKeys = getSpecialistIdentityKeys(specObj);
+    if (!specKeys.id && !specKeys.username && !specKeys.name) return [];
+
+    const busy = [];
+
+    // 1. Apartados registrados (activos/confirmados/en salón/completados no cancelados)
+    (Array.isArray(state.apartados) ? state.apartados : []).forEach((apt) => {
+      if (!apt) return;
+      const st = String(apt.status || 'scheduled').toLowerCase();
+      if (st === 'cancelled' || st === 'canceled' || st === 'rescheduled') return;
+      (Array.isArray(apt.items) ? apt.items : []).forEach((it) => {
+        if (!it || it.rescheduled) return;
+        if (String(it.date || '').slice(0, 10) !== cleanDate) return;
+        if (!doesItemMatchSpecialist(it, apt, specKeys)) return;
+        const startMin = parseHHMMToMinutes(it.time);
+        if (!Number.isFinite(startMin)) return;
+        const durMin = Number(it.durationMinutes) > 0
+          ? Number(it.durationMinutes)
+          : getServiceDurationByIdOrName(it.serviceId, it.name);
+        busy.push({
+          startMin,
+          endMin: startMin + durMin,
+          label: `${it.name || 'Cita'} (${formatTime12hAmPm(it.time)})`,
+        });
+      });
+    });
+
+    // 2. Servicios actualmente agregados en el borrador para la misma especialista y día
+    const globalSpecEl = document.getElementById('apt-specialist-select');
+    const globalSpecId = globalSpecEl ? String(globalSpecEl.value || '').trim() : '';
+    const performers = getSalonServicePerformers();
+    const globalSpecObj = performers.find((u) => String(u.id) === globalSpecId) || null;
+
+    (Array.isArray(state.apartadoDraftItems) ? state.apartadoDraftItems : []).forEach((draft) => {
+      if (!draft || (excludeDraftUid && String(draft.uid) === String(excludeDraftUid))) return;
+      if (String(draft.date || '').slice(0, 10) !== cleanDate) return;
+      const effParent = draft.performedByUserId ? null : (globalSpecObj ? {
+        specialistUserId: globalSpecObj.id,
+        specialistUsername: globalSpecObj.username,
+        specialistName: globalSpecObj.name || globalSpecObj.username,
+      } : null);
+      if (!doesItemMatchSpecialist(draft, effParent, specKeys)) return;
+      const startMin = parseHHMMToMinutes(draft.time);
+      if (!Number.isFinite(startMin)) return;
+      const durMin = Number(draft.durationMinutes) > 0
+        ? Number(draft.durationMinutes)
+        : getServiceDurationByIdOrName(draft.serviceId, draft.name);
+      busy.push({
+        startMin,
+        endMin: startMin + durMin,
+        label: `${draft.name || 'Servicio en borrador'} (${formatTime12hAmPm(draft.time)})`,
+      });
+    });
+
+    // 3. Eventos directos de calendario con especialista asignada
+    const calEvents = loadJson('tb_calendar_events', []);
+    (Array.isArray(calEvents) ? calEvents : []).forEach((ev) => {
+      if (!ev || String(ev.date || '').slice(0, 10) !== cleanDate) return;
+      const st = String(ev.status || 'confirmed').toLowerCase();
+      if (st === 'cancelled' || st === 'canceled' || st === 'rescheduled') return;
+      if (!doesItemMatchSpecialist(ev, ev, specKeys)) return;
+      const startMin = parseHHMMToMinutes(ev.time);
+      if (!Number.isFinite(startMin)) return;
+      const durMin = Number(ev.durationMinutes) > 0
+        ? Number(ev.durationMinutes)
+        : getServiceDurationByIdOrName(ev.serviceId, ev.service);
+      busy.push({
+        startMin,
+        endMin: startMin + durMin,
+        label: `${ev.service || 'Agenda'} (${formatTime12hAmPm(ev.time)})`,
+      });
+    });
+
+    return busy.sort((a, b) => a.startMin - b.startMin);
+  }
+
+  function hasIntervalOverlap(startMin, endMin, busyList) {
+    return (Array.isArray(busyList) ? busyList : []).some(
+      (b) => startMin < b.endMin && b.startMin < endMin
+    );
+  }
+
+  function getAvailableStartSlotsForSpecialist(specObj, dateKey, durationMinutes = DEFAULT_SERVICE_DURATION_MIN, excludeDraftUid = '') {
+    const dur = Math.max(15, Math.round(Number(durationMinutes) || DEFAULT_SERVICE_DURATION_MIN));
+    const busyIntervals = getSpecialistBusyIntervals(specObj, dateKey, excludeDraftUid);
+    const slots = [];
+    let hiddenCount = 0;
+
+    for (let m = SALON_START_MIN; m <= SALON_LAST_START_MIN; m += SALON_SLOT_STEP_MIN) {
+      const endM = m + dur;
+      if (endM > SALON_CLOSE_MAX_MIN) continue;
+      if (hasIntervalOverlap(m, endM, busyIntervals)) {
+        hiddenCount += 1;
+        continue;
+      }
+      const hhmm = formatMinutesToHHMM(m);
+      const endHhmm = formatMinutesToHHMM(endM);
+      slots.push({
+        value: hhmm,
+        label: formatTime12hAmPm(hhmm),
+        endTime: formatTime12hAmPm(endHhmm),
+      });
+    }
+
+    return { slots, busyIntervals, hiddenCount, durationMinutes: dur };
+  }
+
+  function getActiveAptSelectedSpecialist() {
+    const sel = document.getElementById('apt-specialist-select');
+    const specId = sel ? String(sel.value || '').trim() : '';
+    if (!specId) return null;
+    const performers = getSalonServicePerformers();
+    return performers.find((u) => String(u.id) === specId || String(u.username || '') === specId) || null;
+  }
+
+  function renderApartadosTimeOptions() {
+    const timeSelect = document.getElementById('apt-service-time');
+    const dateInput = document.getElementById('apt-service-date');
+    const serviceSelect = document.getElementById('apt-service-select');
+    const hintBox = document.getElementById('apt-availability-hint');
+    const pillsWrap = document.getElementById('apt-time-slots-pills');
+    const addBtn = document.getElementById('btn-apt-add-service');
+    if (!timeSelect) return;
+
+    const dateVal = (dateInput && dateInput.value) || getLocalDateKey(new Date());
+    if (dateInput && !dateInput.value) dateInput.value = dateVal;
+    const service = state.services.find((s) => s.id === (serviceSelect && serviceSelect.value)) || state.services[0] || null;
+    const durationMin = getServiceDurationMinutes(service);
+    const specObj = getActiveAptSelectedSpecialist();
+
+    const prevTime = String(timeSelect.value || '').trim();
+    const { slots, busyIntervals, hiddenCount } = getAvailableStartSlotsForSpecialist(specObj, dateVal, durationMin);
+
+    if (slots.length === 0) {
+      timeSelect.innerHTML = '<option value="">Sin horarios disponibles</option>';
+      timeSelect.value = '';
+      timeSelect.disabled = true;
+      if (addBtn) addBtn.disabled = true;
+      if (pillsWrap) pillsWrap.innerHTML = '';
+      if (hintBox) {
+        hintBox.classList.add('is-empty');
+        hintBox.textContent = specObj
+          ? `⚠️ ${specObj.name || specObj.username} no tiene horarios libres para ${durationMin} min el ${formatDateDMYKey(dateVal)}.`
+          : `⚠️ Sin horarios disponibles para duración de ${durationMin} min.`;
+      }
+      return;
+    }
+
+    timeSelect.disabled = false;
+    if (addBtn && state.services.length > 0) addBtn.disabled = false;
+
+    const chosenTime = slots.some((s) => s.value === prevTime) ? prevTime : slots[0].value;
+    timeSelect.innerHTML = slots
+      .map((s) => `<option value="${escapeHtml(s.value)}" ${s.value === chosenTime ? 'selected' : ''}>${escapeHtml(s.label)} (fin ${escapeHtml(s.endTime)})</option>`)
+      .join('');
+    timeSelect.value = chosenTime;
+
+    if (pillsWrap) {
+      pillsWrap.innerHTML = slots
+        .map(
+          (s) =>
+            `<button type="button" class="apt-time-pill ${s.value === chosenTime ? 'active' : ''}" data-pick-apt-time="${escapeHtml(s.value)}">${escapeHtml(s.label)}</button>`
+        )
+        .join('');
+    }
+
+    if (hintBox) {
+      hintBox.classList.remove('is-empty');
+      if (specObj) {
+        const specName = specObj.name || specObj.username;
+        const hiddenText = hiddenCount > 0
+          ? ` · ${hiddenCount} horario(s) ocupado(s) oculto(s)`
+          : ' · Agenda libre este día';
+        const busyNote = busyIntervals.length > 0 ? ` (${busyIntervals.length} cita(s) agendada(s))` : '';
+        hintBox.textContent = `⏱️ Duración: ${durationMin} min · ${specName}${hiddenText}${busyNote}.`;
+      } else {
+        hintBox.textContent = `⏱️ Duración estimada: ${durationMin} min · Selecciona una especialista arriba para filtrar sus horarios ocupados.`;
+      }
+    }
+  }
+
   function renderApartadosView() {
     renderApartadosCashBoxBanner();
-    renderApartadosServiceSelect();
     renderApartadosSpecialistSelect();
+    renderApartadosServiceSelect();
+    renderApartadosTimeOptions();
     renderApartadoDraftList();
     updateApartadoDraftTotals();
     syncPvManualVisitButton();
@@ -3599,19 +4100,19 @@
     const selectEl = document.getElementById('apt-service-select');
     const addBtn = document.getElementById('btn-apt-add-service');
     const dateInput = document.getElementById('apt-service-date');
-    const timeInput = document.getElementById('apt-service-time');
     const searchInput = document.getElementById('apt-service-search');
 
-    if (!dateInput.value) dateInput.value = getLocalDateKey(new Date());
-    if (!timeInput.value) timeInput.value = '10:00';
+    if (dateInput && !dateInput.value) dateInput.value = getLocalDateKey(new Date());
 
     if (state.services.length === 0) {
       selectEl.innerHTML = '<option value="">Primero registra servicios en Configuración</option>';
       selectEl.disabled = true;
       addBtn.disabled = true;
+      renderApartadosTimeOptions();
       return;
     }
 
+    const prevSelected = String(selectEl.value || '').trim();
     const query = (searchInput ? searchInput.value : '').trim().toLowerCase();
     const filtered = sortServicesList(
       state.services.filter((srv) => {
@@ -3624,25 +4125,31 @@
 
     if (filtered.length === 0) {
       selectEl.innerHTML = '<option value="">Sin coincidencias para la búsqueda</option>';
+      selectEl.value = '';
       selectEl.disabled = true;
       addBtn.disabled = true;
+      renderApartadosTimeOptions();
       return;
     }
 
+    const chosenId = filtered.some((s) => s.id === prevSelected) ? prevSelected : filtered[0].id;
     selectEl.disabled = false;
     addBtn.disabled = false;
     selectEl.innerHTML = filtered
       .map(
         (srv) =>
-          `<option value="${escapeHtml(srv.id)}">${escapeHtml(srv.name)} (${escapeHtml(getStationName(srv.stationId))}) — ${formatMoney(srv.salePrice)}</option>`
+          `<option value="${escapeHtml(srv.id)}" ${srv.id === chosenId ? 'selected' : ''}>${escapeHtml(srv.name)} (${escapeHtml(getStationName(srv.stationId))}) · ${getServiceDurationMinutes(srv)} min — ${formatMoney(srv.salePrice)}</option>`
       )
       .join('');
+    selectEl.value = chosenId;
+    renderApartadosTimeOptions();
   }
 
   function addServiceToApartadoDraft() {
     const serviceId = document.getElementById('apt-service-select').value;
     const dateVal = document.getElementById('apt-service-date').value;
     const timeVal = document.getElementById('apt-service-time').value;
+    const specObj = getActiveAptSelectedSpecialist();
 
     const service = state.services.find((s) => s.id === serviceId);
     if (!service) {
@@ -3650,8 +4157,22 @@
       return;
     }
     if (!dateVal || !timeVal) {
-      showToast('Indica el día y la hora para el servicio.', 'error');
+      showToast('No hay un horario disponible seleccionado para este servicio.', 'error');
       return;
+    }
+
+    const durationMinutes = getServiceDurationMinutes(service);
+    if (specObj) {
+      const startMin = parseHHMMToMinutes(timeVal);
+      const busy = getSpecialistBusyIntervals(specObj, dateVal);
+      if (Number.isFinite(startMin) && hasIntervalOverlap(startMin, startMin + durationMinutes, busy)) {
+        showToast(
+          `Ese horario choca con otra cita de ${specObj.name || specObj.username} (${durationMinutes} min). Elige un horario disponible.`,
+          'error'
+        );
+        renderApartadosTimeOptions();
+        return;
+      }
     }
 
     state.apartadoDraftItems.push({
@@ -3660,6 +4181,7 @@
       name: service.name,
       stationId: service.stationId,
       stationName: getStationName(service.stationId),
+      durationMinutes,
       originalSalePrice: Number(service.salePrice),
       originalSalonPrice: Number(service.salonPrice),
       salePrice: Number(service.salePrice),
@@ -3668,9 +4190,13 @@
       discountReason: '',
       date: dateVal,
       time: timeVal,
+      performedByUserId: specObj ? specObj.id : '',
+      performedByUsername: specObj ? specObj.username : '',
+      performedByName: specObj ? String(specObj.name || specObj.username || '').trim() : '',
     });
 
     renderApartadoDraftList();
+    renderApartadosTimeOptions();
     updateApartadoDraftTotals();
     syncPvManualVisitButton();
     syncRetroactiveSaleCardUi();
@@ -3730,21 +4256,46 @@
     const container = document.getElementById('apt-draft-items');
     if (state.apartadoDraftItems.length === 0) {
       container.innerHTML = `
-        <div class="empty-state" style="padding: 18px 14px;">
-          <p>Agrega arriba los servicios indicando el día y la hora de cada uno.</p>
+        <div class="empty-state" style="padding: 16px 14px;">
+          <p>Selecciona arriba la especialista, busca el servicio, elige un horario disponible y presiona <strong>+ Agregar Servicio a la Cita</strong>.</p>
         </div>
       `;
       return;
     }
 
+    const performers = getSalonServicePerformers()
+      .slice()
+      .sort((a, b) => String(a.name || a.username || '').localeCompare(String(b.name || b.username || ''), 'es', { sensitivity: 'base' }));
+
     container.innerHTML = state.apartadoDraftItems
-      .map(
-        (item) => `
+      .map((item) => {
+        const durMin = Number(item.durationMinutes) > 0
+          ? Number(item.durationMinutes)
+          : getServiceDurationByIdOrName(item.serviceId, item.name);
+        const itemSpec = performers.find(
+          (u) => String(u.id) === String(item.performedByUserId || '') ||
+            (item.performedByName && String(u.name || u.username || '') === String(item.performedByName))
+        ) || null;
+        const { slots } = getAvailableStartSlotsForSpecialist(itemSpec, item.date, durMin, item.uid);
+        const currentTime = String(item.time || '').slice(0, 5);
+        const hasCurrentInSlots = slots.some((s) => s.value === currentTime);
+        const timeOptions = [
+          ...(!hasCurrentInSlots && currentTime
+            ? [`<option value="${escapeHtml(currentTime)}" selected>${escapeHtml(formatTime12hAmPm(currentTime))} (actual)</option>`]
+            : []),
+          ...slots.map(
+            (s) =>
+              `<option value="${escapeHtml(s.value)}" ${s.value === currentTime ? 'selected' : ''}>${escapeHtml(s.label)}</option>`
+          ),
+        ].join('');
+
+        return `
           <div class="apt-draft-item">
             <div class="apt-draft-top">
               <div>
                 <strong>${escapeHtml(item.name)}</strong>
                 <span class="badge badge-station" style="margin-left:6px;">${escapeHtml(item.stationName)}</span>
+                <span class="badge badge-neutral tabular" style="margin-left:4px;">⏱️ ${durMin} min</span>
                 ${item.priceModified ? '<span style="margin-left:6px; font-size:11px; color:var(--warning); font-weight:700;">Ajustado</span>' : ''}
               </div>
               <div style="display:flex; align-items:center; gap:8px;">
@@ -3753,12 +4304,23 @@
               </div>
             </div>
             <div class="apt-draft-schedule">
+              <select class="form-control" data-edit-apt-specialist="${escapeHtml(item.uid)}" aria-label="Especialista de ${escapeHtml(item.name)}">
+                <option value="">— Especialista —</option>
+                ${performers
+                  .map(
+                    (u) =>
+                      `<option value="${escapeHtml(u.id)}" ${itemSpec && String(u.id) === String(itemSpec.id) ? 'selected' : ''}>${escapeHtml(u.name || u.username)}</option>`
+                  )
+                  .join('')}
+              </select>
               <input type="date" class="form-control tabular" value="${escapeHtml(item.date)}" data-edit-apt-date="${escapeHtml(item.uid)}" aria-label="Día de ${escapeHtml(item.name)}" />
-              <input type="time" class="form-control tabular" value="${escapeHtml(item.time)}" data-edit-apt-time="${escapeHtml(item.uid)}" aria-label="Hora de ${escapeHtml(item.name)}" />
+              <select class="form-control tabular" data-edit-apt-time="${escapeHtml(item.uid)}" aria-label="Hora de ${escapeHtml(item.name)}">
+                ${timeOptions || '<option value="">Sin horario</option>'}
+              </select>
             </div>
           </div>
-        `
-      )
+        `;
+      })
       .join('');
   }
 
@@ -3802,28 +4364,95 @@
     const specialistName = selectedSpecialist ? String(selectedSpecialist.name || selectedSpecialist.username || '').trim() : '';
 
     if (!clientName) {
-      showToast('Ingresa el nombre de la clienta (solo el nombre).', 'error');
+      showToast('Ingresa el nombre y apellido de la clienta.', 'error');
       clientInput.focus();
       return;
     }
 
     if (!normalizedPhone) {
-      showToast('Ingresa un número de teléfono válido (mínimo 10 dígitos).', 'error');
+      showToast('Ingresa un número de WhatsApp válido (mínimo 10 dígitos).', 'error');
       phoneInput.focus();
       return;
     }
 
     const invalidSchedule = state.apartadoDraftItems.some((i) => !i.date || !i.time);
     if (invalidSchedule) {
-      showToast('Todos los servicios deben tener día y hora asignados.', 'error');
+      showToast('Todos los servicios deben tener día y hora disponible asignados.', 'error');
       return;
     }
 
-    if (performers.length > 0 && !selectedSpecialist) {
-      showToast('Selecciona a qué especialista será asignado el apartado.', 'error');
+    const resolvedItems = state.apartadoDraftItems.map((i) => {
+      const itemSpecId = String(i.performedByUserId || '').trim();
+      const itemSpec =
+        performers.find((u) => String(u.id) === itemSpecId || String(u.username || '') === String(i.performedByUsername || '')) ||
+        selectedSpecialist ||
+        null;
+      const durMin = Number(i.durationMinutes) > 0
+        ? Number(i.durationMinutes)
+        : getServiceDurationByIdOrName(i.serviceId, i.name);
+      return {
+        ...i,
+        durationMinutes: durMin,
+        performedByUserId: itemSpec ? itemSpec.id : '',
+        performedByUsername: itemSpec ? itemSpec.username : '',
+        performedByName: itemSpec ? String(itemSpec.name || itemSpec.username || '').trim() : '',
+      };
+    });
+
+    if (performers.length > 0 && resolvedItems.some((it) => !it.performedByUserId)) {
+      showToast('Selecciona la especialista asignada para cada servicio del apartado.', 'error');
       if (specialistSelect) specialistSelect.focus();
       return;
     }
+
+    // Validar que ningún servicio traslape con otra cita o consigo mismo para la misma especialista
+    for (let idx = 0; idx < resolvedItems.length; idx += 1) {
+      const it = resolvedItems[idx];
+      if (!it.performedByUserId) continue;
+      const specObj = performers.find((u) => String(u.id) === String(it.performedByUserId));
+      const startMin = parseHHMMToMinutes(it.time);
+      if (!specObj || !Number.isFinite(startMin)) continue;
+      const endMin = startMin + it.durationMinutes;
+      const busySaved = getSpecialistBusyIntervals(specObj, it.date, '__ignore_all_drafts__')
+        .filter(() => true);
+      // Re-check against saved bookings and other resolvedItems
+      const otherResolved = resolvedItems
+        .filter((o, oIdx) => oIdx !== idx && String(o.performedByUserId) === String(it.performedByUserId) && o.date === it.date)
+        .map((o) => {
+          const sM = parseHHMMToMinutes(o.time);
+          return { startMin: sM, endMin: sM + o.durationMinutes, label: o.name };
+        })
+        .filter((o) => Number.isFinite(o.startMin));
+      const savedOnly = [];
+      (Array.isArray(state.apartados) ? state.apartados : []).forEach((apt) => {
+        if (!apt) return;
+        const st = String(apt.status || 'scheduled').toLowerCase();
+        if (st === 'cancelled' || st === 'canceled' || st === 'rescheduled') return;
+        (Array.isArray(apt.items) ? apt.items : []).forEach((sIt) => {
+          if (!sIt || sIt.rescheduled || String(sIt.date || '').slice(0, 10) !== it.date) return;
+          if (!doesItemMatchSpecialist(sIt, apt, getSpecialistIdentityKeys(specObj))) return;
+          const sM = parseHHMMToMinutes(sIt.time);
+          if (!Number.isFinite(sM)) return;
+          const dM = Number(sIt.durationMinutes) > 0 ? Number(sIt.durationMinutes) : getServiceDurationByIdOrName(sIt.serviceId, sIt.name);
+          savedOnly.push({ startMin: sM, endMin: sM + dM, label: sIt.name });
+        });
+      });
+      if (hasIntervalOverlap(startMin, endMin, [...savedOnly, ...otherResolved])) {
+        showToast(
+          `El horario de "${it.name}" (${formatTime12hAmPm(it.time)}) ya está ocupado para ${it.performedByName}. Selecciona otra hora disponible.`,
+          'error'
+        );
+        return;
+      }
+      void busySaved;
+    }
+
+    const uniqueSpecIds = [...new Set(resolvedItems.map((it) => it.performedByUserId).filter(Boolean))];
+    const uniqueSpecUsers = [...new Set(resolvedItems.map((it) => it.performedByUsername).filter(Boolean))];
+    const uniqueSpecNames = [...new Set(resolvedItems.map((it) => it.performedByName).filter(Boolean))];
+    const primarySpecId = uniqueSpecIds.length === 1 ? uniqueSpecIds[0] : (selectedSpecialist ? selectedSpecialist.id : (uniqueSpecIds[0] || ''));
+    const primarySpecUsername = uniqueSpecUsers.length === 1 ? uniqueSpecUsers[0] : (selectedSpecialist ? selectedSpecialist.username : (uniqueSpecUsers[0] || ''));
+    const combinedSpecNames = uniqueSpecNames.join(', ') || specialistName;
 
     const totalSale = state.apartadoDraftItems.reduce((sum, item) => sum + Number(item.salePrice), 0);
     const totalSalon = state.apartadoDraftItems.reduce((sum, item) => sum + Number(item.salonPrice), 0);
@@ -3874,15 +4503,10 @@
       createdDateKey: dateKey,
       client: clientName,
       phone: rawPhone,
-      specialistUserId: selectedSpecialist ? selectedSpecialist.id : '',
-      specialistUsername: selectedSpecialist ? selectedSpecialist.username : '',
-      specialistName,
-      items: state.apartadoDraftItems.map((i) => ({
-        ...i,
-        performedByUserId: (selectedSpecialist && selectedSpecialist.id) || i.performedByUserId || '',
-        performedByUsername: (selectedSpecialist && selectedSpecialist.username) || i.performedByUsername || '',
-        performedByName: specialistName || i.performedByName || '',
-      })),
+      specialistUserId: primarySpecId,
+      specialistUsername: primarySpecUsername,
+      specialistName: combinedSpecNames,
+      items: resolvedItems,
       totalSale,
       totalSalon,
       deposit: depositVal,
@@ -3918,32 +4542,10 @@
 
     updateSidebarStats();
     renderApartadosView();
-    openApartadoReceiptModal(newApartado);
-    showToast(`Apartado ${formatApartadoFolio(newApartado.folio)} agendado exitosamente.`, 'success');
-
-    // Capture ONLY the ticket as PNG & copy to clipboard BEFORE opening WhatsApp/Calendar
-    const statusEl = document.getElementById('receipt-clipboard-status');
-    try {
-      const blob = await renderApartadoToCanvasBlob(newApartado);
-      currentReceiptBlob = blob;
-      const copyRes = await copyBlobToClipboard(blob);
-      if (copyRes.ok) {
-        statusEl.className = 'receipt-status-pill';
-        statusEl.textContent = '✓ Ticket de cita copiado. En WhatsApp presiona Ctrl+V (Pegar) para enviarlo.';
-      } else {
-        statusEl.className = 'receipt-status-pill warning';
-        statusEl.textContent = 'Usa "Copiar Imagen" o "Descargar PNG" para pegar el ticket en WhatsApp.';
-      }
-    } catch {
-      statusEl.className = 'receipt-status-pill warning';
-      statusEl.textContent = 'Vista previa lista. Usa los botones debajo para copiar o descargar.';
-    }
-
-    // Open WhatsApp (la cita ya quedó sincronizada automáticamente en calendario.html)
-    const waWin = window.open(buildApartadoWhatsappUrl(newApartado), '_blank', 'noopener');
-    if (!waWin) {
-      showToast('Si el navegador bloqueó la pestaña de WhatsApp, usa el botón "Abrir WhatsApp" en el ticket.', 'info');
-    }
+    await dispatchApartadoTicketComprobante(
+      newApartado,
+      `Apartado ${formatApartadoFolio(newApartado.folio)} agendado exitosamente.`
+    );
   }
 
   const KUBO_PUBLIC_HOST_ROOT = 'https://totalbeautysalon.com.mx/sistematotalb/';
@@ -4101,10 +4703,11 @@
             .map((apt) => {
               const servicesList = [...apt.items]
                 .sort((a, b) => `${a.date} ${a.time}`.localeCompare(`${b.date} ${b.time}`))
-                .map(
-                  (i) =>
-                    `<div class="apt-service-Schedule-tag"><strong>${escapeHtml(i.name)}</strong> · ${escapeHtml(i.date)} ${escapeHtml(i.time)}</div>`
-                )
+                .map((i) => {
+                  const durTxt = Number(i.durationMinutes) > 0 ? ` · ${Number(i.durationMinutes)} min` : '';
+                  const specTxt = i.performedByName ? ` · 👩‍🎨 ${escapeHtml(i.performedByName)}` : '';
+                  return `<div class="apt-service-Schedule-tag"><strong>${escapeHtml(i.name)}</strong> · ${escapeHtml(i.date)} ${escapeHtml(formatTime12hAmPm(i.time))}${durTxt}${specTxt}</div>`;
+                })
                 .join('');
 
               let statusBadge = '<span class="badge badge-warning">Agendado</span>';
@@ -4140,7 +4743,7 @@
                     }
                     <button type="button" class="btn-edit-ghost" data-ticket-apt="${escapeHtml(apt.id)}">Ticket</button>
                     <button type="button" class="btn-edit-ghost" data-share-apt="${escapeHtml(apt.id)}">Bloque WA</button>
-                    <a class="btn-edit-ghost" href="${escapeHtml(buildInternalCalendarUrl(apt))}" style="text-decoration:none;">Agenda</a>
+                    <a class="btn-edit-ghost" href="${escapeHtml(buildInternalCalendarUrl(apt))}" target="_blank" rel="noopener" style="text-decoration:none;">Agenda</a>
                     ${
                       canEditRegisteredApartados() && apt.status !== 'completed'
                         ? `<button type="button" class="btn-danger-ghost" data-delete-apt="${escapeHtml(apt.id)}">Eliminar</button>`
@@ -4447,7 +5050,7 @@
           label: 'Guardar Cambios',
           className: 'btn btn-primary',
           closeOnClick: false,
-          onClick: () => {
+          onClick: async () => {
             const arrived = document.getElementById('modal-apt-arrived').checked;
             const payAmount = Number(document.getElementById('modal-apt-pay').value || 0);
             const payMethod = document.getElementById('modal-apt-method').value || 'Efectivo';
@@ -4506,7 +5109,14 @@
               saveState();
               closeModal();
               renderAll();
-              showToast(`Apartado ${formatApartadoFolio(apt.folio)} actualizado.`, 'success');
+              if (payAmount > 0) {
+                await dispatchApartadoTicketComprobante(
+                  apt,
+                  `Abono de ${formatMoney(payAmount)} registrado en ${formatApartadoFolio(apt.folio)}.`
+                );
+              } else {
+                showToast(`Apartado ${formatApartadoFolio(apt.folio)} actualizado.`, 'success');
+              }
               return;
             }
 
@@ -4574,9 +5184,9 @@
             saveState();
             closeModal();
             renderAll();
-            showToast(
-              `Servicio completado: ${formatApartadoFolio(apt.folio)} pasó a Venta del Día (${formatFolio(newSale.folio)}).`,
-              'success'
+            await dispatchApartadoTicketComprobante(
+              apt,
+              `Servicio completado: ${formatApartadoFolio(apt.folio)} pasó a Venta del Día (${formatFolio(newSale.folio)}).`
             );
           },
         },
@@ -5161,7 +5771,7 @@
                     }
                     <button type="button" class="btn-edit-ghost" data-ticket-apt="${escapeHtml(apt.id)}">Ticket</button>
                     <button type="button" class="btn-edit-ghost" data-share-apt="${escapeHtml(apt.id)}">Bloque WA</button>
-                    <a class="btn-edit-ghost" href="${escapeHtml(buildInternalCalendarUrl(apt))}" style="text-decoration:none;">Agenda</a>
+                    <a class="btn-edit-ghost" href="${escapeHtml(buildInternalCalendarUrl(apt))}" target="_blank" rel="noopener" style="text-decoration:none;">Agenda</a>
                   </td>
                 </tr>
               `;
@@ -6013,7 +6623,7 @@
           lastStationGroup = stLabel;
           groupRow = `
             <tr class="cfg-station-group-row" style="background:#f6eff4;">
-              <td colspan="5" style="padding:7px 12px; font-size:11.5px; font-weight:800; letter-spacing:0.04em; text-transform:uppercase; color:#7d2552;">
+              <td colspan="6" style="padding:7px 12px; font-size:11.5px; font-weight:800; letter-spacing:0.04em; text-transform:uppercase; color:#7d2552;">
                 📍 ${escapeHtml(stLabel)}
               </td>
             </tr>
@@ -6028,6 +6638,9 @@
               <select class="inline-select" data-edit-station="${escapeHtml(service.id)}" aria-label="Estación de ${escapeHtml(service.name)}">
                 ${stationOptionsHtml(service.stationId)}
               </select>
+            </td>
+            <td class="text-right">
+              <input type="number" class="inline-price-input tabular" style="width:74px;" min="15" max="600" step="5" value="${getServiceDurationMinutes(service)}" data-edit-duration="${escapeHtml(service.id)}" aria-label="Tiempo estimado (min) de ${escapeHtml(service.name)}" />
             </td>
             <td class="text-right">
               <input type="number" class="inline-price-input tabular" min="0" step="0.01" value="${Number(service.salePrice).toFixed(2)}" data-edit-sale-price="${escapeHtml(service.id)}" aria-label="Precio de venta de ${escapeHtml(service.name)}" />
@@ -6049,6 +6662,7 @@
           <tr>
             <th>Servicio</th>
             <th>Estación Asignada</th>
+            <th class="text-right">Tiempo Est. (min)</th>
             <th class="text-right">Precio de Venta</th>
             <th class="text-right">Precio del Salón</th>
             <th class="text-right">Acciones</th>
@@ -6118,11 +6732,13 @@
     const stationSelect = document.getElementById('service-station-select');
     const saleInput = document.getElementById('service-sale-price-input');
     const salonInput = document.getElementById('service-salon-price-input');
+    const durationInput = document.getElementById('service-duration-input');
 
     const name = nameInput.value.trim();
     const stationId = stationSelect.value;
     const salePrice = Number(saleInput.value);
     const salonPrice = Number(salonInput.value);
+    const rawDuration = durationInput && String(durationInput.value || '').trim() !== '' ? Number(durationInput.value) : DEFAULT_SERVICE_DURATION_MIN;
 
     if (!name || !stationId) {
       showToast('Completa el nombre y selecciona una estación.', 'error');
@@ -6134,20 +6750,30 @@
       return;
     }
 
+    if (!Number.isFinite(rawDuration) || rawDuration < 10 || rawDuration > 600) {
+      showToast('Ingresa un tiempo estimado válido entre 10 y 600 minutos.', 'error');
+      if (durationInput) durationInput.focus();
+      return;
+    }
+
+    const estimatedDurationMinutes = Math.round(rawDuration);
+
     state.services.push({
       id: generateId('srv'),
       name,
       stationId,
       salePrice,
       salonPrice,
+      estimatedDurationMinutes,
     });
 
     saveState();
     nameInput.value = '';
     saleInput.value = '';
     salonInput.value = '';
+    if (durationInput) durationInput.value = String(DEFAULT_SERVICE_DURATION_MIN);
     renderAll();
-    showToast(`Servicio "${name}" agregado.`, 'success');
+    showToast(`Servicio "${name}" (${estimatedDurationMinutes} min) agregado.`, 'success');
   }
 
   function updateServiceField(serviceId, field, rawValue) {
@@ -6174,6 +6800,20 @@
       saveState();
       renderAll();
       showToast(`Estación actualizada para "${service.name}".`, 'success');
+      return;
+    }
+
+    if (field === 'estimatedDurationMinutes') {
+      const dur = Number(rawValue);
+      if (!Number.isFinite(dur) || dur < 10 || dur > 600) {
+        showToast('El tiempo estimado debe estar entre 10 y 600 minutos.', 'error');
+        renderConfigServicesTable();
+        return;
+      }
+      service.estimatedDurationMinutes = Math.round(dur);
+      saveState();
+      renderAll();
+      showToast(`Tiempo estimado actualizado (${service.estimatedDurationMinutes} min) para "${service.name}".`, 'success');
       return;
     }
 
@@ -6877,7 +7517,33 @@
     });
 
     // Apartados controls
+    const aptSpecSelEl = document.getElementById('apt-specialist-select');
+    if (aptSpecSelEl) aptSpecSelEl.addEventListener('change', renderApartadosTimeOptions);
     document.getElementById('apt-service-search').addEventListener('input', renderApartadosServiceSelect);
+    const aptSrvSelEl = document.getElementById('apt-service-select');
+    if (aptSrvSelEl) aptSrvSelEl.addEventListener('change', renderApartadosTimeOptions);
+    const aptDateEl = document.getElementById('apt-service-date');
+    if (aptDateEl) aptDateEl.addEventListener('change', renderApartadosTimeOptions);
+    const aptTimeEl = document.getElementById('apt-service-time');
+    if (aptTimeEl) {
+      aptTimeEl.addEventListener('change', () => {
+        const val = aptTimeEl.value;
+        document.querySelectorAll('[data-pick-apt-time]').forEach((btn) => {
+          btn.classList.toggle('active', btn.dataset.pickAptTime === val);
+        });
+      });
+    }
+    const aptPillsWrap = document.getElementById('apt-time-slots-pills');
+    if (aptPillsWrap) {
+      aptPillsWrap.addEventListener('click', (e) => {
+        const pill = e.target.closest('[data-pick-apt-time]');
+        if (!pill || !aptTimeEl) return;
+        aptTimeEl.value = pill.dataset.pickAptTime;
+        document.querySelectorAll('[data-pick-apt-time]').forEach((btn) => {
+          btn.classList.toggle('active', btn === pill);
+        });
+      });
+    }
     document.getElementById('btn-apt-add-service').addEventListener('click', addServiceToApartadoDraft);
 
     document.getElementById('apt-draft-items').addEventListener('click', (e) => {
@@ -6890,21 +7556,61 @@
       if (!btn) return;
       state.apartadoDraftItems = state.apartadoDraftItems.filter((i) => i.uid !== btn.dataset.removeAptDraft);
       renderApartadoDraftList();
+      renderApartadosTimeOptions();
       updateApartadoDraftTotals();
-    syncPvManualVisitButton();
-    syncRetroactiveSaleCardUi();
+      syncPvManualVisitButton();
+      syncRetroactiveSaleCardUi();
     });
 
     document.getElementById('apt-draft-items').addEventListener('change', (e) => {
+      const specSelect = e.target.closest('[data-edit-apt-specialist]');
+      if (specSelect) {
+        const target = state.apartadoDraftItems.find((i) => i.uid === specSelect.dataset.editAptSpecialist);
+        if (target) {
+          const performers = getSalonServicePerformers();
+          const chosen = performers.find((u) => String(u.id) === String(specSelect.value || '')) || null;
+          target.performedByUserId = chosen ? chosen.id : '';
+          target.performedByUsername = chosen ? chosen.username : '';
+          target.performedByName = chosen ? String(chosen.name || chosen.username || '').trim() : '';
+          if (chosen) {
+            const durMin = Number(target.durationMinutes) || getServiceDurationByIdOrName(target.serviceId, target.name);
+            const { slots } = getAvailableStartSlotsForSpecialist(chosen, target.date, durMin, target.uid);
+            if (slots.length > 0 && !slots.some((s) => s.value === target.time)) {
+              target.time = slots[0].value;
+            }
+          }
+          renderApartadoDraftList();
+          renderApartadosTimeOptions();
+        }
+        return;
+      }
       const dateInput = e.target.closest('[data-edit-apt-date]');
       if (dateInput) {
         const target = state.apartadoDraftItems.find((i) => i.uid === dateInput.dataset.editAptDate);
-        if (target) target.date = dateInput.value;
+        if (target) {
+          target.date = dateInput.value;
+          const performers = getSalonServicePerformers();
+          const chosen = performers.find((u) => String(u.id) === String(target.performedByUserId || '')) || null;
+          if (chosen) {
+            const durMin = Number(target.durationMinutes) || getServiceDurationByIdOrName(target.serviceId, target.name);
+            const { slots } = getAvailableStartSlotsForSpecialist(chosen, target.date, durMin, target.uid);
+            if (slots.length > 0 && !slots.some((s) => s.value === target.time)) {
+              target.time = slots[0].value;
+            }
+          }
+          renderApartadoDraftList();
+          renderApartadosTimeOptions();
+        }
+        return;
       }
       const timeInput = e.target.closest('[data-edit-apt-time]');
       if (timeInput) {
         const target = state.apartadoDraftItems.find((i) => i.uid === timeInput.dataset.editAptTime);
-        if (target) target.time = timeInput.value;
+        if (target) {
+          target.time = timeInput.value;
+          renderApartadoDraftList();
+          renderApartadosTimeOptions();
+        }
       }
     });
 
@@ -7214,6 +7920,9 @@
 
       const stationSelect = e.target.closest('[data-edit-station]');
       if (stationSelect) return updateServiceField(stationSelect.dataset.editStation, 'stationId', stationSelect.value);
+
+      const durationInput = e.target.closest('[data-edit-duration]');
+      if (durationInput) return updateServiceField(durationInput.dataset.editDuration, 'estimatedDurationMinutes', durationInput.value);
 
       const salePriceInput = e.target.closest('[data-edit-sale-price]');
       if (salePriceInput) return updateServiceField(salePriceInput.dataset.editSalePrice, 'salePrice', salePriceInput.value);
@@ -8101,6 +8810,15 @@
       buildApartadoWhatsappUrl,
       buildClientRefPhotoUrl,
       getApartadoClientFolio,
+      generateFiveCharClientFolio,
+      isValidRandomClientFolio,
+      getApartadoStatusMeta,
+      getApartadoPaymentsList,
+      renderApartadoReceiptHtml,
+      openApartadoManageModal,
+      getServiceDurationMinutes,
+      getAvailableStartSlotsForSpecialist,
+      renderApartadosTimeOptions,
     };
   }
 

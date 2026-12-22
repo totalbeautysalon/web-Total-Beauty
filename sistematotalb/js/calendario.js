@@ -41,6 +41,7 @@
     deferredInstallPrompt: null,
     db: null,
     firebaseConnected: false,
+    pendingFolioSyncIds: new Set(),
   };
 
   function safeParse(raw, fallback = []) {
@@ -555,10 +556,25 @@
 
   function buildUnifiedEntries() {
     const entries = [];
+    let dirtyApartados = false;
+    let dirtyRetoques = false;
+    let dirtyEvents = false;
+
+    const getOrAssignFolio = (rec, markDirtyFn) => {
+      if (!rec) return '';
+      const existing = String(rec.clientFolio || rec.folio5 || '').trim().toUpperCase();
+      if (isValidRandomClientFolio(existing)) return existing;
+      const assigned = generateFiveCharClientFolio();
+      rec.clientFolio = assigned;
+      if (rec.id) state.pendingFolioSyncIds.add(String(rec.id));
+      if (typeof markDirtyFn === 'function') markDirtyFn();
+      return assigned;
+    };
 
     // 1. Apartados y Citas (tb_pv_apartados)
     (Array.isArray(state.apartados) ? state.apartados : []).forEach((apt) => {
       if (!apt) return;
+      const aptClientFolio = getOrAssignFolio(apt, () => { dirtyApartados = true; });
       const items = Array.isArray(apt.items) && apt.items.length > 0
         ? apt.items
         : (apt.appointmentDate ? [{ name: 'Cita Apartado', date: apt.appointmentDate, time: apt.appointmentTime || '10:00', stationName: 'Salón' }] : []);
@@ -576,9 +592,7 @@
           totalItemsInApt: items.length,
           folio: apt.folio,
           folioLabel: apt.folio != null ? `APT-${String(apt.folio).padStart(4, '0')}` : 'Apartado',
-          clientFolio: (apt.clientFolio && String(apt.clientFolio).trim().length === 5)
-            ? String(apt.clientFolio).trim().toUpperCase()
-            : (apt.folio != null ? String(apt.folio).padStart(5, '0') : '00001'),
+          clientFolio: aptClientFolio,
           date: dateKey,
           time: timeStr,
           client: apt.client || 'Clienta',
@@ -607,6 +621,7 @@
       if (retStatus === 'blacklist' || retStatus === 'blacklisted' || retStatus === 'scheduled') return;
       const wantsRetoque = Boolean(ret.wantsRetoque === true || retStatus === 'confirmed' || retStatus === 'arrived' || retStatus === 'completed');
       if (!wantsRetoque) return;
+      const retClientFolio = getOrAssignFolio(ret, () => { dirtyRetoques = true; });
       entries.push({
         uid: `ret:${ret.id}`,
         kind: 'retoque',
@@ -615,6 +630,7 @@
         totalItemsInApt: 1,
         folio: ret.saleFolio || null,
         folioLabel: ret.saleFolio ? `Retoque Venta #${String(ret.saleFolio).padStart(4, '0')}` : 'Retoque',
+        clientFolio: retClientFolio,
         date: String(ret.retoqueDateKey).slice(0, 10),
         time: String(ret.retoqueTime || '10:00').slice(0, 5),
         client: ret.clientName || 'Clienta',
@@ -638,6 +654,7 @@
     // 3. Eventos Directos del Calendario (tb_calendar_events)
     (Array.isArray(state.events) ? state.events : []).forEach((ev) => {
       if (!ev || !ev.date) return;
+      const evClientFolio = getOrAssignFolio(ev, () => { dirtyEvents = true; });
       entries.push({
         uid: `evt:${ev.id}`,
         kind: 'evento',
@@ -646,6 +663,7 @@
         totalItemsInApt: 1,
         folio: ev.folio || null,
         folioLabel: ev.folioLabel || 'Agenda Directa',
+        clientFolio: evClientFolio,
         date: String(ev.date).slice(0, 10),
         time: String(ev.time || '10:00').slice(0, 5),
         client: ev.client || 'Clienta',
@@ -665,6 +683,10 @@
         rawRecord: ev,
       });
     });
+
+    if (dirtyApartados) saveCollectionLocal(STORAGE_KEYS.apartados, state.apartados);
+    if (dirtyRetoques) saveCollectionLocal(STORAGE_KEYS.retoques, state.retoques);
+    if (dirtyEvents) saveCollectionLocal(STORAGE_KEYS.events, state.events);
 
     return entries.sort((a, b) => `${a.date} ${a.time}`.localeCompare(`${b.date} ${b.time}`));
   }
@@ -973,21 +995,68 @@
     return `${getPublicRootUrl()}politica-total-beauty.html`;
   }
 
-  function generateFiveCharClientFolio(existingList = state.apartados) {
-    const chars = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ';
-    const used = new Set(
-      (Array.isArray(existingList) ? existingList : [])
-        .map((a) => String((a && (a.clientFolio || a.folio5)) || '').trim().toUpperCase())
-        .filter(Boolean)
-    );
-    for (let attempt = 0; attempt < 80; attempt += 1) {
-      let code = '';
-      for (let i = 0; i < 5; i += 1) {
-        code += chars[Math.floor(Math.random() * chars.length)];
-      }
-      if (!used.has(code)) return code;
+  const CLIENT_FOLIO_LETTERS = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
+  const CLIENT_FOLIO_DIGITS = '23456789';
+  const CLIENT_FOLIO_ALL = CLIENT_FOLIO_LETTERS + CLIENT_FOLIO_DIGITS;
+
+  function isValidRandomClientFolio(val) {
+    const s = String(val || '').trim().toUpperCase();
+    return /^[A-Z0-9]{5}$/.test(s) && /[A-Z]/.test(s) && /[0-9]/.test(s);
+  }
+
+  function collectUsedClientFolios(extraList = []) {
+    const used = new Set();
+    const pushList = (list) => {
+      (Array.isArray(list) ? list : []).forEach((item) => {
+        if (!item) return;
+        const code = String(item.clientFolio || item.folio5 || '').trim().toUpperCase();
+        if (isValidRandomClientFolio(code)) used.add(code);
+      });
+    };
+    pushList(extraList);
+    pushList(state.apartados);
+    pushList(state.retoques);
+    pushList(state.events);
+    try {
+      [STORAGE_KEYS.apartados, STORAGE_KEYS.retoques, STORAGE_KEYS.events].forEach((k) => {
+        const raw = localStorage.getItem(k);
+        if (raw) pushList(JSON.parse(raw));
+      });
+    } catch {
+      // Ignore storage parse issues
     }
-    return `A${Date.now().toString(36).toUpperCase().slice(-4)}`;
+    return used;
+  }
+
+  function generateFiveCharClientFolio(existingList = state.apartados) {
+    const used = collectUsedClientFolios(existingList);
+    const pick = (pool) => pool[Math.floor(Math.random() * pool.length)];
+
+    for (let attempt = 0; attempt < 400; attempt += 1) {
+      const chars = [
+        pick(CLIENT_FOLIO_LETTERS),
+        pick(CLIENT_FOLIO_LETTERS),
+        pick(CLIENT_FOLIO_DIGITS),
+        pick(CLIENT_FOLIO_DIGITS),
+        pick(CLIENT_FOLIO_ALL),
+      ];
+      for (let i = chars.length - 1; i > 0; i -= 1) {
+        const j = Math.floor(Math.random() * (i + 1));
+        const tmp = chars[i];
+        chars[i] = chars[j];
+        chars[j] = tmp;
+      }
+      const code = chars.join('');
+      if (isValidRandomClientFolio(code) && !used.has(code)) return code;
+    }
+
+    let suffix = 2;
+    while (suffix < 99) {
+      const candidate = `${pick(CLIENT_FOLIO_LETTERS)}${pick(CLIENT_FOLIO_LETTERS)}${pick(CLIENT_FOLIO_LETTERS)}${String(suffix).padStart(2, '0')}`;
+      if (!used.has(candidate)) return candidate;
+      suffix += 1;
+    }
+    return `${pick(CLIENT_FOLIO_LETTERS)}${pick(CLIENT_FOLIO_DIGITS)}${Date.now().toString(36).toUpperCase().replace(/[^A-Z]/g, 'K').slice(-2)}${pick(CLIENT_FOLIO_DIGITS)}`;
   }
 
   function buildReferenceUploadUrl(entry) {
@@ -1002,7 +1071,7 @@
       d: docId,
       i: String(itemIdx),
     });
-    const fVal = entry.clientFolio || entry.folioLabel;
+    const fVal = isValidRandomClientFolio(entry.clientFolio) ? entry.clientFolio : generateFiveCharClientFolio();
     if (fVal) qs.set('f', fVal);
     return `${baseUrl}?${qs.toString()}`;
   }
@@ -1382,6 +1451,19 @@
   function openRefImageModal(uid) {
     const entry = buildUnifiedEntries().find((e) => e.uid === uid);
     if (!entry) return;
+    if (entry.sourceId && state.pendingFolioSyncIds.has(String(entry.sourceId))) {
+      state.pendingFolioSyncIds.delete(String(entry.sourceId));
+      const storeKey = entry.kind === 'apartado'
+        ? STORAGE_KEYS.apartados
+        : (entry.kind === 'retoque' ? STORAGE_KEYS.retoques : STORAGE_KEYS.events);
+      const list = entry.kind === 'apartado'
+        ? state.apartados
+        : (entry.kind === 'retoque' ? state.retoques : state.events);
+      const recIdx = list.findIndex((x) => x && String(x.id) === String(entry.sourceId));
+      if (recIdx !== -1) {
+        pushDocToFirestore(storeKey, entry.rawRecord, recIdx);
+      }
+    }
     state.activeRefUid = uid;
     const modal = ensureRefImageModalDom();
     renderRefModalContents(entry);
@@ -2905,6 +2987,8 @@
       openRescheduleModal,
       openRefImageModal,
       buildReferenceUploadUrl,
+      generateFiveCharClientFolio,
+      isValidRandomClientFolio,
       evaluateSyncButtonVisibility,
       syncFromCloud: () => (typeof window.__TB_FORCE_CAL_REFRESH === 'function' ? window.__TB_FORCE_CAL_REFRESH() : Promise.resolve(false)),
       reload: () => {
@@ -2914,5 +2998,167 @@
     };
   }
 
+  function initStandaloneCalendarVoiceReminder() {
+    if (window.__TB_CAL_EMBEDDED || window.TBAppointmentVoiceNotifier) return;
+    if (typeof document === 'undefined' || !document.body) return;
+
+    const ANNOUNCED_KEY = 'tb_voice_appt_announced_v1';
+    const activeAlerts = [];
+
+    const readAnnounced = () => {
+      try {
+        const raw = localStorage.getItem(ANNOUNCED_KEY);
+        const obj = raw ? JSON.parse(raw) : {};
+        return obj && typeof obj === 'object' ? obj : {};
+      } catch {
+        return {};
+      }
+    };
+
+    const writeAnnounced = (obj) => {
+      try {
+        localStorage.setItem(ANNOUNCED_KEY, JSON.stringify(obj || {}));
+      } catch { /* ignore */ }
+    };
+
+    const pickSweetEsVoice = (list) => {
+      const voices = (Array.isArray(list) ? list : []).filter((v) => v && /^es/i.test(String(v.lang || '')));
+      if (voices.length === 0) return null;
+      const femaleRe = /sabina|dalia|paloma|helena|elena|laura|paulina|monica|mónica|lucia|lucía|sofia|sofía|marisol|camila|female|mujer|natural/i;
+      const maleRe = /jorge|pablo|raul|raúl|diego|alvaro|álvaro|carlos|juan|tomas|tomás|enrique|male|hombre/i;
+      return voices.slice().sort((a, b) => {
+        const sc = (v) => (femaleRe.test(String(v.name || '')) ? 100 : 0) - (maleRe.test(String(v.name || '')) ? 120 : 0) + (String(v.lang || '').toLowerCase().includes('es-mx') ? 30 : 0);
+        return sc(b) - sc(a);
+      })[0] || voices[0];
+    };
+
+    const speakCalReminder = (entry) => {
+      try {
+        const AudioCtx = window.AudioContext || window.webkitAudioContext;
+        if (typeof AudioCtx === 'function') {
+          const ctx = new AudioCtx();
+          if (ctx.state === 'suspended' && typeof ctx.resume === 'function') ctx.resume().catch(() => {});
+          const base = ctx.currentTime + 0.02;
+          [523.25, 659.25, 783.99, 1046.5].forEach((f, idx) => {
+            const osc = ctx.createOscillator();
+            const g = ctx.createGain();
+            osc.type = idx === 3 ? 'triangle' : 'sine';
+            osc.frequency.setValueAtTime(f, base + idx * 0.11);
+            g.gain.setValueAtTime(0.0001, base + idx * 0.11);
+            g.gain.exponentialRampToValueAtTime(0.14, base + idx * 0.11 + 0.025);
+            g.gain.exponentialRampToValueAtTime(0.0001, base + idx * 0.11 + 0.42);
+            osc.connect(g);
+            g.connect(ctx.destination);
+            osc.start(base + idx * 0.11);
+            osc.stop(base + idx * 0.11 + 0.45);
+          });
+        }
+      } catch { /* ignore */ }
+
+      const synth = window.speechSynthesis;
+      const Utter = window.SpeechSynthesisUtterance || (typeof SpeechSynthesisUtterance !== 'undefined' ? SpeechSynthesisUtterance : null);
+      if (!synth || typeof synth.speak !== 'function' || typeof Utter !== 'function') return;
+      try {
+        const msg = `Hola, es la hora de la cita de ${String(entry.client || 'Clienta').trim()}, para ${String(entry.serviceTitle || 'tu servicio').trim()}. Por favor, confirma si ya llegó y marca su entrada.`;
+        const u = new Utter(msg);
+        const v = pickSweetEsVoice(typeof synth.getVoices === 'function' ? synth.getVoices() : []);
+        if (v) {
+          u.voice = v;
+          u.lang = v.lang || 'es-MX';
+        } else {
+          u.lang = 'es-MX';
+        }
+        u.volume = 1;
+        u.pitch = 1.18;
+        u.rate = 0.96;
+        if (synth.speaking && typeof synth.cancel === 'function') synth.cancel();
+        synth.speak(u);
+      } catch { /* ignore */ }
+    };
+
+    let wrap = document.getElementById('tb-voice-arrival-wrap');
+    if (!wrap) {
+      wrap = document.createElement('div');
+      wrap.id = 'tb-voice-arrival-wrap';
+      wrap.style.cssText = 'position:fixed; bottom:18px; right:18px; z-index:9997; display:none; flex-direction:column; gap:10px; max-width:400px; width:calc(100vw - 32px);';
+      document.body.appendChild(wrap);
+    }
+
+    const renderBanner = () => {
+      if (activeAlerts.length === 0) {
+        wrap.style.display = 'none';
+        wrap.innerHTML = '';
+        return;
+      }
+      wrap.style.display = 'flex';
+      wrap.innerHTML = activeAlerts.map((item) => `
+        <div style="display:flex; flex-direction:column; gap:8px; padding:14px 16px; border-radius:16px; background:linear-gradient(135deg,#fff5f8 0%,#fdf2f8 100%); border:1.5px solid #d94688; box-shadow:0 14px 30px rgba(88,28,68,0.22); color:#3b1228;">
+          <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
+            <span style="padding:3px 9px; border-radius:999px; background:#fce7f3; border:1px solid #f472b6; color:#9d174d; font-size:10.5px; font-weight:800; text-transform:uppercase;">🔔 Hora de Cita · ${escapeHtml(formatTime12hStr(item.time))}</span>
+            <button type="button" data-cal-voice-dismiss="${escapeHtml(item.key)}" style="border:none; background:transparent; color:#9d174d; font-weight:800; cursor:pointer; font-size:14px;">✕</button>
+          </div>
+          <div style="font-size:14px; font-weight:800; line-height:1.3;">${escapeHtml(item.client)} · ${escapeHtml(item.serviceTitle)}</div>
+          <div style="font-size:12.5px; color:#6b2145;">Confirma si ya llegó para marcar su entrada en recepción.</div>
+          <div style="display:flex; gap:8px; flex-wrap:wrap; margin-top:2px;">
+            <button type="button" data-cal-voice-replay="${escapeHtml(item.key)}" style="padding:7px 12px; border-radius:10px; border:1px solid #f472b6; background:#ffffff; color:#9d174d; font-size:12px; font-weight:700; cursor:pointer;">🔊 Escuchar aviso</button>
+            <button type="button" data-cal-voice-checkin="${escapeHtml(item.uid)}" style="flex:1; padding:7px 13px; border-radius:10px; border:none; background:linear-gradient(135deg,#be185d,#9d174d); color:#ffffff; font-size:12.5px; font-weight:800; cursor:pointer;">✓ Marcar Entrada</button>
+          </div>
+        </div>
+      `).join('');
+    };
+
+    wrap.addEventListener('click', (e) => {
+      const disBtn = e.target && typeof e.target.closest === 'function' ? e.target.closest('[data-cal-voice-dismiss]') : null;
+      if (disBtn) {
+        const k = disBtn.getAttribute('data-cal-voice-dismiss');
+        const idx = activeAlerts.findIndex((x) => x.key === k);
+        if (idx !== -1) activeAlerts.splice(idx, 1);
+        renderBanner();
+        return;
+      }
+      const repBtn = e.target && typeof e.target.closest === 'function' ? e.target.closest('[data-cal-voice-replay]') : null;
+      if (repBtn) {
+        const k = repBtn.getAttribute('data-cal-voice-replay');
+        const item = activeAlerts.find((x) => x.key === k);
+        if (item) speakCalReminder(item);
+        return;
+      }
+      const chkBtn = e.target && typeof e.target.closest === 'function' ? e.target.closest('[data-cal-voice-checkin]') : null;
+      if (chkBtn) {
+        const uid = chkBtn.getAttribute('data-cal-voice-checkin');
+        if (uid) openMarkArrivalModal(uid);
+      }
+    });
+
+    const checkDue = () => {
+      const now = new Date();
+      const todayKey = getLocalDateKey(now);
+      const nowMin = now.getHours() * 60 + now.getMinutes();
+      const announced = readAnnounced();
+      let dirty = false;
+      buildUnifiedEntries().forEach((e) => {
+        if (!e || e.date !== todayKey || e.arrived) return;
+        const st = String(e.status || '');
+        if (st === 'completed' || st === 'cancelled' || st === 'canceled' || st === 'rescheduled' || st === 'arrived') return;
+        const [hh, mm] = String(e.time || '').split(':');
+        const apptMin = parseInt(hh, 10) * 60 + parseInt(mm, 10);
+        if (!Number.isFinite(apptMin) || nowMin < apptMin || nowMin - apptMin > 15) return;
+        const key = `${e.uid}:${e.date}:${e.time}`;
+        if (announced[key]) return;
+        announced[key] = Date.now();
+        dirty = true;
+        const item = { ...e, key };
+        if (!activeAlerts.some((x) => x.key === key)) activeAlerts.unshift(item);
+        speakCalReminder(item);
+      });
+      if (dirty) writeAnnounced(announced);
+      if (activeAlerts.length > 0) renderBanner();
+    };
+
+    checkDue();
+    setInterval(checkDue, 15000);
+  }
+
   init();
+  initStandaloneCalendarVoiceReminder();
 })();

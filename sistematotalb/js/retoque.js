@@ -53,6 +53,41 @@
     apartados: 'tb_pv_apartados',
     nextApartadoFolio: 'tb_pv_next_apartado_folio',
   };
+
+  function generateFiveCharClientFolio() {
+    const letters = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
+    const digits = '23456789';
+    const all = letters + digits;
+    const used = new Set();
+    const collect = (arr) => {
+      (Array.isArray(arr) ? arr : []).forEach((item) => {
+        if (!item) return;
+        const c = String(item.clientFolio || item.folio5 || '').trim().toUpperCase();
+        if (/^[A-Z0-9]{5}$/.test(c) && /[A-Z]/.test(c) && /[0-9]/.test(c)) used.add(c);
+      });
+    };
+    collect(state.apartados);
+    collect(state.retoques);
+    try {
+      [STORAGE_KEYS.apartados, STORAGE_KEYS.retoques, 'tb_calendar_events'].forEach((k) => {
+        const raw = localStorage.getItem(k);
+        if (raw) collect(JSON.parse(raw));
+      });
+    } catch { /* ignore */ }
+    const pick = (pool) => pool[Math.floor(Math.random() * pool.length)];
+    for (let attempt = 0; attempt < 400; attempt += 1) {
+      const chars = [pick(letters), pick(letters), pick(digits), pick(digits), pick(all)];
+      for (let i = chars.length - 1; i > 0; i -= 1) {
+        const j = Math.floor(Math.random() * (i + 1));
+        const tmp = chars[i];
+        chars[i] = chars[j];
+        chars[j] = tmp;
+      }
+      const code = chars.join('');
+      if (!used.has(code)) return code;
+    }
+    return `${pick(letters)}${pick(digits)}${pick(letters)}${pick(digits)}${pick(letters)}`;
+  }
   const SIDEBAR_KEY = 'tb_ret_sidebar_collapsed';
 
   const APARTADO_GUESTS = [
@@ -476,7 +511,7 @@
         : '';
 
     const calBtnHtml = linkedApt
-      ? `<a class="btn btn-secondary btn-sm" href="${escapeHtml(buildInternalCalendarUrl(linkedApt))}" style="text-decoration:none;">📅 Ver en Agenda</a>`
+      ? `<a class="btn btn-secondary btn-sm" href="${escapeHtml(buildInternalCalendarUrl(linkedApt))}" target="_blank" rel="noopener" style="text-decoration:none;">📅 Ver en Agenda</a>`
       : '';
 
     return `
@@ -863,6 +898,7 @@
     const newApartado = {
       id: generateId('apt'),
       folio: state.nextApartadoFolio,
+      clientFolio: generateFiveCharClientFolio(),
       createdAt: now.toISOString(),
       createdDateKey: dateKey,
       client: clientName,
@@ -930,7 +966,7 @@
             ${WA_ICON_SVG}
             <span>Enviar Confirmación por WhatsApp</span>
           </a>
-          <a href="${escapeHtml(calUrl)}" class="btn btn-secondary" style="text-decoration:none;">
+          <a href="${escapeHtml(calUrl)}" target="_blank" rel="noopener" class="btn btn-secondary" style="text-decoration:none;">
             📅 Ver en Calendario Total Beauty
           </a>
           <button type="button" class="btn btn-primary" id="btn-ret-apt-done" style="margin-left:auto;">
@@ -1190,6 +1226,7 @@
       id: `ret_m_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`,
       saleId: null,
       folio: null,
+      clientFolio: generateFiveCharClientFolio(),
       isManual: true,
       manualCreatedBy: author,
       manualCreatedAt: nowIso,

@@ -144,9 +144,9 @@
       const ss = ctx.shiftSummary || {};
       statusPill.textContent = 'Turno en curso';
       expectedSub.textContent = `Desglose: Apertura ${formatCurrency(ss.expectedOpening)} + Ventas efec. ${formatCurrency(ss.salesEfectivo || 0)} + Apartados efec. ${formatCurrency(ss.apartadosEfectivo || 0)} − Egresos ${formatCurrency(ss.egresosShift || 0)} − Depósitos turno ${formatCurrency(ss.depositsShift || 0)}.`;
-    } else if (!ctx.ledger.lastClosedDateKey && (ctx.ledger.retroSalesSinceLastClose || 0) > 0) {
-      statusPill.textContent = 'Ventas anteriores pendientes';
-      expectedSub.textContent = `Desglose: Ventas anteriores en efectivo ${formatCurrency(ctx.ledger.retroSalesSinceLastClose || 0)} − Depósitos posteriores ${formatCurrency(ctx.ledger.depositsSinceLastClose || 0)}.`;
+    } else if (!ctx.ledger.lastClosedDateKey && ((ctx.ledger.retroSalesSinceLastClose || 0) > 0 || (ctx.ledger.apartadosSinceLastClose || 0) > 0)) {
+      statusPill.textContent = 'Ingresos en efectivo pendientes';
+      expectedSub.textContent = `Desglose: Ventas ant. efec. ${formatCurrency(ctx.ledger.retroSalesSinceLastClose || 0)} + Apartados efec. ${formatCurrency(ctx.ledger.apartadosSinceLastClose || 0)} − Depósitos posteriores ${formatCurrency(ctx.ledger.depositsSinceLastClose || 0)}.`;
     } else if (!ctx.ledger.initialized) {
       statusPill.textContent = 'Día 1 · Fondo inicial $0.00';
       expectedSub.textContent = 'Inicio en $0.00. Cuando realices ventas y cortes en efectivo, aquí aparecerá el monto disponible para depositar.';
@@ -155,7 +155,10 @@
       const retroPart = (ctx.ledger.retroSalesSinceLastClose || 0) > 0
         ? ` + Ventas ant. ${formatCurrency(ctx.ledger.retroSalesSinceLastClose)}`
         : '';
-      expectedSub.textContent = `Desglose: Último cierre ${formatCurrency(ctx.ledger.lastCloseExpectedCash || 0)}${retroPart} − Depósitos posteriores ${formatCurrency(ctx.ledger.depositsSinceLastClose || 0)}.`;
+      const aptPart = (ctx.ledger.apartadosSinceLastClose || 0) > 0
+        ? ` + Apartados efec. ${formatCurrency(ctx.ledger.apartadosSinceLastClose)}`
+        : '';
+      expectedSub.textContent = `Desglose: Último cierre ${formatCurrency(ctx.ledger.lastCloseExpectedCash || 0)}${retroPart}${aptPart} − Depósitos posteriores ${formatCurrency(ctx.ledger.depositsSinceLastClose || 0)}.`;
     }
 
     const shortageAlert = document.getElementById('dep-shortage-alert');

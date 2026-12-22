@@ -426,9 +426,90 @@
     );
   }
 
+  function getApartadoPaymentTimestampMs(payment, parentRec) {
+    if (payment && payment.timestamp) {
+      const ts = new Date(payment.timestamp).getTime();
+      if (Number.isFinite(ts) && ts > 0) return ts;
+    }
+    if (payment && payment.dateKey && /^\d{4}-\d{2}-\d{2}$/.test(String(payment.dateKey).trim())) {
+      const ts = new Date(`${String(payment.dateKey).trim()}T12:00:00`).getTime();
+      if (Number.isFinite(ts) && ts > 0) return ts;
+    }
+    if (parentRec && parentRec.createdAt) {
+      const ts = new Date(parentRec.createdAt).getTime();
+      if (Number.isFinite(ts) && ts > 0) return ts;
+    }
+    if (parentRec && parentRec.createdDateKey && /^\d{4}-\d{2}-\d{2}$/.test(String(parentRec.createdDateKey).trim())) {
+      const ts = new Date(`${String(parentRec.createdDateKey).trim()}T12:00:00`).getTime();
+      if (Number.isFinite(ts) && ts > 0) return ts;
+    }
+    return NaN;
+  }
+
+  function getAllApartadoPaymentEntries() {
+    const apartados = safeParse(localStorage.getItem('tb_pv_apartados')) || [];
+    const events = safeParse(localStorage.getItem('tb_calendar_events')) || [];
+    const list = [];
+    const seenIds = new Set();
+    const seenFolios = new Set();
+
+    const extractFromRecord = (rec) => {
+      if (!rec) return;
+      const rawPays = Array.isArray(rec.payments) && rec.payments.length > 0
+        ? rec.payments
+        : ((Number(rec.paidTotal || rec.deposit || 0) > 0)
+            ? [{ amount: Number(rec.paidTotal || rec.deposit || 0), method: 'Efectivo', timestamp: rec.createdAt, dateKey: rec.createdDateKey }]
+            : []);
+      const pseudo = { ...rec, payments: rawPays };
+      const breakdown = getApartadoPaymentsSalonBreakdown(pseudo);
+      breakdown.forEach(({ payment, salonAmount }) => {
+        if (!payment || salonAmount <= 0) return;
+        list.push({
+          parent: rec,
+          payment,
+          method: String(payment.method || 'Efectivo').trim() || 'Efectivo',
+          salonAmount,
+          timestampMs: getApartadoPaymentTimestampMs(payment, rec),
+        });
+      });
+    };
+
+    (Array.isArray(apartados) ? apartados : []).forEach((apt) => {
+      if (!apt) return;
+      if (apt.id) seenIds.add(String(apt.id));
+      if (apt.folio != null) seenFolios.add(Number(apt.folio));
+      extractFromRecord(apt);
+    });
+
+    (Array.isArray(events) ? events : []).forEach((ev) => {
+      if (!ev || !ev.cancelledFromApartado || ev.transferredToProductos) return;
+      if (ev.id && seenIds.has(String(ev.id))) return;
+      if (ev.folio != null && seenFolios.has(Number(ev.folio))) return;
+      extractFromRecord(ev);
+    });
+
+    return { entries: list, foliosWithRecords: seenFolios };
+  }
+
+  function getApartadoCashPaymentsBetween(afterMs = -Infinity, beforeMs = Infinity, inclusiveEnd = false, inclusiveStart = false) {
+    const { entries } = getAllApartadoPaymentEntries();
+    return roundMoney(
+      entries
+        .filter((item) => {
+          if (item.method !== 'Efectivo') return false;
+          const ts = item.timestampMs;
+          if (!Number.isFinite(ts)) return false;
+          const afterOk = inclusiveStart ? ts >= afterMs : ts > afterMs;
+          const beforeOk = inclusiveEnd ? ts <= beforeMs : ts < beforeMs;
+          return afterOk && beforeOk;
+        })
+        .reduce((sum, item) => sum + item.salonAmount, 0)
+    );
+  }
+
   function computeChainExpectedAfterClose(prevClose, beforeMs = Infinity, inclusiveEnd = false) {
     if (!prevClose || !prevClose.closedAt) {
-      return { expected: 0, baseExpectedClose: 0, depositsAfter: 0, adjustedAfter: 0, retroSalesAfter: 0 };
+      return { expected: 0, baseExpectedClose: 0, depositsAfter: 0, adjustedAfter: 0, retroSalesAfter: 0, apartadosAfter: 0 };
     }
     const prevSummary = prevClose.summary || {};
     const baseExpectedClose = roundMoney(
@@ -440,6 +521,24 @@
     const prevId = String(prevClose.id || '');
     const deposits = readCashDeposits();
     const audits = readCashAudits();
+
+    // Recuperar apartados en efectivo recibidos durante turnos cerrados antes de apartadosCashIncludedInShift
+    let missedPrevApartadoCash = 0;
+    if (!prevSummary.apartadosCashIncludedInShift && prevClose.openedAt) {
+      const prevOpenMs = new Date(prevClose.openedAt).getTime();
+      if (Number.isFinite(prevOpenMs) && Number.isFinite(prevCloseMs)) {
+        if (Number(prevSummary.apartadosEfectivo || 0) === 0) {
+          missedPrevApartadoCash = getApartadoCashPaymentsBetween(prevOpenMs, prevCloseMs, true, true);
+          const hasEarlierClose = Boolean(getLatestClosedShiftBefore(prevOpenMs - 1));
+          const openedAtZero = Number(prevSummary.expectedOpening ?? prevSummary.opening ?? 0) === 0;
+          if (!hasEarlierClose && openedAtZero) {
+            missedPrevApartadoCash = roundMoney(
+              missedPrevApartadoCash + getApartadoCashPaymentsBetween(-Infinity, prevOpenMs, false, false)
+            );
+          }
+        }
+      }
+    }
 
     const depositsAfter = roundMoney(
       deposits
@@ -473,13 +572,16 @@
     );
 
     const retroSalesAfter = getRetroactiveCashSalesBetween(prevCloseMs, beforeMs, inclusiveEnd);
+    const apartadosAfter = getApartadoCashPaymentsBetween(prevCloseMs, beforeMs, inclusiveEnd, false);
 
     return {
-      expected: roundMoney(baseExpectedClose + retroSalesAfter - depositsAfter - adjustedAfter),
+      expected: roundMoney(baseExpectedClose + missedPrevApartadoCash + retroSalesAfter + apartadosAfter - depositsAfter - adjustedAfter),
       baseExpectedClose,
+      missedPrevApartadoCash,
       depositsAfter,
       adjustedAfter,
       retroSalesAfter,
+      apartadosAfter,
     };
   }
 
@@ -488,7 +590,9 @@
     const latestClose = getLatestClosedShiftBefore(Infinity);
     if (!latestClose) {
       const retroCashTotal = getRetroactiveCashSalesBetween(-Infinity, Infinity, true);
-      if (retroCashTotal <= 0 && !stored.initialized) {
+      const apartadoCashTotal = getApartadoCashPaymentsBetween(-Infinity, Infinity, true, true);
+      const pendingCashTotal = roundMoney(retroCashTotal + apartadoCashTotal);
+      if (pendingCashTotal <= 0 && !stored.initialized) {
         return stored;
       }
       const depsBeforeFirst = roundMoney(
@@ -496,16 +600,17 @@
           .filter((d) => d && d.appliedToClosedLedger !== false)
           .reduce((sum, d) => sum + Number(d.amount || 0), 0)
       );
-      if (retroCashTotal <= 0 && depsBeforeFirst <= 0) {
+      if (pendingCashTotal <= 0 && depsBeforeFirst <= 0) {
         return stored;
       }
       const nextUnclosed = {
         ...stored,
-        initialized: stored.initialized || retroCashTotal > 0,
-        expectedDrawerCash: roundMoney(retroCashTotal - depsBeforeFirst),
+        initialized: stored.initialized || pendingCashTotal > 0,
+        expectedDrawerCash: roundMoney(pendingCashTotal - depsBeforeFirst),
         lastCloseExpectedCash: 0,
         depositsSinceLastClose: depsBeforeFirst,
         retroSalesSinceLastClose: retroCashTotal,
+        apartadosSinceLastClose: apartadoCashTotal,
       };
       if (persistIfChanged && Math.abs(roundMoney(stored.expectedDrawerCash) - nextUnclosed.expectedDrawerCash) >= 0.01) {
         return writeCashLedger(nextUnclosed);
@@ -527,12 +632,13 @@
       lastCloseDrawerPhysical: roundMoney(
         prevSummary.drawerCashTotal !== undefined ? prevSummary.drawerCashTotal : chain.baseExpectedClose
       ),
-      lastCloseExpectedCash: chain.baseExpectedClose,
+      lastCloseExpectedCash: roundMoney(chain.baseExpectedClose + (chain.missedPrevApartadoCash || 0)),
       lastClosedShiftId: latestClose.id || stored.lastClosedShiftId,
       lastClosedDateKey: latestClose.closedDateKey || stored.lastClosedDateKey || getLocalDateKey(new Date()),
       lastClosedByName: latestClose.closedByName || latestClose.closedByUsername || stored.lastClosedByName || '—',
       depositsSinceLastClose: chain.depositsAfter,
       retroSalesSinceLastClose: chain.retroSalesAfter,
+      apartadosSinceLastClose: chain.apartadosAfter,
     };
 
     if (
@@ -624,6 +730,14 @@
       }
     };
 
+    const { entries: apartadoPaymentEntries, foliosWithRecords: apartadoFoliosWithRecords } = getAllApartadoPaymentEntries();
+
+    apartadoPaymentEntries.forEach((item) => {
+      if (item.method !== 'Efectivo') return;
+      if (!Number.isFinite(item.timestampMs) || item.timestampMs < openedMs) return;
+      addAmount('Efectivo', item.salonAmount, 'apartado');
+    });
+
     (Array.isArray(sales) ? sales : []).forEach((sale) => {
       const effectiveTs = sale && sale.isRetroactiveSale
         ? new Date(sale.registeredAt || sale.timestamp || 0).getTime()
@@ -631,6 +745,15 @@
       if (effectiveTs < openedMs) return;
       if (!sale.fromApartadoFolio) {
         addAmount(sale.paymentMethod || 'Efectivo', getSaleSalonAmount(sale), 'sale');
+      } else if (apartadoFoliosWithRecords.has(Number(sale.fromApartadoFolio))) {
+        if (sale.apartadoSalonMethods && typeof sale.apartadoSalonMethods === 'object') {
+          Object.entries(sale.apartadoSalonMethods).forEach(([method, amt]) => {
+            if (method === 'Efectivo') return; // Efectivo ya contado por fecha/hora real de abono
+            addAmount(method, amt, 'apartado');
+          });
+        } else if ((sale.paymentMethod || 'Efectivo') !== 'Efectivo') {
+          addAmount(sale.paymentMethod, getSaleSalonAmount(sale), 'apartado');
+        }
       } else if (sale.apartadoSalonMethods && typeof sale.apartadoSalonMethods === 'object') {
         Object.entries(sale.apartadoSalonMethods).forEach(([method, amt]) => {
           addAmount(method, amt, 'apartado');
@@ -669,6 +792,7 @@
         }
       } else {
         const preOpenRetro = getRetroactiveCashSalesBetween(-Infinity, openedMs, false);
+        const preOpenApartados = getApartadoCashPaymentsBetween(-Infinity, openedMs, false, true);
         const preOpenDeps = roundMoney(
           deposits
             .filter((d) => {
@@ -678,7 +802,7 @@
             })
             .reduce((sum, d) => sum + Number(d.amount || 0), 0)
         );
-        const preOpenExpected = roundMoney(preOpenRetro - preOpenDeps);
+        const preOpenExpected = roundMoney(preOpenRetro + preOpenApartados - preOpenDeps);
         if (preOpenExpected > expectedOpening + 0.01) {
           expectedOpening = preOpenExpected;
         }
@@ -723,6 +847,7 @@
       totalCobrado,
       drawerCashTotal,
       drawerCashExpectedTotal,
+      apartadosCashIncludedInShift: true,
     };
   }
 
@@ -3285,11 +3410,364 @@
     });
   }
 
+  const VOICE_ANNOUNCED_KEY = 'tb_voice_appt_announced_v1';
+
+  function getLocalDateKeyVoice(d = new Date()) {
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  }
+
+  function formatTime12hVoice(timeStr) {
+    const parts = String(timeStr || '').split(':');
+    const hh = parseInt(parts[0], 10);
+    const mm = parseInt(parts[1], 10) || 0;
+    if (!Number.isFinite(hh)) return String(timeStr || '');
+    const ampm = hh >= 12 ? 'PM' : 'AM';
+    const h12 = hh % 12 === 0 ? 12 : hh % 12;
+    return `${h12}:${String(mm).padStart(2, '0')} ${ampm}`;
+  }
+
+  function buildAppointmentVoiceText(entry) {
+    const name = String((entry && entry.client) || 'Clienta').trim();
+    const srv = String((entry && entry.serviceTitle) || '').trim();
+    return srv
+      ? `Hola, es la hora de la cita de ${name}, para ${srv}. Por favor, confirma si ya llegó y marca su entrada.`
+      : `Hola, es la hora de la cita de ${name}. Por favor, confirma si ya llegó y marca su entrada.`;
+  }
+
+  function pickSweetSpanishVoice(voicesList) {
+    const voices = Array.isArray(voicesList) ? voicesList : [];
+    const esVoices = voices.filter((v) => v && /^es/i.test(String(v.lang || '')));
+    if (esVoices.length === 0) return null;
+
+    const femaleHints = /sabina|dalia|paloma|helena|elena|laura|paulina|monica|mónica|lucia|lucía|sofia|sofía|marisol|camila|female|mujer|natural/i;
+    const maleHints = /jorge|pablo|raul|raúl|diego|alvaro|álvaro|carlos|juan|tomas|tomás|enrique|male|hombre/i;
+
+    const score = (v) => {
+      const name = String(v.name || '');
+      const lang = String(v.lang || '').toLowerCase();
+      let s = 0;
+      if (femaleHints.test(name)) s += 100;
+      if (maleHints.test(name)) s -= 120;
+      if (lang.includes('es-mx')) s += 30;
+      else if (lang.includes('es-us') || lang.includes('es-419')) s += 20;
+      else if (lang.includes('es-es')) s += 10;
+      if (/google|microsoft/i.test(name)) s += 8;
+      return s;
+    };
+    return esVoices.slice().sort((a, b) => score(b) - score(a))[0] || esVoices[0];
+  }
+
+  function playSweetChime() {
+    try {
+      const AudioCtx = window.AudioContext || window.webkitAudioContext;
+      if (typeof AudioCtx !== 'function') return;
+      const ctx = new AudioCtx();
+      if (ctx.state === 'suspended' && typeof ctx.resume === 'function') {
+        ctx.resume().catch(() => {});
+      }
+      const notes = [523.25, 659.25, 783.99, 1046.5];
+      const base = ctx.currentTime + 0.02;
+      notes.forEach((freq, idx) => {
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = idx === notes.length - 1 ? 'triangle' : 'sine';
+        osc.frequency.setValueAtTime(freq, base + idx * 0.11);
+        gain.gain.setValueAtTime(0.0001, base + idx * 0.11);
+        gain.gain.exponentialRampToValueAtTime(0.14, base + idx * 0.11 + 0.025);
+        gain.gain.exponentialRampToValueAtTime(0.0001, base + idx * 0.11 + 0.42);
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start(base + idx * 0.11);
+        osc.stop(base + idx * 0.11 + 0.45);
+      });
+    } catch { /* ignore audio errors */ }
+  }
+
+  function speakSweetReminder(entry, onBlocked) {
+    playSweetChime();
+    const text = buildAppointmentVoiceText(entry);
+    const synth = typeof window !== 'undefined' ? window.speechSynthesis : null;
+    const Utter = typeof window !== 'undefined'
+      ? (window.SpeechSynthesisUtterance || (typeof SpeechSynthesisUtterance !== 'undefined' ? SpeechSynthesisUtterance : null))
+      : null;
+    if (!synth || typeof synth.speak !== 'function' || typeof Utter !== 'function') return false;
+
+    try {
+      const utter = new Utter(text);
+      const voices = typeof synth.getVoices === 'function' ? synth.getVoices() : [];
+      const sweetVoice = pickSweetSpanishVoice(voices);
+      if (sweetVoice) {
+        utter.voice = sweetVoice;
+        utter.lang = sweetVoice.lang || 'es-MX';
+      } else {
+        utter.lang = 'es-MX';
+      }
+      utter.volume = 1;
+      utter.pitch = 1.18;
+      utter.rate = 0.96;
+      utter.onerror = (ev) => {
+        const errCode = ev && ev.error ? String(ev.error) : '';
+        if ((errCode === 'not-allowed' || errCode === 'interrupted') && typeof onBlocked === 'function') {
+          onBlocked(entry);
+        }
+      };
+      if (synth.speaking && typeof synth.cancel === 'function') {
+        try { synth.cancel(); } catch { /* ignore */ }
+      }
+      synth.speak(utter);
+      return true;
+    } catch {
+      if (typeof onBlocked === 'function') onBlocked(entry);
+      return false;
+    }
+  }
+
+  function mountAppointmentVoiceReminderWatcher() {
+    if (typeof document === 'undefined' || !document.body) return;
+    if (isLoginPage()) return;
+    const rawSess = safeParse(sessionStorage.getItem(ACTIVE_KEY)) || readPersistentSession();
+    if (!rawSess || !rawSess.username) return;
+    const activeUser = resolveFreshDisplayUser(rawSess);
+    if (!activeUser || !activeUser.username) return;
+
+    let wrap = document.getElementById('tb-voice-arrival-wrap');
+    if (!wrap) {
+      wrap = document.createElement('div');
+      wrap.id = 'tb-voice-arrival-wrap';
+      wrap.style.cssText = 'position:fixed; bottom:18px; right:18px; z-index:9997; display:none; flex-direction:column; gap:10px; max-width:400px; width:calc(100vw - 32px);';
+      document.body.appendChild(wrap);
+    }
+
+    const activeAlerts = [];
+    const pendingUnlockSpeak = [];
+
+    const readAnnouncedMap = () => {
+      try {
+        const raw = localStorage.getItem(VOICE_ANNOUNCED_KEY);
+        const parsed = raw ? JSON.parse(raw) : {};
+        return parsed && typeof parsed === 'object' ? parsed : {};
+      } catch {
+        return {};
+      }
+    };
+
+    const writeAnnouncedMap = (mapObj) => {
+      try {
+        const cutoff = Date.now() - 48 * 60 * 60 * 1000;
+        const cleaned = {};
+        Object.keys(mapObj || {}).forEach((k) => {
+          if (Number(mapObj[k] || 0) >= cutoff) cleaned[k] = mapObj[k];
+        });
+        localStorage.setItem(VOICE_ANNOUNCED_KEY, JSON.stringify(cleaned));
+      } catch { /* ignore */ }
+    };
+
+    const collectTodayPendingAppointments = (todayKey) => {
+      const list = [];
+      const apartados = safeParse(localStorage.getItem('tb_pv_apartados')) || [];
+      (Array.isArray(apartados) ? apartados : []).forEach((apt) => {
+        if (!apt) return;
+        const st = String(apt.status || 'scheduled');
+        if (apt.arrived || st === 'arrived' || st === 'completed' || st === 'cancelled' || st === 'canceled' || st === 'rescheduled') return;
+        const items = Array.isArray(apt.items) ? apt.items : [];
+        items.forEach((it, idx) => {
+          if (!it || it.rescheduled) return;
+          const dKey = String(it.date || '').slice(0, 10);
+          const tStr = String(it.time || '').slice(0, 5);
+          if (dKey !== todayKey || !/^\d{2}:\d{2}$/.test(tStr)) return;
+          list.push({
+            key: `apt:${apt.id}:${idx}:${dKey}:${tStr}`,
+            uid: `apt:${apt.id}:${idx}`,
+            kind: 'apartado',
+            folio: apt.folio || null,
+            date: dKey,
+            time: tStr,
+            client: apt.client || 'Clienta',
+            serviceTitle: it.name || 'Servicio agendado',
+          });
+        });
+      });
+
+      const retoques = safeParse(localStorage.getItem('tb_retoques')) || [];
+      (Array.isArray(retoques) ? retoques : []).forEach((ret) => {
+        if (!ret || !ret.retoqueDateKey) return;
+        const st = String(ret.status || 'pending');
+        if (st === 'arrived' || st === 'completed' || st === 'blacklist' || st === 'blacklisted' || st === 'scheduled') return;
+        const wants = Boolean(ret.wantsRetoque === true || st === 'confirmed');
+        if (!wants) return;
+        const dKey = String(ret.retoqueDateKey).slice(0, 10);
+        const tStr = String(ret.retoqueTime || '').slice(0, 5);
+        if (dKey !== todayKey || !/^\d{2}:\d{2}$/.test(tStr)) return;
+        list.push({
+          key: `ret:${ret.id}:${dKey}:${tStr}`,
+          uid: `ret:${ret.id}`,
+          kind: 'retoque',
+          folio: ret.saleFolio || null,
+          date: dKey,
+          time: tStr,
+          client: ret.clientName || 'Clienta',
+          serviceTitle: ret.servicesText || 'Retoque programado',
+        });
+      });
+
+      const events = safeParse(localStorage.getItem('tb_calendar_events')) || [];
+      (Array.isArray(events) ? events : []).forEach((ev) => {
+        if (!ev || !ev.date) return;
+        const st = String(ev.status || 'confirmed');
+        if (ev.arrived || st === 'arrived' || st === 'completed' || st === 'cancelled' || st === 'canceled' || st === 'rescheduled') return;
+        const dKey = String(ev.date).slice(0, 10);
+        const tStr = String(ev.time || '').slice(0, 5);
+        if (dKey !== todayKey || !/^\d{2}:\d{2}$/.test(tStr)) return;
+        list.push({
+          key: `evt:${ev.id}:${dKey}:${tStr}`,
+          uid: `evt:${ev.id}`,
+          kind: 'evento',
+          folio: ev.folio || null,
+          date: dKey,
+          time: tStr,
+          client: ev.client || 'Clienta',
+          serviceTitle: ev.service || ev.title || 'Cita agendada',
+        });
+      });
+
+      return list;
+    };
+
+    const renderArrivalAlertBanner = () => {
+      if (activeAlerts.length === 0) {
+        wrap.style.display = 'none';
+        wrap.innerHTML = '';
+        return;
+      }
+      wrap.style.display = 'flex';
+      wrap.innerHTML = activeAlerts.map((item) => `
+        <div style="display:flex; flex-direction:column; gap:8px; padding:14px 16px; border-radius:16px; background:linear-gradient(135deg,#fff5f8 0%,#fdf2f8 100%); border:1.5px solid #d94688; box-shadow:0 14px 30px rgba(88,28,68,0.22); color:#3b1228;">
+          <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
+            <span style="padding:3px 9px; border-radius:999px; background:#fce7f3; border:1px solid #f472b6; color:#9d174d; font-size:10.5px; font-weight:800; letter-spacing:0.04em; text-transform:uppercase;">🔔 Hora de Cita · ${escapeHtmlSimple(formatTime12hVoice(item.time))}</span>
+            <button type="button" data-voice-dismiss="${escapeHtmlSimple(item.key)}" style="border:none; background:transparent; color:#9d174d; font-weight:800; cursor:pointer; font-size:14px;" title="Cerrar aviso">✕</button>
+          </div>
+          <div style="font-size:14px; font-weight:800; line-height:1.3;">
+            ${escapeHtmlSimple(item.client)} · ${escapeHtmlSimple(item.serviceTitle)}
+          </div>
+          <div style="font-size:12.5px; color:#6b2145;">
+            Confirma si ya llegó para marcar su entrada en recepción.
+          </div>
+          <div style="display:flex; gap:8px; flex-wrap:wrap; margin-top:2px;">
+            <button type="button" data-voice-replay="${escapeHtmlSimple(item.key)}" style="padding:7px 12px; border-radius:10px; border:1px solid #f472b6; background:#ffffff; color:#9d174d; font-size:12px; font-weight:700; cursor:pointer;">🔊 Escuchar aviso</button>
+            <button type="button" data-voice-checkin="${escapeHtmlSimple(item.key)}" style="flex:1; padding:7px 13px; border-radius:10px; border:none; background:linear-gradient(135deg,#be185d,#9d174d); color:#ffffff; font-size:12.5px; font-weight:800; cursor:pointer;">✓ Marcar Entrada</button>
+          </div>
+        </div>
+      `).join('');
+    };
+
+    wrap.addEventListener('click', (e) => {
+      const dismissBtn = e.target && typeof e.target.closest === 'function' ? e.target.closest('[data-voice-dismiss]') : null;
+      if (dismissBtn) {
+        const key = dismissBtn.getAttribute('data-voice-dismiss');
+        const idx = activeAlerts.findIndex((x) => x.key === key);
+        if (idx !== -1) activeAlerts.splice(idx, 1);
+        renderArrivalAlertBanner();
+        return;
+      }
+      const replayBtn = e.target && typeof e.target.closest === 'function' ? e.target.closest('[data-voice-replay]') : null;
+      if (replayBtn) {
+        const key = replayBtn.getAttribute('data-voice-replay');
+        const item = activeAlerts.find((x) => x.key === key);
+        if (item) speakSweetReminder(item);
+        return;
+      }
+      const checkBtn = e.target && typeof e.target.closest === 'function' ? e.target.closest('[data-voice-checkin]') : null;
+      if (checkBtn) {
+        const key = checkBtn.getAttribute('data-voice-checkin');
+        const item = activeAlerts.find((x) => x.key === key);
+        if (!item) return;
+        if (window.TBCalendario && typeof window.TBCalendario.openMarkArrivalModal === 'function') {
+          window.TBCalendario.openMarkArrivalModal(item.uid);
+        } else {
+          const isMovil = String(window.location && window.location.pathname || '').toLowerCase().includes('/movil/');
+          const prefix = isMovil ? '../' : '';
+          const qs = new URLSearchParams({ date: item.date });
+          if (item.folio != null) qs.set('folio', String(item.folio));
+          window.open(`${prefix}calendario.html?${qs.toString()}`, '_blank', 'noopener');
+        }
+      }
+    });
+
+    document.addEventListener('click', (e) => {
+      const link = e.target && typeof e.target.closest === 'function' ? e.target.closest('a[href]') : null;
+      if (!link) return;
+      const href = String(link.getAttribute('href') || '');
+      if (/calendario\.html(?:[?#]|$)/i.test(href) && String(link.getAttribute('target') || '').toLowerCase() !== '_blank') {
+        link.setAttribute('target', '_blank');
+        link.setAttribute('rel', 'noopener');
+      }
+    });
+
+    const flushBlockedOnInteraction = () => {
+      if (pendingUnlockSpeak.length === 0) return;
+      const next = pendingUnlockSpeak.shift();
+      if (next) speakSweetReminder(next);
+    };
+    document.addEventListener('pointerdown', flushBlockedOnInteraction);
+    document.addEventListener('keydown', flushBlockedOnInteraction);
+
+    const checkDueAppointments = (opts = {}) => {
+      const nowDate = opts.nowDate instanceof Date ? opts.nowDate : new Date();
+      const todayKey = getLocalDateKeyVoice(nowDate);
+      const nowMin = nowDate.getHours() * 60 + nowDate.getMinutes();
+      const pending = collectTodayPendingAppointments(todayKey);
+      const announced = readAnnouncedMap();
+      let announcedDirty = false;
+      const triggered = [];
+
+      pending.forEach((entry) => {
+        const [hhStr, mmStr] = entry.time.split(':');
+        const apptMin = parseInt(hhStr, 10) * 60 + parseInt(mmStr, 10);
+        if (!Number.isFinite(apptMin)) return;
+        const diffMin = nowMin - apptMin;
+        if (diffMin < 0 || diffMin > 15) return;
+        if (announced[entry.key]) return;
+
+        announced[entry.key] = Date.now();
+        announcedDirty = true;
+        triggered.push(entry);
+        if (!activeAlerts.some((x) => x.key === entry.key)) {
+          activeAlerts.unshift(entry);
+        }
+        speakSweetReminder(entry, (blockedItem) => {
+          if (blockedItem && !pendingUnlockSpeak.some((x) => x.key === blockedItem.key)) {
+            pendingUnlockSpeak.push(blockedItem);
+          }
+        });
+      });
+
+      if (announcedDirty) writeAnnouncedMap(announced);
+      if (triggered.length > 0) renderArrivalAlertBanner();
+      return triggered;
+    };
+
+    if (window.speechSynthesis && typeof window.speechSynthesis.getVoices === 'function') {
+      try { window.speechSynthesis.getVoices(); } catch { /* ignore */ }
+    }
+
+    window.TBAppointmentVoiceNotifier = {
+      buildAppointmentVoiceText,
+      pickSweetSpanishVoice,
+      speakSweetReminder,
+      checkDueAppointments,
+      getActiveAlerts: () => activeAlerts.slice(),
+    };
+
+    checkDueAppointments();
+    setInterval(() => checkDueAppointments(), 15000);
+  }
+
   if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
     const bootGlobalDecor = () => {
       mountChristmasLoaderAndGlobalCorners();
       mountVideoLeftMenu();
       mountGlobalPriceApprovalWatcher();
+      mountAppointmentVoiceReminderWatcher();
     };
     if (document.readyState === 'loading') {
       document.addEventListener('DOMContentLoaded', bootGlobalDecor);
