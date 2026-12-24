@@ -290,15 +290,80 @@
               <div><span style="font-size:11px; color:var(--text-secondary); display:block;">Total Caja Apartados</span><strong class="tabular" id="apt-box-total" style="font-size:15px; color:var(--success);">$0.00</strong></div>
             </div>
           </div>
-          <div class="apartados-layout">
-            <!-- Left: Crear Apartado -->
-            <aside class="card apartados-builder">
+          <!-- Submenú Dividido en 2 Bloques (1. Registrar Apartado | 2. Abonar, Liquidar y Ver por Día) -->
+          <div id="apt-submenu-bar" class="card apt-submenu-bar" hidden style="display:none;">
+            <button type="button" class="btn btn-secondary btn-sm" data-apt-subview="menu">← Menú Apartados</button>
+            <div class="apt-submenu-pills">
+              <button type="button" class="segmented-btn" data-apt-subview="registrar">📝 Registrar Apartado</button>
+              <button type="button" class="segmented-btn" data-apt-subview="sin_apartado">📅 Agendar sin Apartado</button>
+              <button type="button" class="segmented-btn" data-apt-subview="abonar">💳 Abonar a Cuenta</button>
+              <button type="button" class="segmented-btn" data-apt-subview="liquidar">✅ Liquidar y Pasar a Venta</button>
+              <button type="button" class="segmented-btn" data-apt-subview="lista">📅 Ver por Día y Filtrar</button>
+            </div>
+          </div>
+
+          <div id="apt-submenu-hub" class="apt-submenu-hub">
+            <div class="apt-hub-section">
+              <div class="apt-hub-section-label">1 · Nuevo Registro</div>
+              <div class="apt-hub-cards-grid">
+                <button type="button" class="apt-hub-card is-primary" data-apt-subview="registrar">
+                  <span class="apt-hub-icon">📝</span>
+                  <div class="apt-hub-text">
+                    <strong>Registrar un Apartado</strong>
+                    <span>Elige clienta, especialista, servicios, fecha, horario disponible y anticipo.</span>
+                  </div>
+                  <span class="apt-hub-arrow">→</span>
+                </button>
+                <button type="button" class="apt-hub-card" data-apt-subview="sin_apartado">
+                  <span class="apt-hub-icon">📅</span>
+                  <div class="apt-hub-text">
+                    <strong>Agendar sin Apartado</strong>
+                    <span>Agenda fecha, hora y servicio con $0.00 de anticipo (avisa que otro cliente podría ganar el espacio).</span>
+                  </div>
+                  <span class="apt-hub-arrow">→</span>
+                </button>
+              </div>
+            </div>
+            <div class="apt-hub-section">
+              <div class="apt-hub-section-label">2 · Cuentas, Cobros y Seguimiento por Día</div>
+              <div class="apt-hub-cards-grid">
+                <button type="button" class="apt-hub-card" data-apt-subview="abonar">
+                  <span class="apt-hub-icon">💳</span>
+                  <div class="apt-hub-text">
+                    <strong>Abonar a una Cuenta</strong>
+                    <span>Registra abonos parciales y envía su ticket comprobante actualizado.</span>
+                  </div>
+                  <span class="apt-hub-badge tabular" id="apt-hub-abonar-count">0</span>
+                </button>
+                <button type="button" class="apt-hub-card" data-apt-subview="liquidar">
+                  <span class="apt-hub-icon">✅</span>
+                  <div class="apt-hub-text">
+                    <strong>Liquidar Cuenta y Pasar a Venta del Día</strong>
+                    <span>Cobra el saldo restante y transfiere el servicio completado a Ventas.</span>
+                  </div>
+                  <span class="apt-hub-badge tabular" id="apt-hub-liquidar-count">0</span>
+                </button>
+                <button type="button" class="apt-hub-card" data-apt-subview="lista">
+                  <span class="apt-hub-icon">📅</span>
+                  <div class="apt-hub-text">
+                    <strong>Ver Apartados Ordenados por Día y Filtrar</strong>
+                    <span>Consulta citas ordenadas por fecha, filtra por día, estado, especialista o nombre.</span>
+                  </div>
+                  <span class="apt-hub-badge tabular" id="apt-hub-lista-count">0</span>
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <div class="apartados-layout is-single-pane" id="apt-workspace-layout">
+            <!-- Bloque 1: Crear Apartado -->
+            <aside class="card apartados-builder" id="apt-builder-pane" hidden style="display:none;">
               <div class="ticket-header">
                 <div>
-                  <h2>Nuevo Apartado</h2>
-                  <span style="font-size:11.5px; color:var(--text-secondary);">Agenda con disponibilidad real por especialista y duración</span>
+                  <h2 id="apt-builder-title">Nuevo Apartado</h2>
+                  <span id="apt-builder-subtitle" style="font-size:11.5px; color:var(--text-secondary);">Agenda con disponibilidad real por especialista y duración</span>
                 </div>
-                <span class="badge badge-station">Kubo App</span>
+                <span class="badge badge-station" id="apt-builder-badge">Kubo App</span>
               </div>
 
               <div class="apartados-builder-body">
@@ -378,8 +443,14 @@
                   </div>
                 </div>
 
+                <!-- Aviso Agendar sin Apartado -->
+                <div id="apt-sin-apartado-banner" hidden style="display:none; padding:12px 14px; border-radius:12px; background:#fef2f2; border:1.5px solid #dc2626; color:#991b1b; font-size:12.5px; line-height:1.45;">
+                  <strong style="display:block; font-size:12px; text-transform:uppercase; margin-bottom:4px;">Agendando sin Apartado ($0.00 de anticipo)</strong>
+                  Ya que no tiene apartado, alguien más podrá ganarle ese espacio. En su ticket se le recomendará pasar al salón a dejar su apartado o realizar una transferencia.
+                </div>
+
                 <!-- Paso 4: Anticipo y método -->
-                <div class="apt-step-card">
+                <div class="apt-step-card" id="apt-step-deposit-card">
                   <div class="apt-step-header">
                     <span class="apt-step-num">4</span>
                     <strong>Anticipo y Método de Pago</strong>
@@ -432,32 +503,56 @@
               </div>
             </aside>
 
-            <!-- Right: Lista y Seguimiento de Apartados -->
-            <div class="apartados-list-col">
-              <div class="card section-header-bar">
-                <div class="filter-group">
-                  <div class="segmented-control" role="tablist" aria-label="Filtrar apartados">
-                    <button type="button" class="segmented-btn active" data-apt-filter="active">Pendientes</button>
-                    <button type="button" class="segmented-btn" data-apt-filter="completed">Completados</button>
-                    <button type="button" class="segmented-btn" data-apt-filter="all">Todos</button>
+            <!-- Bloque 2: Lista, Abonos, Liquidación y Orden por Día -->
+            <div class="apartados-list-col" id="apt-list-pane" hidden style="display:none;">
+              <div class="card section-header-bar" style="flex-direction:column; align-items:stretch; gap:10px;">
+                <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap;">
+                  <div class="filter-group" style="flex-wrap:wrap;">
+                    <div class="segmented-control" role="tablist" aria-label="Filtrar apartados">
+                      <button type="button" class="segmented-btn active" data-apt-filter="active">Pendientes</button>
+                      <button type="button" class="segmented-btn" data-apt-filter="arrived">En Salón</button>
+                      <button type="button" class="segmented-btn" data-apt-filter="completed">Completados</button>
+                      <button type="button" class="segmented-btn" data-apt-filter="no_apartado">Sin Apartado</button>
+                      <button type="button" class="segmented-btn" data-apt-filter="all">Todos</button>
+                    </div>
                   </div>
+                  <span class="badge badge-neutral tabular" id="apt-count-badge">0 apartados</span>
                 </div>
-                <div class="filter-group">
-                  <div class="search-box" style="width: 175px;">
+                <div class="apt-advanced-filters">
+                  <div class="segmented-control" aria-label="Filtro rápido por día">
+                    <button type="button" class="segmented-btn active" data-apt-day-quick="all">Todos los días</button>
+                    <button type="button" class="segmented-btn" data-apt-day-quick="today">Hoy</button>
+                    <button type="button" class="segmented-btn" data-apt-day-quick="tomorrow">Mañana</button>
+                  </div>
+                  <div style="display:flex; align-items:center; gap:6px;">
+                    <input type="date" class="form-control tabular" id="apt-date-filter" aria-label="Filtrar por día específico" style="height:34px; width:152px;" />
+                    <button type="button" class="btn btn-secondary btn-sm" id="btn-apt-clear-date" title="Ver todos los días" style="height:34px;">×</button>
+                  </div>
+                  <select class="form-control" id="apt-specialist-filter" aria-label="Filtrar por especialista" style="height:34px; min-width:165px;">
+                    <option value="all">Todas las especialistas</option>
+                  </select>
+                  <select class="form-control" id="apt-sort-order" aria-label="Ordenar apartados" style="height:34px; min-width:185px;">
+                    <option value="date_asc">Orden: Día próximo ↑</option>
+                    <option value="date_desc">Orden: Día lejano ↓</option>
+                    <option value="folio_desc">Orden: Folio reciente ↓</option>
+                  </select>
+                  <div class="search-box" style="flex:1 1 190px; min-width:160px;">
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                       <circle cx="11" cy="11" r="8" />
                       <path d="m21 21-4.3-4.3" />
                     </svg>
-                    <input type="text" class="form-control" id="apt-search" placeholder="Buscar nombre o teléfono..." autocomplete="off" />
+                    <input type="text" class="form-control" id="apt-search" placeholder="Buscar nombre, teléfono, folio o servicio..." autocomplete="off" />
                   </div>
-                  <span class="badge badge-neutral tabular" id="apt-count-badge">0 apartados</span>
                 </div>
               </div>
 
               <div class="card table-card">
                 <div class="table-card-header">
-                  <h3>Citas y Apartados Registrados</h3>
-                  <span class="badge badge-neutral">Confirma asistencia, registra abonos y pasa a Venta del Día</span>
+                  <div>
+                    <h3 id="apt-list-mode-title">Citas y Apartados Registrados</h3>
+                    <span id="apt-list-mode-desc" style="font-size:12px; color:var(--text-secondary);">Ordenados por día de cita · Confirma asistencia, registra abonos o liquida a Venta del Día</span>
+                  </div>
+                  <span class="badge badge-neutral" id="apt-list-mode-badge">Por día</span>
                 </div>
                 <div class="table-scroll" id="apartados-table-container">
                   <!-- Populated dynamically -->
@@ -775,8 +870,9 @@
           <button type="button" class="btn btn-secondary btn-sm" id="btn-receipt-copy">Copiar Imagen</button>
           <button type="button" class="btn btn-secondary btn-sm" id="btn-receipt-download">Descargar PNG</button>
         </div>
-        <div style="display:flex; gap:8px;">
+        <div style="display:flex; gap:8px; flex-wrap:wrap; justify-content:flex-end;">
           <button type="button" class="btn btn-primary btn-sm" id="btn-receipt-whatsapp">Abrir WhatsApp</button>
+          <button type="button" class="btn btn-primary btn-sm" id="btn-receipt-next-displaced" hidden style="display:none; background:linear-gradient(135deg,#dc2626,#b91c1c);">Siguiente → Avisar Sin Apartado</button>
           <button type="button" class="btn btn-secondary btn-sm" id="btn-receipt-close">Cerrar</button>
         </div>
       </div>
@@ -1017,6 +1113,7 @@
   <script src="js/firebase-sync.js"></script>
   <script src="js/page-state.js"></script>
   <script src="js/monthly-theme.js"></script>
+  <script src="js/qr-generator.js"></script>
   <script src="js/pv.js"></script>
 </body>
 </html>

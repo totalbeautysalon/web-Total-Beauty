@@ -445,7 +445,7 @@
 
   function buildQuoteWhatsappMessage(quote) {
     const lines = [
-      `✨ *Total Beauty Salon* · Cotización *${formatQuoteFolio(quote.folio)}*`,
+      `*Total Beauty Salon* · Cotización *${formatQuoteFolio(quote.folio)}*`,
       `Hola *${quote.clientName}*, te compartimos tu cotización personalizada:`,
       '',
       ...(quote.items || []).map((it) => {
@@ -461,19 +461,19 @@
     if (Number(quote.discount || 0) > 0) {
       const genReason = quote.discountReason ? ` · Motivo: ${quote.discountReason}` : '';
       lines.push('');
-      lines.push(`🎁 *Descuento total:* -${formatMoney(quote.discount)}${genReason}`);
+      lines.push(`*Descuento total:* -${formatMoney(quote.discount)}${genReason}`);
     }
     lines.push('');
     if (Number(quote.discount || 0) > 0 && Number(quote.subtotal || 0) > Number(quote.total || 0)) {
       lines.push(`Precio normal: ~${formatMoney(quote.subtotal)}~`);
     }
-    lines.push(`💎 *Total Cotizado:* ${formatMoney(quote.total)}`);
-    lines.push(`📅 *Vigencia hasta:* ${formatDateDMY(quote.validUntilDateKey)}`);
+    lines.push(`*Total Cotizado:* ${formatMoney(quote.total)}`);
+    lines.push(`*Vigencia hasta:* ${formatDateDMY(quote.validUntilDateKey)}`);
     if (quote.notes) {
-      lines.push(`📝 *Notas:* ${quote.notes}`);
+      lines.push(`*Notas:* ${quote.notes}`);
     }
     lines.push('');
-    lines.push('¡Cuando gustes te ayudamos a apartar tu cita! También puedes pagar a quincenas con *Aplazo*. 💖');
+    lines.push('¡Cuando gustes te ayudamos a apartar tu cita! También puedes pagar a quincenas con *Aplazo*.');
     return lines.join('\n');
   }
 

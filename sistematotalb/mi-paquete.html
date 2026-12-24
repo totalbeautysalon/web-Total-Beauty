@@ -531,9 +531,13 @@
       ];
 
       function numeroALetrasMXN(amount) {
-        const total = Math.max(0, Number(amount || 0));
-        const entero = Math.floor(total);
-        const centavos = Math.round((total - entero) * 100);
+        const rawNumeric = typeof amount === 'string'
+          ? Number(amount.replace(/[^0-9.-]/g, ''))
+          : Number(amount);
+        const safeAmount = Number.isFinite(rawNumeric) ? Math.max(0, rawNumeric) : 0;
+        const totalCents = Math.round(safeAmount * 100);
+        const entero = Math.floor(totalCents / 100);
+        const centavos = totalCents % 100;
         const centStr = `${String(centavos).padStart(2, '0')}/100 M.N.`;
         const unidades = ['', 'UN', 'DOS', 'TRES', 'CUATRO', 'CINCO', 'SEIS', 'SIETE', 'OCHO', 'NUEVE'];
         const especiales = ['DIEZ', 'ONCE', 'DOCE', 'TRECE', 'CATORCE', 'QUINCE', 'DIECISEIS', 'DIECISIETE', 'DIECIOCHO', 'DIECINUEVE'];
@@ -555,7 +559,7 @@
           return `${txt}${decenas[d]}${u > 0 ? ` Y ${unidades[u]}` : ''}`.trim();
         }
         function milesALetras(num) {
-          if (num === 0) return 'CERO';
+          if (num === 0) return '';
           const miles = Math.floor(num / 1000);
           const resto = num % 1000;
           let res = '';
@@ -564,7 +568,17 @@
           if (resto > 0) res = `${res} ${centenasALetras(resto)}`.trim();
           return res;
         }
-        const palabra = milesALetras(entero);
+        function millonesALetras(num) {
+          if (num === 0) return 'CERO';
+          const millones = Math.floor(num / 1000000);
+          const resto = num % 1000000;
+          let res = '';
+          if (millones === 1) res = 'UN MILLON';
+          else if (millones > 1) res = `${milesALetras(millones)} MILLONES`;
+          if (resto > 0) res = `${res} ${milesALetras(resto)}`.trim();
+          return res;
+        }
+        const palabra = millonesALetras(entero);
         const moneda = entero === 1 ? 'PESO' : 'PESOS';
         return `${palabra} ${moneda} ${centStr}`;
       }
@@ -711,7 +725,10 @@
           : XV_CONTRACT_DEFAULT_SERVICES;
         const assetsLogo = (window.TB_ASSETS && window.TB_ASSETS.logo) || 'imagenes/logo.png';
         const totalWord = numeroALetrasMXN(total);
-        const contractPendingBalance = sched.pending;
+        const contractDepositRounded = roundMoney(Number(ct.depositAmount || 0));
+        const contractPendingBalance = roundMoney(Math.max(0, Number(sched.pending || 0)));
+        const depositWord = numeroALetrasMXN(contractDepositRounded);
+        const pendingWord = numeroALetrasMXN(contractPendingBalance);
         const contractPendingPerPayment = sched.count > 0 ? roundMoney(contractPendingBalance / sched.count) : contractPendingBalance;
         const optSingleCheck = sched.opt === 'SINGLE' ? '☑' : '☐';
         const optACheck = sched.opt === 'A' ? '☑' : '☐';
@@ -938,8 +955,8 @@
 
               <h4>TERCERA. CONDICIONES DE PAGO, ANTICIPO Y PARCIALIDADES</h4>
               <p style="margin:0 0 6px;">
-                <strong>1. Anticipo.</strong> Para reservar las fechas en la agenda de EL SALÓN, EL/LA CLIENTE deberá realizar un anticipo de mínimo $1,000.00 (MIL PESOS 00/100 M.N.). Anticipo registrado: <strong class="tabular">${formatMoney(ct.depositAmount || 0)} MXN</strong>.<br/>
-                <strong>2. Saldo pendiente.</strong> Una vez cubierto el anticipo, quedará un saldo pendiente (<strong class="tabular">${formatMoney(contractPendingBalance)} MXN</strong>) que podrá liquidarse en 1 sola exhibición, tres o cuatro parcialidades, según la modalidad elegida.<br/>
+                <strong>1. Anticipo.</strong> Para reservar las fechas en la agenda de EL SALÓN, EL/LA CLIENTE deberá realizar un anticipo de mínimo $1,000.00 (MIL PESOS 00/100 M.N.). Anticipo registrado: <strong class="tabular">${formatMoney(contractDepositRounded)} MXN</strong> (${escapeHtml(depositWord)}).<br/>
+                <strong>2. Saldo pendiente.</strong> Una vez cubierto el anticipo, quedará un saldo pendiente (<strong class="tabular">${formatMoney(contractPendingBalance)} MXN</strong> · ${escapeHtml(pendingWord)}) que podrá liquidarse en 1 sola exhibición, tres o cuatro parcialidades, según la modalidad elegida.<br/>
                 <strong>3. Modalidades de pago.</strong> EL/LA CLIENTE selecciona:<br/>
                 <span style="margin-right:16px;"><strong>${optSingleCheck} 1 sola exhibición</strong></span>
                 <span style="margin-right:16px;"><strong>${optACheck} Opción A: Tres parcialidades</strong></span>
@@ -1019,9 +1036,9 @@
                 <div><strong>Precio del paquete:</strong> <span class="tabular">${formatMoney(ct.basePackagePrice || 0)}</span> MXN.</div>
                 <div><strong>Precio de servicios adicionales:</strong> <span class="tabular">${formatMoney(ct.extrasFinalPrice || 0)}</span> MXN.${ct.promoDiscount > 0 ? ` <em>(Incluye bono promoción XV Años de -${formatMoney(ct.promoDiscount)})</em>` : ''}</div>
                 ${homeFee > 0 ? `<div><strong>Servicio a domicilio:</strong> <span class="tabular">${formatMoney(homeFee)}</span> MXN.</div>` : ''}
-                <div><strong>Total del contrato:</strong> <strong class="tabular">${formatMoney(total)} MXN</strong>.</div>
-                <div><strong>Anticipo:</strong> <span class="tabular">${formatMoney(ct.depositAmount || 0)}</span> MXN.</div>
-                <div><strong>Saldo pendiente por modalidad:</strong> <strong class="tabular">${formatMoney(contractPendingBalance)} MXN</strong> (${escapeHtml(sched.label)} · ${formatMoney(contractPendingPerPayment)} por pago).</div>
+                <div><strong>Total del contrato:</strong> <strong class="tabular">${formatMoney(total)} MXN</strong> (${escapeHtml(totalWord)}).</div>
+                <div><strong>Anticipo:</strong> <span class="tabular">${formatMoney(contractDepositRounded)}</span> MXN (${escapeHtml(depositWord)}).</div>
+                <div><strong>Saldo pendiente por modalidad:</strong> <strong class="tabular">${formatMoney(contractPendingBalance)} MXN</strong> (${escapeHtml(pendingWord)} · ${escapeHtml(sched.label)} · ${formatMoney(contractPendingPerPayment)} por pago).</div>
                 <div><strong>Total abonado a la fecha:</strong> <strong class="tabular" style="color:#15803d;">${formatMoney(paid)} MXN</strong> · <strong>Saldo pendiente real:</strong> <strong class="tabular" style="color:${isPaidFull ? '#15803d' : '#b45309'};">${formatMoney(pending)} MXN</strong>.</div>
                 <div><strong>Fecha límite de liquidación:</strong> <span class="tabular">${escapeHtml(sched.deadline ? formatDateDMY(sched.deadline) : 'Antes de iniciar los servicios')}</span>.</div>
               </div>

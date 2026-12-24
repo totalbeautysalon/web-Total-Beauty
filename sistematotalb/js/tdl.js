@@ -1051,13 +1051,13 @@
     const text = [
       'Felicidades ya tienes tu tarjeta total beauty, compartela con quien quieras para que disfrute de su saldo en total beauty...',
       '',
-      `✨ Para: ${recipient}`,
-      `💳 Monto / Saldo: ${formatMoney(card.balance != null ? card.balance : card.denomination)} MXN`,
-      `🔢 Tarjeta: •••• •••• *${last4}*`,
-      `🔑 Clave de acceso: *${pin}*`,
-      card.note ? `💌 Nota: ${card.note}` : '',
+      `Para: ${recipient}`,
+      `Monto / Saldo: ${formatMoney(card.balance != null ? card.balance : card.denomination)} MXN`,
+      `Tarjeta: •••• •••• *${last4}*`,
+      `Clave de acceso: *${pin}*`,
+      card.note ? `Nota: ${card.note}` : '',
       '',
-      '🌐 Entra a ver tu tarjeta y saldo aquí:',
+      'Entra a ver tu tarjeta y saldo aquí:',
       'https://totalbeautysalon.com.mx/tarjetas',
     ].filter(Boolean).join('\n');
 

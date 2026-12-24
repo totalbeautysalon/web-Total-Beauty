@@ -140,9 +140,13 @@
   }
 
   function numeroALetrasMXN(amount) {
-    const total = Math.max(0, Number(amount || 0));
-    const entero = Math.floor(total);
-    const centavos = Math.round((total - entero) * 100);
+    const rawNumeric = typeof amount === 'string'
+      ? Number(amount.replace(/[^0-9.-]/g, ''))
+      : Number(amount);
+    const safeAmount = Number.isFinite(rawNumeric) ? Math.max(0, rawNumeric) : 0;
+    const totalCents = Math.round(safeAmount * 100);
+    const entero = Math.floor(totalCents / 100);
+    const centavos = totalCents % 100;
     const centStr = `${String(centavos).padStart(2, '0')}/100 M.N.`;
 
     const unidades = ['', 'UN', 'DOS', 'TRES', 'CUATRO', 'CINCO', 'SEIS', 'SIETE', 'OCHO', 'NUEVE'];
@@ -157,7 +161,7 @@
       const rest = num % 100;
       const d = Math.floor(rest / 10);
       const u = rest % 10;
-      let txt = c > 0 ? `${centenas[c]} ` : '';
+      const txt = c > 0 ? `${centenas[c]} ` : '';
       if (rest === 0) return txt.trim();
       if (rest < 10) return `${txt}${unidades[rest]}`.trim();
       if (rest < 20) return `${txt}${especiales[rest - 10]}`.trim();
@@ -167,7 +171,7 @@
     }
 
     function milesALetras(num) {
-      if (num === 0) return 'CERO';
+      if (num === 0) return '';
       const miles = Math.floor(num / 1000);
       const resto = num % 1000;
       let res = '';
@@ -177,7 +181,18 @@
       return res;
     }
 
-    const palabra = milesALetras(entero);
+    function millonesALetras(num) {
+      if (num === 0) return 'CERO';
+      const millones = Math.floor(num / 1000000);
+      const resto = num % 1000000;
+      let res = '';
+      if (millones === 1) res = 'UN MILLON';
+      else if (millones > 1) res = `${milesALetras(millones)} MILLONES`;
+      if (resto > 0) res = `${res} ${milesALetras(resto)}`.trim();
+      return res;
+    }
+
+    const palabra = millonesALetras(entero);
     const moneda = entero === 1 ? 'PESO' : 'PESOS';
     return `${palabra} ${moneda} ${centStr}`;
   }
@@ -313,7 +328,116 @@
     contractUnsubscribe: null,
     salesFilter: 'all',
     highlightedSaleId: null,
+    contractsFilter: 'all',
+    highlightedContractId: null,
+    activePayTicketCtx: null,
+    contractModalViewOnly: false,
   };
+
+  const PKG_FOLIO_LETTERS = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
+  const PKG_FOLIO_DIGITS = '23456789';
+  const PKG_FOLIO_ALL = PKG_FOLIO_LETTERS + PKG_FOLIO_DIGITS;
+
+  function hasConsecutiveRunOrPair(code) {
+    const s = String(code || '').toUpperCase();
+    for (let i = 0; i < s.length - 1; i += 1) {
+      const a = s.charAt(i);
+      const b = s.charAt(i + 1);
+      if (a === b) return true;
+      const da = PKG_FOLIO_DIGITS.indexOf(a);
+      const db = PKG_FOLIO_DIGITS.indexOf(b);
+      if (da !== -1 && db !== -1 && Math.abs(da - db) === 1) return true;
+      if (a >= 'A' && a <= 'Z' && b >= 'A' && b <= 'Z' && Math.abs(a.charCodeAt(0) - b.charCodeAt(0)) === 1) return true;
+    }
+    return false;
+  }
+
+  function isValidRandomContractFolio(val) {
+    const s = String(val || '').trim().toUpperCase();
+    if (!/^[A-Z0-9]{5}$/.test(s)) return false;
+    if (!/[A-Z]/.test(s) || !/[0-9]/.test(s)) return false;
+    if (hasConsecutiveRunOrPair(s)) return false;
+    return true;
+  }
+
+  function collectUsedContractFolios(extraContracts = []) {
+    const used = new Set();
+    const scanList = (list) => {
+      (Array.isArray(list) ? list : []).forEach((item) => {
+        if (!item) return;
+        [item.folio, item.contractFolio5].forEach((raw) => {
+          const code = String(raw || '').trim().toUpperCase();
+          if (/^[A-Z0-9]{5}$/.test(code)) used.add(code);
+        });
+      });
+    };
+    scanList(extraContracts);
+    scanList(state.contracts);
+    scanList(state.savedQuotes);
+    try {
+      [STORAGE_KEYS.contracts, STORAGE_KEYS.savedQuotes].forEach((k) => {
+        const raw = localStorage.getItem(k);
+        if (raw) scanList(JSON.parse(raw));
+      });
+    } catch {
+      // Ignore storage errors
+    }
+    return used;
+  }
+
+  function generateUnique5CharContractFolio(extraContracts = []) {
+    const used = collectUsedContractFolios(extraContracts);
+    const pick = (pool) => pool[Math.floor(Math.random() * pool.length)];
+
+    for (let attempt = 0; attempt < 600; attempt += 1) {
+      const chars = [
+        pick(PKG_FOLIO_LETTERS),
+        pick(PKG_FOLIO_LETTERS),
+        pick(PKG_FOLIO_DIGITS),
+        pick(PKG_FOLIO_DIGITS),
+        pick(PKG_FOLIO_ALL),
+      ];
+      for (let i = chars.length - 1; i > 0; i -= 1) {
+        const j = Math.floor(Math.random() * (i + 1));
+        const tmp = chars[i];
+        chars[i] = chars[j];
+        chars[j] = tmp;
+      }
+      const code = chars.join('');
+      if (isValidRandomContractFolio(code) && !used.has(code)) return code;
+    }
+
+    for (let i = 0; i < PKG_FOLIO_LETTERS.length; i += 2) {
+      for (let j = 0; j < PKG_FOLIO_DIGITS.length; j += 2) {
+        for (let k = PKG_FOLIO_LETTERS.length - 1; k >= 0; k -= 2) {
+          const code = `${PKG_FOLIO_LETTERS[i]}${PKG_FOLIO_DIGITS[j]}${PKG_FOLIO_LETTERS[k]}${PKG_FOLIO_DIGITS[(j + 3) % PKG_FOLIO_DIGITS.length]}${PKG_FOLIO_LETTERS[(i + 5) % PKG_FOLIO_LETTERS.length]}`;
+          if (isValidRandomContractFolio(code) && !used.has(code)) return code;
+        }
+      }
+    }
+    return `${pick(PKG_FOLIO_LETTERS)}9${pick(PKG_FOLIO_LETTERS)}2${pick(PKG_FOLIO_LETTERS)}`;
+  }
+
+  function isContractSigned(ct) {
+    return Boolean(ct && typeof ct.signatureDataUrl === 'string' && ct.signatureDataUrl.trim());
+  }
+
+  function ensureContractRandomFolio(ct) {
+    if (!ct) return false;
+    const current = String(ct.folio || '').trim().toUpperCase();
+    if (!isValidRandomContractFolio(current)) {
+      const nextFolio = generateUnique5CharContractFolio([ct]);
+      if (ct.folio && !ct.legacyFolio) ct.legacyFolio = ct.folio;
+      ct.folio = nextFolio;
+      ct.contractFolio5 = nextFolio;
+      return true;
+    }
+    if (!ct.contractFolio5) {
+      ct.contractFolio5 = current;
+      return true;
+    }
+    return false;
+  }
 
   function createInitialPerson(label, locked = false) {
     return {
@@ -920,6 +1044,7 @@
     const gridView = document.getElementById('pkg-grid-view');
     const detailView = document.getElementById('pkg-detail-view');
     const salesView = document.getElementById('pkg-sales-view');
+    const contractsView = document.getElementById('pkg-contracts-view');
     if (gridView) {
       gridView.hidden = view !== 'grid';
       gridView.style.display = view === 'grid' ? 'block' : 'none';
@@ -932,12 +1057,21 @@
       salesView.hidden = view !== 'sales';
       salesView.style.display = view === 'sales' ? 'block' : 'none';
     }
+    if (contractsView) {
+      contractsView.hidden = view !== 'contracts';
+      contractsView.style.display = view === 'contracts' ? 'block' : 'none';
+    }
   }
 
   function renderDetailView() {
     if (state.activeView === 'sales') {
       setMainViewVisibility('sales');
       renderSalesView();
+      return;
+    }
+    if (state.activeView === 'contracts') {
+      setMainViewVisibility('contracts');
+      renderContractsView();
       return;
     }
 
@@ -1403,16 +1537,16 @@
     const totals = computeQuoteTotals(pkg);
 
     const lines = [
-      `✨ *Cotización Total Beauty · ${pkg.title}* ✨`,
+      `*Cotización Total Beauty · ${pkg.title}*`,
     ];
-    if (state.clientName) lines.push(`👩 *Clienta:* ${state.clientName}`);
-    if (state.honoreeName) lines.push(`👑 *Festejada:* ${state.honoreeName}`);
+    if (state.clientName) lines.push(`*Clienta:* ${state.clientName}`);
+    if (state.honoreeName) lines.push(`*Festejada:* ${state.honoreeName}`);
     if (state.includeBasePackage) {
       const hasDisc = pkg.discountPrice < pkg.normalPrice - 0.001;
       lines.push(
         hasDisc
-          ? `💎 *Paquete Base:* Normal ${formatMoney(pkg.normalPrice)} → *Especial ${formatMoney(pkg.discountPrice)}*`
-          : `💎 *Paquete Base:* ${formatMoney(pkg.normalPrice)}`
+          ? `*Paquete Base:* Normal ${formatMoney(pkg.normalPrice)} → *Especial ${formatMoney(pkg.discountPrice)}*`
+          : `*Paquete Base:* ${formatMoney(pkg.normalPrice)}`
       );
     }
 
@@ -1428,7 +1562,7 @@
               : `  • ${it.name}: *${formatMoney(it.normalPrice)}*`;
           })
           .join('\n');
-        return `👤 *${name}:*\n${itemStr}`;
+        return `*${name}:*\n${itemStr}`;
       })
       .filter(Boolean);
 
@@ -1437,15 +1571,15 @@
     }
 
     if (totals.homeServiceFee > 0) {
-      lines.push(`🏠 *Servicio a domicilio:* ${formatMoney(totals.homeServiceFee)}`);
+      lines.push(`*Servicio a domicilio:* ${formatMoney(totals.homeServiceFee)}`);
     }
 
     lines.push('', `Precio Normal: ${formatMoney(totals.normalTotal)}`);
     if (totals.promoDiscount > 0) {
-      lines.push(`🎁 *${totals.promoLabel}:* -${formatMoney(totals.promoDiscount)}`);
+      lines.push(`*${totals.promoLabel}:* -${formatMoney(totals.promoDiscount)}`);
     }
     if (totals.savings > 0) lines.push(`Ahorro Total: -${formatMoney(totals.savings)}`);
-    lines.push(`✅ *Total Final con Descuento: ${formatMoney(totals.finalTotal)}*`);
+    lines.push(`*Total Final con Descuento: ${formatMoney(totals.finalTotal)}*`);
     return lines.filter((l) => l !== '').join('\n');
   }
 
@@ -1618,51 +1752,38 @@
     const searchEl = document.getElementById('pkg-saved-search');
     const q = String((searchEl && searchEl.value) || '').trim().toLowerCase();
 
-    const quoteItems = state.savedQuotes.map((x) => ({ kind: 'quote', rec: x }));
-    const contractItems = state.contracts.map((x) => ({ kind: 'contract', rec: x }));
-    const combined = [...contractItems, ...quoteItems].filter(({ rec }) => {
+    const filteredQuotes = (Array.isArray(state.savedQuotes) ? state.savedQuotes : []).filter((rec) => {
+      if (!rec) return false;
       if (!q) return true;
       const hay = `${rec.folio || ''} ${rec.clientPhone || ''} ${rec.clientName || ''} ${rec.honoreeName || ''} ${rec.pkgTitle || ''}`.toLowerCase();
       return hay.includes(q);
     });
 
-    if (combined.length === 0) {
-      container.innerHTML = '<div style="padding:18px; text-align:center; color:var(--text-muted); font-size:13px;">No hay cotizaciones ni contratos guardados que coincidan con tu búsqueda.</div>';
+    if (filteredQuotes.length === 0) {
+      container.innerHTML = '<div style="padding:18px; text-align:center; color:var(--text-muted); font-size:13px;">No hay cotizaciones guardadas que coincidan con tu búsqueda.</div>';
       return;
     }
 
-    container.innerHTML = combined
-      .map(({ kind, rec }) => {
-        const isContract = kind === 'contract';
-        const total = isContract ? rec.finalTotal : (rec.totals && rec.totals.finalTotal) || 0;
-        const badge = isContract
-          ? '<span class="badge badge-paid">Contrato</span>'
-          : '<span class="badge badge-station">Cotización</span>';
-        const qrBadges = isContract
-          ? `<span style="font-size:11px; color:var(--text-muted);">${rec.signatureDataUrl ? '✍️ Firmado' : 'Sin firma'} · ${rec.facePhotoDataUrl ? '😊 Rostro' : 'Sin rostro'} · ${rec.hairPhotoDataUrl ? '💇 Cabello' : 'Sin cabello'}</span>`
-          : '';
+    container.innerHTML = filteredQuotes
+      .map((rec) => {
+        const total = (rec.totals && rec.totals.finalTotal) || 0;
         return `
           <div class="pkg-saved-card">
             <div style="min-width:200px; flex:1;">
               <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap; margin-bottom:4px;">
                 <strong class="tabular">${escapeHtml(rec.folio || '—')}</strong>
-                ${badge}
+                <span class="badge badge-station">Cotización</span>
                 <span style="font-size:12px; color:var(--text-secondary);">${escapeHtml(rec.pkgTitle || '')}</span>
               </div>
               <div style="font-size:13px; font-weight:700;">${escapeHtml(rec.clientName || 'Sin nombre')} · <span class="tabular">${escapeHtml(rec.clientPhone || '—')}</span></div>
               ${rec.honoreeName ? `<div style="font-size:12px; color:var(--text-secondary);">Festejada: ${escapeHtml(rec.honoreeName)}</div>` : ''}
-              ${qrBadges}
             </div>
             <div style="text-align:right; display:flex; flex-direction:column; gap:6px; align-items:flex-end;">
               <strong class="tabular" style="font-size:15px; color:var(--accent-primary);">${formatMoney(total)} MXN</strong>
               <div style="display:flex; gap:6px; flex-wrap:wrap;">
-                ${
-                  isContract
-                    ? `<button type="button" class="btn btn-primary btn-sm" data-open-saved-contract="${escapeHtml(rec.id)}">📝 Ver Contrato / QR</button>`
-                    : `<button type="button" class="btn btn-secondary btn-sm" data-load-saved-quote="${escapeHtml(rec.id)}">✏️ Cargar</button>
-                       <button type="button" class="btn btn-primary btn-sm" data-contract-from-quote="${escapeHtml(rec.id)}">📝 Contratar</button>`
-                }
-                <button type="button" class="btn-danger-ghost" data-del-saved="${escapeHtml(rec.id)}" data-del-kind="${kind}">×</button>
+                <button type="button" class="btn btn-secondary btn-sm" data-load-saved-quote="${escapeHtml(rec.id)}">✏️ Cargar</button>
+                <button type="button" class="btn btn-primary btn-sm" data-contract-from-quote="${escapeHtml(rec.id)}">📝 Contratar</button>
+                <button type="button" class="btn-danger-ghost" data-del-saved="${escapeHtml(rec.id)}" data-del-kind="quote">×</button>
               </div>
             </div>
           </div>
@@ -1719,18 +1840,18 @@
     const pending = Math.max(0, roundMoney(total - paid));
     const greetName = ct.clientName || ct.honoreeName || 'Clienta';
     const lines = [
-      `✨ *Total Beauty Salón · ${ct.pkgTitle || 'Paquete'}* ✨`,
+      `*Total Beauty Salón · ${ct.pkgTitle || 'Paquete'}*`,
       `Hola *${greetName}*, te compartimos el enlace de tu paquete (*${ct.folio || 'Contrato'}*) para que consultes tu contrato, el seguimiento e historial de tus pagos y toda la información de tu paquete${ct.honoreeName ? ` (*${ct.honoreeName}*)` : ''}:`,
       '',
-      `💎 *Total del paquete:* ${formatMoney(total)} MXN`,
+      `*Total del paquete:* ${formatMoney(total)} MXN`,
       lastPayment && Number(lastPayment.amount || 0) > 0
-        ? `✅ *Pago recibido:* ${formatMoney(lastPayment.amount)} MXN (${lastPayment.method || 'Efectivo'})`
+        ? `*Pago recibido:* ${formatMoney(lastPayment.amount)} MXN (${lastPayment.method || 'Efectivo'})`
         : '',
-      `💰 *Total abonado:* ${formatMoney(paid)} MXN`,
-      `⏳ *Saldo pendiente:* ${formatMoney(pending)} MXN`,
-      ct.eventDate ? `📅 *Fecha del evento:* ${formatDateDMY(ct.eventDate)}` : '',
+      `*Total abonado:* ${formatMoney(paid)} MXN`,
+      `*Saldo pendiente:* ${formatMoney(pending)} MXN`,
+      ct.eventDate ? `*Fecha del evento:* ${formatDateDMY(ct.eventDate)}` : '',
       '',
-      `🔗 *Ver mi contrato, paquete y pagos:*`,
+      `*Ver mi contrato, paquete y pagos:*`,
       portalUrl,
     ].filter((l) => l !== '');
     return { text: lines.join('\n'), portalUrl };
@@ -1814,6 +1935,9 @@
           }
         });
         if (changed) {
+          if (isContractSigned(state.activeContract)) {
+            ensureContractRandomFolio(state.activeContract);
+          }
           persistActiveContractLocally();
           renderContractModalContent();
           showToast('Firma / fotos actualizadas desde el teléfono.', 'success');
@@ -1944,9 +2068,9 @@
 
     const honoreeFallback = state.honoreeName || (peopleSnapshot[0] ? peopleSnapshot[0].name : '');
     const now = new Date();
-    const folio = existing && existing.folio
-      ? existing.folio
-      : `CT-${String(state.contracts.length + 1).padStart(4, '0')}`;
+    const folio = existing && isValidRandomContractFolio(existing.folio)
+      ? String(existing.folio).trim().toUpperCase()
+      : generateUnique5CharContractFolio(existing ? [existing] : []);
 
     const initialServiceLocation = (existing && existing.serviceLocation) || (state.homeServiceEnabled ? 'B' : 'A');
     const initialHomeFee = existing && existing.homeServiceFee != null
@@ -2005,6 +2129,10 @@
 
   function recalculateContractTotals(ct) {
     if (!ct) return ct;
+    if (ct.basePackagePrice == null && ct.extrasFinalPrice == null && ct.finalTotal != null) {
+      ct.finalTotal = Math.max(0, roundMoney(Number(ct.finalTotal || 0)));
+      return ct;
+    }
     const base = roundMoney(Number(ct.basePackagePrice || 0));
     const extras = roundMoney(Number(ct.extrasFinalPrice || 0));
     const homeFee = getEffectiveHomeFee(ct);
@@ -2021,6 +2149,7 @@
   }
 
   function renderContractDocumentHtml(ct) {
+    recalculateContractTotals(ct);
     const dt = ct.contractDateIso ? new Date(ct.contractDateIso) : new Date();
     const dayStr = String(dt.getDate()).padStart(2, '0');
     const monthNames = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
@@ -2029,9 +2158,13 @@
 
     const assets = window.TB_ASSETS || {};
     const logoSrc = assets.logo || 'imagenes/logo.png';
-    const totalWord = numeroALetrasMXN(ct.finalTotal);
+    const contractTotal = roundMoney(Number(ct.finalTotal || 0));
+    const depositRounded = roundMoney(Number(ct.depositAmount || 0));
     const schedule = computePaymentSchedule(ct);
-    const pendingBalance = schedule.pending;
+    const pendingBalance = roundMoney(Math.max(0, Number(schedule.pending || 0)));
+    const totalWord = numeroALetrasMXN(contractTotal);
+    const depositWord = numeroALetrasMXN(depositRounded);
+    const pendingWord = numeroALetrasMXN(pendingBalance);
 
     const servicesList = (ct.packageServices && ct.packageServices.length > 0)
       ? ct.packageServices
@@ -2145,7 +2278,7 @@
       <h4>SEGUNDA. DESGLOSE, ALCANCE Y COSTOS DEL PAQUETE</h4>
       <p style="margin:0 0 4px;"><strong>A. ${escapeHtml(ct.pkgTitle)}</strong></p>
       <p style="margin:0 0 8px;">
-        Costo total: <span class="pkg-fill-val tabular" style="min-width:105px;">${formatMoney(ct.finalTotal)}</span> en letra (<span class="pkg-fill-val" style="min-width:230px;">${escapeHtml(totalWord)}</span>).<br/>
+        Costo total: <span class="pkg-fill-val tabular" style="min-width:105px;">${formatMoney(contractTotal)}</span> en letra (<span class="pkg-fill-val" style="min-width:230px;">${escapeHtml(totalWord)}</span>).<br/>
         Este paquete incluye para la festejada los siguientes servicios: (consultar fechas y horas en anexo 1)
       </p>
       <div class="pkg-contract-services-cols">${servicesHtml}</div>
@@ -2156,8 +2289,8 @@
 
       <h4>TERCERA. CONDICIONES DE PAGO, ANTICIPO Y PARCIALIDADES</h4>
       <p style="margin:0 0 6px;">
-        <strong>1. Anticipo.</strong> Para reservar las fechas en la agenda de EL SALÓN, EL/LA CLIENTE deberá realizar un anticipo de mínimo $1,000.00 (MIL PESOS 00/100 M.N.). Anticipo registrado: <strong class="tabular">${formatMoney(ct.depositAmount)} MXN</strong>.<br/>
-        <strong>2. Saldo pendiente.</strong> Una vez cubierto el anticipo, quedará un saldo pendiente (<strong class="tabular">${formatMoney(pendingBalance)} MXN</strong>) que podrá liquidarse en 1 sola exhibición, tres o cuatro parcialidades, según la modalidad elegida.<br/>
+        <strong>1. Anticipo.</strong> Para reservar las fechas en la agenda de EL SALÓN, EL/LA CLIENTE deberá realizar un anticipo de mínimo $1,000.00 (MIL PESOS 00/100 M.N.). Anticipo registrado: <strong class="tabular">${formatMoney(depositRounded)} MXN</strong> (${escapeHtml(depositWord)}).<br/>
+        <strong>2. Saldo pendiente.</strong> Una vez cubierto el anticipo, quedará un saldo pendiente (<strong class="tabular">${formatMoney(pendingBalance)} MXN</strong> · ${escapeHtml(pendingWord)}) que podrá liquidarse en 1 sola exhibición, tres o cuatro parcialidades, según la modalidad elegida.<br/>
         <strong>3. Modalidades de pago.</strong> EL/LA CLIENTE selecciona:<br/>
         <span style="margin-right:16px;"><strong>${optSingleCheck} 1 sola exhibición</strong></span>
         <span style="margin-right:16px;"><strong>${optACheck} Opción A: Tres parcialidades</strong></span>
@@ -2237,9 +2370,9 @@
         <div><strong>Precio del paquete:</strong> <span class="tabular">${formatMoney(ct.basePackagePrice)}</span> MXN.</div>
         <div><strong>Precio de servicios adicionales:</strong> <span class="tabular">${formatMoney(ct.extrasFinalPrice)}</span> MXN.${ct.promoDiscount > 0 ? ` <em>(Incluye bono promoción XV Años de -${formatMoney(ct.promoDiscount)})</em>` : ''}</div>
         ${getEffectiveHomeFee(ct) > 0 ? `<div><strong>Servicio a domicilio:</strong> <span class="tabular">${formatMoney(getEffectiveHomeFee(ct))}</span> MXN.</div>` : ''}
-        <div><strong>Total del contrato:</strong> <strong class="tabular">${formatMoney(ct.finalTotal)} MXN</strong>.</div>
-        <div><strong>Anticipo:</strong> <span class="tabular">${formatMoney(ct.depositAmount)}</span> MXN.</div>
-        <div><strong>Saldo pendiente:</strong> <strong class="tabular">${formatMoney(pendingBalance)} MXN</strong> (${escapeHtml(schedule.label)} · ${formatMoney(schedule.pendingPerPayment)} por pago).</div>
+        <div><strong>Total del contrato:</strong> <strong class="tabular">${formatMoney(contractTotal)} MXN</strong> (${escapeHtml(totalWord)}).</div>
+        <div><strong>Anticipo:</strong> <span class="tabular">${formatMoney(depositRounded)}</span> MXN (${escapeHtml(depositWord)}).</div>
+        <div><strong>Saldo pendiente:</strong> <strong class="tabular">${formatMoney(pendingBalance)} MXN</strong> (${escapeHtml(pendingWord)} · ${escapeHtml(schedule.label)} · ${formatMoney(schedule.pendingPerPayment)} por pago).</div>
         <div><strong>Fecha límite de liquidación:</strong> <span class="tabular">${escapeHtml(ct.paymentDeadline ? formatDateDMY(ct.paymentDeadline) : 'Antes de iniciar los servicios')}</span>.</div>
       </div>
 
@@ -2650,6 +2783,15 @@
     if (amount <= 0) {
       return { ok: false, error: 'Ingresa un monto mayor a $0.00 para registrar el pago.' };
     }
+    const contractTotalNow = roundMoney(Number(ct.finalTotal || 0));
+    const paidBefore = roundMoney(Number(ct.paidInPkgBox || 0));
+    const pendingBefore = Math.max(0, roundMoney(contractTotalNow - paidBefore));
+    if (pendingBefore <= 0.01) {
+      return { ok: false, error: 'Este contrato ya se encuentra liquidado al 100%.' };
+    }
+    if (contractTotalNow > 0 && amount > pendingBefore + 0.01) {
+      return { ok: false, error: `El abono (${formatMoney(amount)}) excede el saldo pendiente (${formatMoney(pendingBefore)}).` };
+    }
 
     const res = window.TBCashLedger && typeof window.TBCashLedger.recordPaquetesIncome === 'function'
       ? window.TBCashLedger.recordPaquetesIncome({
@@ -2667,6 +2809,12 @@
     const now = new Date();
     const nowIso = now.toISOString();
     if (!Array.isArray(ct.payments)) ct.payments = [];
+    const abonoIndex = ct.payments.length + 1;
+    const paidAfterEst = roundMoney(paidBefore + amount);
+    const remainingAfterEst = Math.max(0, roundMoney(contractTotalNow - paidAfterEst));
+    const defaultConcept = abonoIndex === 1
+      ? (remainingAfterEst <= 0.01 ? 'Pago único (100%)' : 'Anticipo inicial')
+      : (remainingAfterEst <= 0.01 ? `Abono #${abonoIndex} · Liquidación 100%` : `Abono #${abonoIndex}`);
     const paymentEntry = {
       id: genId('pkgpay'),
       amount,
@@ -2674,7 +2822,7 @@
       dateIso: nowIso,
       dateKey: getLocalDateKey(now),
       timeLabel: formatCurrent12hTime(now),
-      concept: customConcept || (ct.payments.length === 0 ? 'Anticipo inicial' : `Abono #${ct.payments.length + 1}`),
+      concept: customConcept || defaultConcept,
       registeredByName: activeUser.name || activeUser.username || 'Sistema',
       cashMoveId: res.move && res.move.id ? res.move.id : null,
     };
@@ -2694,6 +2842,334 @@
     saveContractsCollection();
     await saveContractDirectToFirestore(ct);
     return { ...res, payment: paymentEntry, contract: ct };
+  }
+
+  function buildContractPaymentSnapshots(ct) {
+    if (!ct) return [];
+    recalculateContractTotals(ct);
+    const total = roundMoney(Number(ct.finalTotal || 0));
+    const rawPayments = Array.isArray(ct.payments) ? ct.payments : [];
+    let runningPaid = 0;
+    return rawPayments.map((p, idx) => {
+      const amount = roundMoney(Number((p && p.amount) || 0));
+      const paidBefore = runningPaid;
+      runningPaid = roundMoney(runningPaid + amount);
+      const remainingAfter = Math.max(0, roundMoney(total - runningPaid));
+      const percentAfter = total > 0 ? Math.min(100, Math.round((runningPaid / total) * 100)) : 100;
+      const isLiquidation = remainingAfter <= 0.01 && total > 0;
+      const payId = (p && p.id) ? String(p.id) : `idx_${idx}`;
+      return {
+        contract: ct,
+        payment: p || {},
+        paymentId: payId,
+        abonoNum: idx + 1,
+        amount,
+        method: String((p && p.method) || 'Efectivo'),
+        dateKey: (p && p.dateKey) || '',
+        timeLabel: (p && p.timeLabel) || '',
+        concept: (p && p.concept) || (idx === 0 ? 'Anticipo inicial' : (isLiquidation ? `Abono #${idx + 1} · Liquidación 100%` : `Abono #${idx + 1}`)),
+        registeredByName: (p && p.registeredByName) || '',
+        totalContract: total,
+        paidBefore,
+        paidAfter: runningPaid,
+        remainingAfter,
+        percentAfter,
+        isLiquidation,
+      };
+    });
+  }
+
+  function buildPaymentTicketContext(contractOrId, paymentIdOrIndex) {
+    const ct = typeof contractOrId === 'string'
+      ? state.contracts.find((x) => x && x.id === contractOrId)
+      : contractOrId;
+    if (!ct) return null;
+    const snaps = buildContractPaymentSnapshots(ct);
+    if (snaps.length === 0) return null;
+    if (paymentIdOrIndex == null || paymentIdOrIndex === '') return snaps[snaps.length - 1];
+    const target = String(paymentIdOrIndex);
+    const byId = snaps.find((s) => s.paymentId === target);
+    if (byId) return byId;
+    const idxNum = Number(target);
+    if (Number.isInteger(idxNum) && snaps[idxNum]) return snaps[idxNum];
+    return snaps[snaps.length - 1];
+  }
+
+  function buildPaymentTicketWhatsappUrl(ctx) {
+    if (!ctx || !ctx.contract) return '';
+    const ct = ctx.contract;
+    const digits = normalizeWhatsappDigits(ct.clientPhone);
+    const portalUrl = buildClientPortalUrl(ct.id);
+    const lines = [
+      `*Comprobante de Abono · Total Beauty Salón*`,
+      `*Contrato:* ${ct.folio || ct.id} (${ct.pkgTitle || 'Paquete'})`,
+      `*Clienta:* ${ct.clientName || 'Clienta'}${ct.honoreeName ? ` · *Festejada:* ${ct.honoreeName}` : ''}`,
+      ``,
+      `*${ctx.concept}*`,
+      `*Monto abonado:* ${formatMoney(ctx.amount)} MXN (${ctx.method})`,
+      `*Fecha / Hora:* ${formatDateDMY(ctx.dateKey)}${ctx.timeLabel ? ` · ${ctx.timeLabel}` : ''}`,
+      ``,
+      `*Total del contrato:* ${formatMoney(ctx.totalContract)} MXN`,
+      `*Total abonado acumulado:* ${formatMoney(ctx.paidAfter)} MXN (${ctx.percentAfter}%)`,
+      ctx.remainingAfter <= 0.01
+        ? `*Saldo pendiente:* $0.00 MXN (¡Liquidado al 100%!)`
+        : `*Saldo pendiente:* ${formatMoney(ctx.remainingAfter)} MXN`,
+      ``,
+      `*Consulta tu contrato e historial completo:*`,
+      portalUrl,
+    ];
+    const text = lines.join('\n');
+    return digits
+      ? `https://wa.me/${digits}?text=${encodeURIComponent(text)}`
+      : `https://wa.me/?text=${encodeURIComponent(text)}`;
+  }
+
+  function renderPaymentTicketHtml(ctx) {
+    if (!ctx || !ctx.contract) return '';
+    const ct = ctx.contract;
+    const assets = window.TB_ASSETS || {};
+    const logoSrc = assets.logo || 'imagenes/logo.png';
+    const historyUpToNow = buildContractPaymentSnapshots(ct).slice(0, ctx.abonoNum);
+
+    return `
+      <div style="text-align:center; border-bottom:1px dashed #d1d5db; padding-bottom:10px; margin-bottom:12px;">
+        <img src="${escapeHtml(logoSrc)}" alt="Total Beauty" style="height:40px; object-fit:contain; margin-bottom:6px;" onerror="this.style.display='none';" />
+        <div style="font-size:11px; font-weight:800; letter-spacing:0.06em; text-transform:uppercase; color:${ctx.isLiquidation ? '#15803d' : '#9b6c2c'};">
+          ${ctx.isLiquidation ? 'COMPROBANTE DE LIQUIDACIÓN · 100% PAGADO' : 'COMPROBANTE DE ABONO · PAQUETES'}
+        </div>
+        <div class="tabular" style="font-size:13px; font-weight:800; color:#111827; margin-top:3px;">
+          Folio Contrato: <strong>${escapeHtml(ct.folio || '—')}</strong> · ${escapeHtml(ctx.concept)}
+        </div>
+        <div class="tabular" style="font-size:11.5px; color:#6b7280; margin-top:2px;">
+          ${escapeHtml(formatDateDMY(ctx.dateKey))}${ctx.timeLabel ? ` · ${escapeHtml(ctx.timeLabel)}` : ''}
+        </div>
+      </div>
+
+      <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px; padding:10px; border-radius:12px; background:#fbf9f6; border:1px solid #ebe4db; margin-bottom:12px; font-size:12px;">
+        <div>
+          <span style="display:block; font-size:10px; font-weight:800; color:#8c8291; text-transform:uppercase;">Clienta</span>
+          <strong style="color:#1a161d;">${escapeHtml(ct.clientName || 'Clienta')}</strong>
+        </div>
+        <div>
+          <span style="display:block; font-size:10px; font-weight:800; color:#8c8291; text-transform:uppercase;">Teléfono</span>
+          <strong class="tabular" style="color:#1a161d;">${escapeHtml(ct.clientPhone || '—')}</strong>
+        </div>
+        <div>
+          <span style="display:block; font-size:10px; color:#8c8291; font-weight:800; text-transform:uppercase;">Paquete</span>
+          <strong style="color:#1a161d;">${escapeHtml(ct.pkgTitle || 'Paquete')}</strong>
+        </div>
+        <div>
+          <span style="display:block; font-size:10px; color:#8c8291; font-weight:800; text-transform:uppercase;">Festejada / XV</span>
+          <strong style="color:#1a161d;">${escapeHtml(ct.honoreeName || '—')}</strong>
+        </div>
+      </div>
+
+      <div style="padding:12px 14px; border-radius:12px; background:linear-gradient(135deg,#ecfdf5,#d1fae5); border:1.5px solid #10b981; text-align:center; margin-bottom:12px;">
+        <div style="font-size:11px; font-weight:800; color:#065f46; text-transform:uppercase;">
+          ${escapeHtml(ctx.concept)} · ${escapeHtml(ctx.method)}
+        </div>
+        <div class="tabular" style="font-size:24px; font-weight:900; color:#047857; margin:2px 0;">
+          +${escapeHtml(formatMoney(ctx.amount))} MXN
+        </div>
+        <div style="font-size:11px; color:#065f46; font-weight:700;">
+          Avance acumulado: ${ctx.percentAfter}% del contrato
+        </div>
+      </div>
+
+      <div style="padding:10px 12px; border-radius:12px; background:#fbf9f6; border:1px solid #ebe4db; font-size:12.5px; margin-bottom:12px;">
+        <div style="display:flex; justify-content:space-between; margin-bottom:4px;">
+          <span style="color:#5e5563;">Total del contrato</span>
+          <strong class="tabular">${escapeHtml(formatMoney(ctx.totalContract))} MXN</strong>
+        </div>
+        <div style="display:flex; justify-content:space-between; margin-bottom:4px;">
+          <span style="color:#5e5563;">Abonado anteriormente</span>
+          <strong class="tabular">${escapeHtml(formatMoney(ctx.paidBefore))} MXN</strong>
+        </div>
+        <div style="display:flex; justify-content:space-between; margin-bottom:4px;">
+          <span style="color:#15803d; font-weight:700;">Total abonado al corte</span>
+          <strong class="tabular" style="color:#15803d;">${escapeHtml(formatMoney(ctx.paidAfter))} MXN (${ctx.percentAfter}%)</strong>
+        </div>
+        <div style="display:flex; justify-content:space-between; border-top:1px dashed #d1d5db; padding-top:6px; margin-top:6px;">
+          <strong style="color:#1a161d;">Saldo pendiente</strong>
+          <strong class="tabular" style="font-size:15px; color:${ctx.remainingAfter <= 0.01 ? '#15803d' : '#b45309'};">
+            ${ctx.remainingAfter <= 0.01 ? '$0.00 (100% Liquidado)' : `${escapeHtml(formatMoney(ctx.remainingAfter))} MXN`}
+          </strong>
+        </div>
+      </div>
+
+      <div style="padding:10px 12px; border-radius:12px; background:#f8fafc; border:1px solid #e2e8f0;">
+        <div style="font-size:10.5px; font-weight:800; color:#475569; text-transform:uppercase; margin-bottom:6px;">
+          Historial de Abonos (${historyUpToNow.length})
+        </div>
+        ${historyUpToNow
+          .map((h) => `
+            <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; font-size:11.5px; padding:4px 0; border-bottom:1px dashed #e2e8f0;">
+              <span><strong>${escapeHtml(h.concept)}</strong> · ${escapeHtml(formatDateDMY(h.dateKey))} (${escapeHtml(h.method)})</span>
+              <strong class="tabular" style="color:#15803d;">+${escapeHtml(formatMoney(h.amount))}</strong>
+            </div>
+          `)
+          .join('')}
+      </div>
+    `;
+  }
+
+  async function buildContractPaymentTicketCanvas(ctx) {
+    if (!ctx || !ctx.contract) return null;
+    const ct = ctx.contract;
+    const history = buildContractPaymentSnapshots(ct).slice(0, ctx.abonoNum);
+    const width = 460;
+    const scale = 2;
+    const padX = 24;
+    const contentW = width - padX * 2;
+    const totalH = 445 + history.length * 24;
+
+    const canvas = document.createElement('canvas');
+    canvas.width = width * scale;
+    canvas.height = totalH * scale;
+    const ctx2d = canvas.getContext('2d');
+    ctx2d.scale(scale, scale);
+
+    ctx2d.fillStyle = '#ffffff';
+    ctx2d.fillRect(0, 0, width, totalH);
+
+    const cx = width / 2;
+    ctx2d.fillStyle = '#2c1021';
+    ctx2d.fillRect(0, 0, width, 118);
+
+    const assets = window.TB_ASSETS || {};
+    const logoImg = assets.logo ? await loadLogoImage(assets.logo) : null;
+    if (logoImg) {
+      const lw = logoImg.naturalWidth || logoImg.width || 120;
+      const lh = logoImg.naturalHeight || logoImg.height || 50;
+      const ratio = Math.min(130 / lw, 42 / lh);
+      ctx2d.drawImage(logoImg, cx - (lw * ratio) / 2, 16, lw * ratio, lh * ratio);
+    }
+
+    ctx2d.textAlign = 'center';
+    ctx2d.fillStyle = '#f5d08a';
+    ctx2d.font = '800 11px "Plus Jakarta Sans", Arial, sans-serif';
+    ctx2d.fillText(ctx.isLiquidation ? 'COMPROBANTE DE LIQUIDACIÓN 100%' : 'COMPROBANTE DE ABONO · PAQUETES', cx, 78);
+    ctx2d.fillStyle = '#ffffff';
+    ctx2d.font = '700 13px "Plus Jakarta Sans", Arial, sans-serif';
+    ctx2d.fillText(`Contrato ${ct.folio || ''}  ·  ${ctx.concept}  ·  ${formatDateDMY(ctx.dateKey)}`, cx, 100);
+
+    let y = 136;
+    ctx2d.fillStyle = '#fbf9f6';
+    ctx2d.strokeStyle = '#ebe4db';
+    ctx2d.lineWidth = 1;
+    ctx2d.fillRect(padX, y, contentW, 64);
+    ctx2d.strokeRect(padX, y, contentW, 64);
+    ctx2d.textAlign = 'left';
+    ctx2d.fillStyle = '#8c8291';
+    ctx2d.font = '700 10px "Plus Jakarta Sans", Arial, sans-serif';
+    ctx2d.fillText('CLIENTA', padX + 12, y + 18);
+    ctx2d.fillText('PAQUETE', padX + contentW / 2 + 6, y + 18);
+    ctx2d.fillStyle = '#1a161d';
+    ctx2d.font = '700 13px "Plus Jakarta Sans", Arial, sans-serif';
+    ctx2d.fillText(String(ct.clientName || 'Clienta').slice(0, 24), padX + 12, y + 38);
+    ctx2d.fillText(String(ct.pkgTitle || 'Paquete').slice(0, 24), padX + contentW / 2 + 6, y + 38);
+
+    y += 78;
+    ctx2d.fillStyle = '#ecfdf5';
+    ctx2d.strokeStyle = '#10b981';
+    ctx2d.lineWidth = 1.5;
+    ctx2d.fillRect(padX, y, contentW, 74);
+    ctx2d.strokeRect(padX, y, contentW, 74);
+    ctx2d.textAlign = 'center';
+    ctx2d.fillStyle = '#065f46';
+    ctx2d.font = '800 11px "Plus Jakarta Sans", Arial, sans-serif';
+    ctx2d.fillText(`${ctx.concept} · ${ctx.method}`.toUpperCase(), cx, y + 20);
+    ctx2d.fillStyle = '#047857';
+    ctx2d.font = '800 22px "Plus Jakarta Sans", Arial, sans-serif';
+    ctx2d.fillText(`+${formatMoney(ctx.amount)} MXN`, cx, y + 48);
+    ctx2d.font = '700 11px "Plus Jakarta Sans", Arial, sans-serif';
+    ctx2d.fillText(`Avance pagado: ${ctx.percentAfter}%`, cx, y + 65);
+
+    y += 88;
+    ctx2d.fillStyle = '#fbf9f6';
+    ctx2d.strokeStyle = '#ebe4db';
+    ctx2d.lineWidth = 1;
+    ctx2d.fillRect(padX, y, contentW, 86);
+    ctx2d.strokeRect(padX, y, contentW, 86);
+    const rows = [
+      ['Total contrato:', `${formatMoney(ctx.totalContract)} MXN`, '#1a161d'],
+      ['Total abonado acumulado:', `${formatMoney(ctx.paidAfter)} MXN (${ctx.percentAfter}%)`, '#15803d'],
+      ['Saldo pendiente:', ctx.remainingAfter <= 0.01 ? '$0.00 (100% Liquidado)' : `${formatMoney(ctx.remainingAfter)} MXN`, ctx.remainingAfter <= 0.01 ? '#15803d' : '#b45309'],
+    ];
+    rows.forEach(([lbl, val, clr], idx) => {
+      const ry = y + 24 + idx * 24;
+      ctx2d.textAlign = 'left';
+      ctx2d.fillStyle = '#5e5563';
+      ctx2d.font = '600 12px "Plus Jakarta Sans", Arial, sans-serif';
+      ctx2d.fillText(lbl, padX + 12, ry);
+      ctx2d.textAlign = 'right';
+      ctx2d.fillStyle = clr;
+      ctx2d.font = '700 12.5px "Plus Jakarta Sans", Arial, sans-serif';
+      ctx2d.fillText(val, width - padX - 12, ry);
+    });
+
+    y += 102;
+    ctx2d.textAlign = 'left';
+    ctx2d.fillStyle = '#475569';
+    ctx2d.font = '800 10.5px "Plus Jakarta Sans", Arial, sans-serif';
+    ctx2d.fillText(`HISTORIAL DE ABONOS (${history.length})`, padX, y);
+    y += 16;
+    history.forEach((h) => {
+      ctx2d.textAlign = 'left';
+      ctx2d.fillStyle = '#334155';
+      ctx2d.font = '600 11px "Plus Jakarta Sans", Arial, sans-serif';
+      ctx2d.fillText(`${h.concept} · ${formatDateDMY(h.dateKey)} (${h.method})`.slice(0, 40), padX, y + 8);
+      ctx2d.textAlign = 'right';
+      ctx2d.fillStyle = '#15803d';
+      ctx2d.font = '700 11.5px "Plus Jakarta Sans", Arial, sans-serif';
+      ctx2d.fillText(`+${formatMoney(h.amount)}`, width - padX, y + 8);
+      y += 24;
+    });
+
+    return canvas;
+  }
+
+  function openPaymentTicketModal(contractOrId, paymentIdOrIndex) {
+    const ctx = buildPaymentTicketContext(contractOrId, paymentIdOrIndex);
+    if (!ctx) return false;
+    state.activePayTicketCtx = ctx;
+
+    const subEl = document.getElementById('pkg-pay-ticket-sub');
+    const prevEl = document.getElementById('pkg-pay-ticket-preview');
+    const waEl = document.getElementById('btn-pay-ticket-wa');
+    const modalEl = document.getElementById('pkg-pay-ticket-modal');
+
+    if (subEl) {
+      subEl.textContent = `Folio ${ctx.contract.folio || ''} · ${ctx.concept} · ${formatMoney(ctx.amount)}`;
+    }
+    if (prevEl) prevEl.innerHTML = renderPaymentTicketHtml(ctx);
+    if (waEl) waEl.href = buildPaymentTicketWhatsappUrl(ctx);
+    if (modalEl) modalEl.classList.add('open');
+    return true;
+  }
+
+  function renderContractPaymentsHistoryHtml(ct) {
+    const snaps = buildContractPaymentSnapshots(ct);
+    if (snaps.length === 0) {
+      return '<div style="font-size:12px; color:var(--text-muted);">Aún no hay abonos registrados. Registra el primer abono arriba para emitir su comprobante.</div>';
+    }
+    return snaps
+      .slice()
+      .reverse()
+      .map((s) => `
+        <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; font-size:12px; padding:6px 0; border-bottom:1px dashed var(--border-subtle); flex-wrap:wrap;">
+          <div style="min-width:160px; flex:1;">
+            <strong>${escapeHtml(s.concept)}</strong> · ${escapeHtml(s.method)}
+            <div style="font-size:11px; color:var(--text-muted);">${escapeHtml(formatDateDMY(s.dateKey))} ${escapeHtml(s.timeLabel)} · Resta ${escapeHtml(formatMoney(s.remainingAfter))}</div>
+          </div>
+          <div style="display:flex; align-items:center; gap:6px;">
+            <strong class="tabular" style="color:#15803d;">+${escapeHtml(formatMoney(s.amount))}</strong>
+            <button type="button" class="btn btn-secondary btn-sm" data-pay-ticket="${escapeHtml(ct.id)}::${escapeHtml(s.paymentId)}" style="height:28px; padding:0 8px; font-size:11px;">🎫 Ticket</button>
+            <button type="button" class="btn btn-primary btn-sm" data-pay-ticket-wa="${escapeHtml(ct.id)}::${escapeHtml(s.paymentId)}" style="height:28px; padding:0 8px; font-size:11px; background:#16a34a;">💬 WA</button>
+          </div>
+        </div>
+      `)
+      .join('');
   }
 
   function getSoldPackageContracts() {
@@ -2770,21 +3246,7 @@
           })
           .join('');
 
-        const histHtml = payments.length > 0
-          ? payments
-              .slice()
-              .reverse()
-              .map((p) => `
-                <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; font-size:12px; padding:5px 0; border-bottom:1px dashed var(--border-subtle);">
-                  <div>
-                    <strong>${escapeHtml(p.concept || 'Pago')}</strong> · ${escapeHtml(p.method || 'Efectivo')}
-                    <div style="font-size:11px; color:var(--text-muted);">${escapeHtml(formatDateDMY(p.dateKey))} ${escapeHtml(p.timeLabel || '')} · ${escapeHtml(p.registeredByName || '')}</div>
-                  </div>
-                  <strong class="tabular" style="color:#15803d;">+${formatMoney(p.amount)}</strong>
-                </div>
-              `)
-              .join('')
-          : '<div style="font-size:12px; color:var(--text-muted);">Sin historial detallado.</div>';
+        const histHtml = renderContractPaymentsHistoryHtml(ct);
 
         const defaultNextPay = pending > 0 ? Math.min(pending, sched.pendingPerPayment > 0 ? sched.pendingPerPayment : pending) : 0;
 
@@ -2876,6 +3338,204 @@
       .join('');
   }
 
+  function getSignedContracts() {
+    let dirtyFolios = false;
+    const signed = state.contracts
+      .filter(isContractSigned)
+      .map((ct) => {
+        if (ensureContractRandomFolio(ct)) dirtyFolios = true;
+        return recalculateContractTotals(ct);
+      })
+      .sort((a, b) => String((b && (b.updatedAt || b.soldAt || b.contractDateIso)) || '').localeCompare(String((a && (a.updatedAt || a.soldAt || a.contractDateIso)) || '')));
+    if (dirtyFolios) {
+      saveContractsCollection();
+    }
+    return signed;
+  }
+
+  function renderContractsView() {
+    const listEl = document.getElementById('pkg-contracts-list');
+    const countEl = document.getElementById('pkg-contracts-count');
+    const collectedEl = document.getElementById('pkg-contracts-collected');
+    const pendingEl = document.getElementById('pkg-contracts-pending');
+    if (!listEl) return;
+
+    const signedAll = getSignedContracts();
+    let totalCollected = 0;
+    let totalPending = 0;
+    signedAll.forEach((ct) => {
+      const total = roundMoney(Number(ct.finalTotal || 0));
+      const paid = roundMoney(Number(ct.paidInPkgBox || 0));
+      const pend = Math.max(0, roundMoney(total - paid));
+      totalCollected = roundMoney(totalCollected + paid);
+      totalPending = roundMoney(totalPending + pend);
+    });
+
+    if (countEl) countEl.textContent = String(signedAll.length);
+    if (collectedEl) collectedEl.textContent = formatMoney(totalCollected);
+    if (pendingEl) pendingEl.textContent = formatMoney(totalPending);
+
+    const searchEl = document.getElementById('pkg-contracts-search');
+    const q = String((searchEl && searchEl.value) || '').trim().toLowerCase();
+
+    const filtered = signedAll.filter((ct) => {
+      const total = roundMoney(Number(ct.finalTotal || 0));
+      const paid = roundMoney(Number(ct.paidInPkgBox || 0));
+      const pend = Math.max(0, roundMoney(total - paid));
+      if (state.contractsFilter === 'pending' && pend <= 0.01) return false;
+      if (state.contractsFilter === 'paid' && pend > 0.01) return false;
+      if (!q) return true;
+      const hay = `${ct.folio || ''} ${ct.clientName || ''} ${ct.clientPhone || ''} ${ct.honoreeName || ''} ${ct.pkgTitle || ''}`.toLowerCase();
+      return hay.includes(q);
+    });
+
+    if (filtered.length === 0) {
+      listEl.innerHTML = '<div class="pkg-card-panel" style="text-align:center; padding:26px; color:var(--text-muted); font-size:13.5px;">Aún no hay contratos firmados que coincidan con este filtro. Aquí aparecen únicamente los contratos ya firmados con su folio aleatorio de 5 caracteres para dar seguimiento a sus abonos hasta el 100%.</div>';
+      return;
+    }
+
+    listEl.innerHTML = filtered
+      .map((ct) => {
+        const total = roundMoney(Number(ct.finalTotal || 0));
+        const paid = roundMoney(Number(ct.paidInPkgBox || 0));
+        const pending = Math.max(0, roundMoney(total - paid));
+        const pct = total > 0 ? Math.min(100, Math.round((paid / total) * 100)) : 100;
+        const isPaidFull = pending <= 0.01;
+        const sched = computePaymentSchedule(ct);
+        const homeFee = getEffectiveHomeFee(ct);
+        const payments = Array.isArray(ct.payments) ? ct.payments : [];
+        const histHtml = renderContractPaymentsHistoryHtml(ct);
+
+        let remainingAfterDeposit = Math.max(0, roundMoney(paid - roundMoney(Number(ct.depositAmount || 0))));
+        const schedHtml = sched.installments
+          .map((inst) => {
+            const covered = remainingAfterDeposit >= inst.amount - 0.01;
+            if (covered) remainingAfterDeposit = Math.max(0, roundMoney(remainingAfterDeposit - inst.amount));
+            return `
+              <div style="display:flex; justify-content:space-between; align-items:center; gap:6px; font-size:12px; padding:4px 0; border-bottom:1px dashed var(--border-subtle);">
+                <span>${sched.count === 1 ? 'Pago único' : `Parcialidad ${inst.index}/${sched.count}`} · ${inst.date ? escapeHtml(formatDateDMY(inst.date)) : 'Por definir'}</span>
+                <span class="tabular" style="font-weight:800; color:${covered ? '#15803d' : '#b45309'};">${formatMoney(inst.amount)} ${covered ? '✓' : '⏳'}</span>
+              </div>
+            `;
+          })
+          .join('');
+
+        const defaultNextPay = pending > 0 ? Math.min(pending, sched.pendingPerPayment > 0 ? sched.pendingPerPayment : pending) : 0;
+
+        return `
+          <article class="pkg-sale-card ${state.highlightedContractId === ct.id ? 'is-highlighted' : ''}" data-contract-card="${escapeHtml(ct.id)}">
+            <div class="pkg-sale-head">
+              <div>
+                <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom:4px;">
+                  <span class="badge" style="background:#fdf2f8; color:#9d174d; border:1px solid #f9a8d4; font-weight:900; letter-spacing:0.08em;">Folio: ${escapeHtml(ct.folio || '—')}</span>
+                  <span class="badge ${isPaidFull ? 'badge-paid' : 'badge-station'}">${isPaidFull ? '✓ 100% Liquidado' : `⏳ ${pct}% Pagado`}</span>
+                  <span style="font-size:12.5px; font-weight:700; color:var(--accent-primary);">${escapeHtml(ct.pkgTitle || 'Paquete')}</span>
+                  <span style="font-size:11px; color:#15803d; font-weight:700;">✍️ Firmado</span>
+                </div>
+                <div style="font-size:13.5px; font-weight:800;">${escapeHtml(ct.clientName || 'Sin contratante')} · <span class="tabular">${escapeHtml(ct.clientPhone || 'Sin teléfono')}</span></div>
+                <div style="font-size:12px; color:var(--text-secondary);">
+                  ${ct.honoreeName ? `👑 Festejada: <strong>${escapeHtml(ct.honoreeName)}</strong> · ` : ''}
+                  ${ct.eventDate ? `📅 Evento: <strong>${escapeHtml(formatDateDMY(ct.eventDate))}</strong> · ` : ''}
+                  ${ct.serviceLocation === 'B' ? `🏠 A domicilio (${formatMoney(homeFee)})` : '📍 En Salón'}
+                </div>
+              </div>
+              <div style="text-align:right;">
+                <div style="font-size:11px; font-weight:700; color:var(--text-muted);">PROGRESO DE PAGO</div>
+                <strong class="tabular" style="font-size:18px; color:${isPaidFull ? '#15803d' : 'var(--accent-primary)'};">${pct}%</strong>
+              </div>
+            </div>
+
+            <div class="pkg-sale-progress"><div style="width:${pct}%;"></div></div>
+
+            <div class="pkg-sale-amounts">
+              <div class="pkg-sale-amt-pill">
+                <span>TOTAL CONTRATO</span>
+                <strong class="tabular">${formatMoney(total)}</strong>
+              </div>
+              <div class="pkg-sale-amt-pill" style="background:#f4fff7; border-color:#bbf7d0;">
+                <span>TOTAL ABONADO</span>
+                <strong class="tabular" style="color:#15803d;">${formatMoney(paid)}</strong>
+              </div>
+              <div class="pkg-sale-amt-pill" style="background:${isPaidFull ? '#f0fdf4' : '#fffbeb'}; border-color:${isPaidFull ? '#86efac' : '#fde68a'};">
+                <span>SALDO PENDIENTE</span>
+                <strong class="tabular" style="color:${isPaidFull ? '#15803d' : '#b45309'};">${formatMoney(pending)}</strong>
+              </div>
+              <div class="pkg-sale-amt-pill">
+                <span>LÍMITE LIQUIDACIÓN</span>
+                <strong class="tabular" style="font-size:13.5px;">${ct.paymentDeadline ? escapeHtml(formatDateDMY(ct.paymentDeadline)) : 'Antes del evento'}</strong>
+              </div>
+            </div>
+
+            <div class="pkg-sale-columns">
+              <div class="pkg-sale-box">
+                <h4>📅 Calendario (${escapeHtml(sched.label)})</h4>
+                ${schedHtml}
+              </div>
+              <div class="pkg-sale-box">
+                <h4>🧾 Historial de Abonos (${payments.length})</h4>
+                ${histHtml}
+              </div>
+            </div>
+
+            ${
+              pending > 0.01
+                ? `
+                  <div class="pkg-sale-pay-form">
+                    <div class="form-group" style="margin:0;">
+                      <label class="form-label" for="contract-pay-amt-${escapeHtml(ct.id)}" style="font-size:11px;">Registrar Abono ($ MXN · máx. ${formatMoney(pending)})</label>
+                      <input type="number" class="form-control tabular" id="contract-pay-amt-${escapeHtml(ct.id)}" min="1" max="${pending.toFixed(2)}" step="0.01" value="${defaultNextPay > 0 ? defaultNextPay.toFixed(2) : ''}" placeholder="Monto" />
+                    </div>
+                    <div class="form-group" style="margin:0;">
+                      <label class="form-label" for="contract-pay-meth-${escapeHtml(ct.id)}" style="font-size:11px;">Método de Pago</label>
+                      <select class="form-control" id="contract-pay-meth-${escapeHtml(ct.id)}">
+                        <option value="Efectivo">Efectivo</option>
+                        <option value="Transferencia">Transferencia</option>
+                        <option value="Tarjeta">Tarjeta</option>
+                        <option value="Aplazo">Aplazo</option>
+                      </select>
+                    </div>
+                    <button type="button" class="btn btn-primary btn-sm" data-record-contract-pay="${escapeHtml(ct.id)}" style="height:38px; background:linear-gradient(135deg,#16a34a,#15803d);">💵 Registrar Abono y Ticket</button>
+                  </div>
+                `
+                : '<div style="padding:8px 12px; border-radius:10px; background:#f0fdf4; border:1px solid #86efac; color:#15803d; font-size:12.5px; font-weight:800; text-align:center;">🎉 Contrato liquidado al 100%. Puedes reenviar cualquiera de sus comprobantes arriba.</div>'
+            }
+
+            <div class="pkg-sale-actions">
+              <button type="button" class="btn btn-primary btn-sm" data-contract-wa="${escapeHtml(ct.id)}" style="background:#16a34a;">📲 Enviar Portal WhatsApp</button>
+              <button type="button" class="btn btn-secondary btn-sm" data-contract-copy-link="${escapeHtml(ct.id)}">🔗 Copiar Link Cliente</button>
+              <button type="button" class="btn btn-secondary btn-sm" data-contract-open-doc="${escapeHtml(ct.id)}">📝 Ver Contrato / PDF</button>
+            </div>
+          </article>
+        `;
+      })
+      .join('');
+  }
+
+  function openContractsView(highlightContractId) {
+    state.activeView = 'contracts';
+    state.activePkgId = null;
+    if (highlightContractId) state.highlightedContractId = highlightContractId;
+    setMainViewVisibility('contracts');
+    renderContractsView();
+  }
+
+  async function recordContractAbono(contractId, amountRaw, methodRaw) {
+    const ct = state.contracts.find((x) => x && x.id === contractId);
+    if (!ct) return { ok: false, error: 'Contrato no encontrado.' };
+    if (isContractSigned(ct)) ensureContractRandomFolio(ct);
+    const res = await recordPackageContractPayment(ct, amountRaw, methodRaw);
+    if (!res.ok) {
+      showToast(res.error || 'No se pudo registrar el abono.', 'error');
+      return res;
+    }
+    renderPkgCashBadge();
+    renderContractsView();
+    renderSalesView();
+    openPaymentTicketModal(ct, res.payment && res.payment.id);
+    showToast(`✓ Abono de ${formatMoney(res.payment.amount)} registrado en ${ct.folio}. Comprobante listo.`, 'success');
+    return res;
+  }
+
   function openSalesView(highlightContractId) {
     state.activeView = 'sales';
     state.activePkgId = null;
@@ -2894,6 +3554,8 @@
     }
     renderPkgCashBadge();
     renderSalesView();
+    renderContractsView();
+    openPaymentTicketModal(ct, res.payment && res.payment.id);
     showToast(`✓ Abono de ${formatMoney(res.payment.amount)} registrado en ${ct.folio} y Caja Paquetes.`, 'success');
     return res;
   }
@@ -2938,23 +3600,54 @@
     };
   }
 
-  async function openContractModal(contractObj) {
+  function syncContractModalViewMode() {
+    const viewOnly = Boolean(state.contractModalViewOnly);
+    const modal = document.getElementById('pkg-contract-modal');
+    const layoutEl = document.getElementById('pkg-contract-layout');
+    const formWrap = document.getElementById('pkg-contract-form-wrap');
+    const extrasSched = document.getElementById('ct-extras-schedule-editor');
+    const anexoEd = document.getElementById('ct-anexo-form-editor');
+    const qrPanel = document.getElementById('pkg-contract-qr-panel');
+    const saveBtn = document.getElementById('btn-contract-save');
+
+    if (modal) modal.classList.toggle('is-contract-readonly', viewOnly);
+    if (layoutEl) {
+      layoutEl.style.gridTemplateColumns = viewOnly ? '1fr' : '';
+    }
+    [formWrap, extrasSched, anexoEd, qrPanel].forEach((el) => {
+      if (!el) return;
+      el.hidden = viewOnly;
+      el.style.display = viewOnly ? 'none' : '';
+    });
+    if (saveBtn) {
+      saveBtn.hidden = viewOnly;
+      saveBtn.style.display = viewOnly ? 'none' : '';
+    }
+  }
+
+  async function openContractModal(contractObj, options = {}) {
     const ct = contractObj || createContractFromCurrentQuote();
     if (!ct) return;
+    state.contractModalViewOnly = Boolean(options && options.viewOnly);
     state.activeContract = ct;
     persistActiveContractLocally();
     renderContractModalContent();
+    syncContractModalViewMode();
 
     const modal = document.getElementById('pkg-contract-modal');
     if (modal) modal.classList.add('open');
 
-    // Immediately push contract doc to Firestore so scanning QR on phone finds it instantly
-    await saveContractDirectToFirestore(ct);
-    startContractRealtimeWatch(ct.id);
+    if (!state.contractModalViewOnly) {
+      // Immediately push contract doc to Firestore so scanning QR on phone finds it instantly
+      await saveContractDirectToFirestore(ct);
+      startContractRealtimeWatch(ct.id);
+    }
   }
 
   function closeContractModal() {
     stopContractRealtimeWatch();
+    state.contractModalViewOnly = false;
+    syncContractModalViewMode();
     const modal = document.getElementById('pkg-contract-modal');
     if (modal) modal.classList.remove('open');
   }
@@ -3148,13 +3841,19 @@
     const faceImg = ct.facePhotoDataUrl ? await loadLogoImage(ct.facePhotoDataUrl) : null;
     const hairImg = ct.hairPhotoDataUrl ? await loadLogoImage(ct.hairPhotoDataUrl) : null;
 
+    recalculateContractTotals(ct);
     const sched = computePaymentSchedule(ct);
     const dt = ct.contractDateIso ? new Date(ct.contractDateIso) : new Date();
     const dayStr = String(dt.getDate()).padStart(2, '0');
     const monthNames = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
     const monthStr = monthNames[dt.getMonth()] || '____';
     const yearShort = String(dt.getFullYear()).slice(-2);
-    const totalWord = numeroALetrasMXN(ct.finalTotal);
+    const contractTotal = roundMoney(Number(ct.finalTotal || 0));
+    const depositRounded = roundMoney(Number(ct.depositAmount || 0));
+    const pendingRounded = roundMoney(Math.max(0, Number(sched.pending || 0)));
+    const totalWord = numeroALetrasMXN(contractTotal);
+    const depositWord = numeroALetrasMXN(depositRounded);
+    const pendingWord = numeroALetrasMXN(pendingRounded);
     const isXv = ct.pkgId === 'xv';
     const festejadaLabel = isXv ? 'XV AÑERA' : (ct.pkgId === 'boda' ? 'NOVIA' : 'FESTEJADA');
     const deadlineText = ct.paymentDeadline ? formatDateDMY(ct.paymentDeadline) : 'Antes de iniciar los servicios';
@@ -3199,7 +3898,7 @@
       ctx.fillText(`SEGUNDA. DESGLOSE Y COSTOS — ${String(ct.pkgTitle || '').toUpperCase()}`, 64, y);
       y += 28;
       ctx.font = 'bold 17px "Plus Jakarta Sans", Arial, sans-serif';
-      y = wrapTextCanvas(ctx, `Costo total: ${formatMoney(ct.finalTotal)} MXN (${totalWord}).`, 64, y, mw, 25);
+      y = wrapTextCanvas(ctx, `Costo total: ${formatMoney(contractTotal)} MXN (${totalWord}).`, 64, y, mw, 25);
       ctx.font = '600 16px "Plus Jakarta Sans", Arial, sans-serif';
       const svcs = (ct.packageServices && ct.packageServices.length ? ct.packageServices : XV_CONTRACT_DEFAULT_SERVICES);
       const half = Math.ceil(svcs.length / 2);
@@ -3215,7 +3914,7 @@
       ctx.fillText('TERCERA. CONDICIONES DE PAGO, ANTICIPO Y PARCIALIDADES', 64, y);
       y += 26;
       ctx.font = '500 16.5px "Plus Jakarta Sans", Arial, sans-serif';
-      y = wrapTextCanvas(ctx, `1. Anticipo (mín. $1,000.00): ${formatMoney(ct.depositAmount)} MXN.   2. Saldo pendiente: ${formatMoney(sched.pending)} MXN.`, 64, y, mw, 24);
+      y = wrapTextCanvas(ctx, `1. Anticipo (mín. $1,000.00): ${formatMoney(depositRounded)} MXN (${depositWord}).   2. Saldo pendiente: ${formatMoney(pendingRounded)} MXN (${pendingWord}).`, 64, y, mw, 24);
       y += 4;
       ctx.font = 'bold 16.5px "Plus Jakarta Sans", Arial, sans-serif';
       ctx.fillText(`3. Modalidad elegida: ${sched.opt === 'SINGLE' ? '☑' : '☐'} 1 sola exhibición   ${sched.opt === 'A' ? '☑' : '☐'} 3 parcialidades   ${sched.opt === 'B' ? '☑' : '☐'} 4 parcialidades`, 64, y);
@@ -3387,9 +4086,9 @@
       ];
       if (homeFee > 0) summaryLines.push(`Servicio a domicilio: ${formatMoney(homeFee)} MXN`);
       summaryLines.push(
-        `Total contratado: ${formatMoney(ct.finalTotal)} MXN`,
-        `Anticipo recibido: ${formatMoney(ct.depositAmount)} MXN`,
-        `Saldo pendiente: ${formatMoney(sched.pending)} MXN (${sched.label})`,
+        `Total contratado: ${formatMoney(contractTotal)} MXN (${totalWord})`,
+        `Anticipo recibido: ${formatMoney(depositRounded)} MXN (${depositWord})`,
+        `Saldo pendiente: ${formatMoney(pendingRounded)} MXN (${sched.label})`,
         `Fecha límite de liquidación: ${deadlineText}`
       );
       const cardH = Math.max(315, summaryLines.length * 40 + 40);
@@ -4308,8 +5007,146 @@
         const openCtBtn = e.target && typeof e.target.closest === 'function' ? e.target.closest('[data-sales-open-contract]') : null;
         if (openCtBtn) {
           const ct = state.contracts.find((x) => x && x.id === openCtBtn.dataset.salesOpenContract);
-          if (ct) openContractModal(ct);
+          if (ct) openContractModal(ct, { viewOnly: true });
+          return;
         }
+        const ticketBtn = e.target && typeof e.target.closest === 'function' ? e.target.closest('[data-pay-ticket]') : null;
+        if (ticketBtn) {
+          const [cid, pid] = String(ticketBtn.dataset.payTicket || '').split('::');
+          openPaymentTicketModal(cid, pid);
+          return;
+        }
+        const ticketWaBtn = e.target && typeof e.target.closest === 'function' ? e.target.closest('[data-pay-ticket-wa]') : null;
+        if (ticketWaBtn) {
+          const [cid, pid] = String(ticketWaBtn.dataset.payTicketWa || '').split('::');
+          const ctx = buildPaymentTicketContext(cid, pid);
+          if (ctx && typeof window.open === 'function') {
+            window.open(buildPaymentTicketWhatsappUrl(ctx), '_blank', 'noopener');
+          }
+        }
+      });
+    }
+
+    // Contratos Firmados (folios de 5 caracteres + seguimiento de abonos + comprobante por abono)
+    const openContractsBtn = document.getElementById('btn-pkg-contracts-view');
+    if (openContractsBtn) openContractsBtn.addEventListener('click', () => openContractsView());
+    const contractsBackBtn = document.getElementById('btn-pkg-contracts-back');
+    if (contractsBackBtn) contractsBackBtn.addEventListener('click', returnToGridMenu);
+    const contractsSearch = document.getElementById('pkg-contracts-search');
+    if (contractsSearch) contractsSearch.addEventListener('input', renderContractsView);
+    const contractsFiltersEl = document.getElementById('pkg-contracts-filters');
+    if (contractsFiltersEl) {
+      contractsFiltersEl.addEventListener('click', (e) => {
+        const fBtn = e.target && typeof e.target.closest === 'function' ? e.target.closest('[data-contracts-filter]') : null;
+        if (!fBtn) return;
+        state.contractsFilter = fBtn.dataset.contractsFilter || 'all';
+        contractsFiltersEl.querySelectorAll('[data-contracts-filter]').forEach((b) => {
+          b.classList.toggle('active', b === fBtn);
+        });
+        renderContractsView();
+      });
+    }
+    const contractsListEl = document.getElementById('pkg-contracts-list');
+    if (contractsListEl) {
+      contractsListEl.addEventListener('click', async (e) => {
+        const payBtn = e.target && typeof e.target.closest === 'function' ? e.target.closest('[data-record-contract-pay]') : null;
+        if (payBtn) {
+          const cid = payBtn.dataset.recordContractPay;
+          const amtEl = document.getElementById(`contract-pay-amt-${cid}`);
+          const methEl = document.getElementById(`contract-pay-meth-${cid}`);
+          await recordContractAbono(cid, amtEl ? Number(amtEl.value || 0) : 0, methEl ? methEl.value : 'Efectivo');
+          return;
+        }
+        const ticketBtn = e.target && typeof e.target.closest === 'function' ? e.target.closest('[data-pay-ticket]') : null;
+        if (ticketBtn) {
+          const [cid, pid] = String(ticketBtn.dataset.payTicket || '').split('::');
+          openPaymentTicketModal(cid, pid);
+          return;
+        }
+        const ticketWaBtn = e.target && typeof e.target.closest === 'function' ? e.target.closest('[data-pay-ticket-wa]') : null;
+        if (ticketWaBtn) {
+          const [cid, pid] = String(ticketWaBtn.dataset.payTicketWa || '').split('::');
+          const ctx = buildPaymentTicketContext(cid, pid);
+          if (ctx && typeof window.open === 'function') {
+            window.open(buildPaymentTicketWhatsappUrl(ctx), '_blank', 'noopener');
+          }
+          return;
+        }
+        const waBtn = e.target && typeof e.target.closest === 'function' ? e.target.closest('[data-contract-wa]') : null;
+        if (waBtn) {
+          const ct = state.contracts.find((x) => x && x.id === waBtn.dataset.contractWa);
+          if (ct) {
+            const lastPay = Array.isArray(ct.payments) && ct.payments.length > 0 ? ct.payments[ct.payments.length - 1] : null;
+            openContractClientPortalWhatsapp(ct, lastPay);
+          }
+          return;
+        }
+        const copyBtn = e.target && typeof e.target.closest === 'function' ? e.target.closest('[data-contract-copy-link]') : null;
+        if (copyBtn) {
+          const url = buildClientPortalUrl(copyBtn.dataset.contractCopyLink);
+          try {
+            await navigator.clipboard.writeText(url);
+            showToast('Enlace de contrato y pagos copiado al portapapeles.', 'success');
+          } catch {
+            showToast(`Enlace del cliente: ${url}`, 'info');
+          }
+          return;
+        }
+        const openDocBtn = e.target && typeof e.target.closest === 'function' ? e.target.closest('[data-contract-open-doc]') : null;
+        if (openDocBtn) {
+          const ct = state.contracts.find((x) => x && x.id === openDocBtn.dataset.contractOpenDoc);
+          if (ct) openContractModal(ct, { viewOnly: true });
+        }
+      });
+    }
+
+    // Modal Comprobante por Abono
+    const payTicketCloseBtn = document.getElementById('btn-pay-ticket-close');
+    if (payTicketCloseBtn) {
+      payTicketCloseBtn.addEventListener('click', () => {
+        const m = document.getElementById('pkg-pay-ticket-modal');
+        if (m) m.classList.remove('open');
+      });
+    }
+    const payTicketPngBtn = document.getElementById('btn-pay-ticket-png');
+    if (payTicketPngBtn) {
+      payTicketPngBtn.addEventListener('click', async () => {
+        if (!state.activePayTicketCtx) return;
+        const canvas = await buildContractPaymentTicketCanvas(state.activePayTicketCtx);
+        if (!canvas) return;
+        const a = document.createElement('a');
+        a.href = canvas.toDataURL('image/png');
+        a.download = `Comprobante-${String(state.activePayTicketCtx.contract.folio || 'Paquete')}-Abono${state.activePayTicketCtx.abonoNum}.png`;
+        a.style.display = 'none';
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        showToast('Comprobante descargado en PNG.', 'success');
+      });
+    }
+    const payTicketPrintBtn = document.getElementById('btn-pay-ticket-print');
+    if (payTicketPrintBtn) {
+      payTicketPrintBtn.addEventListener('click', () => {
+        if (!state.activePayTicketCtx) return;
+        const prevEl = document.getElementById('pkg-pay-ticket-preview');
+        const htmlBody = prevEl ? prevEl.innerHTML : renderPaymentTicketHtml(state.activePayTicketCtx);
+        const iframe = document.createElement('iframe');
+        iframe.style.cssText = 'position:fixed;right:0;bottom:0;width:0;height:0;border:0;';
+        document.body.appendChild(iframe);
+        try {
+          const iDoc = iframe.contentWindow && iframe.contentWindow.document;
+          if (iDoc) {
+            iDoc.open();
+            iDoc.write(`<!DOCTYPE html><html lang="es"><head><meta charset="UTF-8"><title>Comprobante ${escapeHtml(state.activePayTicketCtx.contract.folio || '')}</title><style>body{font-family:Arial,sans-serif;max-width:420px;margin:16px auto;color:#111827;}</style></head><body>${htmlBody}</body></html>`);
+            iDoc.close();
+            setTimeout(() => {
+              try { iframe.contentWindow.focus(); iframe.contentWindow.print(); } catch { /* ignore */ }
+              setTimeout(() => iframe.remove(), 1500);
+            }, 200);
+            return;
+          }
+        } catch { /* fallback */ }
+        iframe.remove();
       });
     }
 
@@ -4527,6 +5364,15 @@
       returnToGridMenu,
       openSalesView,
       recordSalePayment,
+      openContractsView,
+      renderContractsView,
+      recordContractAbono,
+      getSignedContracts,
+      generateUnique5CharContractFolio,
+      isValidRandomContractFolio,
+      openPaymentTicketModal,
+      buildPaymentTicketContext,
+      buildPaymentTicketWhatsappUrl,
       openConfigModal,
       openFullscreenPresentation,
       getXvPromoTier,

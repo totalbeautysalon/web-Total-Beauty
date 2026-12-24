@@ -127,6 +127,7 @@
             <option value="retoque">Retoques</option>
             <option value="evento">Agenda Directa</option>
           </select>
+          <button type="button" class="cal-btn" id="btn-toggle-completed" title="Mostrar u ocultar agendas que ya se realizaron" style="white-space:nowrap;">👁️ Ver realizadas (0)</button>
         </div>
 
         <div class="cal-agenda-list" id="cal-agenda-list"></div>
@@ -306,6 +307,18 @@
         —
       </div>
 
+      <div id="arrival-forgot-box" hidden style="margin-top:10px; padding:10px 12px; border-radius:12px; border:1.5px solid rgba(15, 118, 110, 0.35); background:#f0fdfa;">
+        <label style="display:flex; align-items:flex-start; gap:10px; cursor:pointer; margin:0; font-size:13px; font-weight:700; color:#0f766e;">
+          <input type="checkbox" id="arrival-forgot-checkin" style="width:18px; height:18px; margin-top:1px; accent-color:#0f766e; flex-shrink:0;" />
+          <span>
+            Sí acudió a su cita (se olvidó marcar entrada · Sin penalización)
+            <small style="display:block; font-weight:500; font-size:11.5px; color:#115e59; margin-top:2px;">
+              Permite marcar que la clienta sí llegó aunque se registre más tarde, sin cobrar penalización ni obligar reagenda.
+            </small>
+          </span>
+        </label>
+      </div>
+
       <div class="cal-penalty-box" id="arrival-penalty-fields" hidden>
         <strong>Cobro por Retraso (15% del total del servicio)</strong>
         <div class="cal-form-row" style="margin-top:8px; margin-bottom:0;">
@@ -384,7 +397,22 @@
           </div>
         </div>
 
-        <div class="cal-form-row">
+        <div style="margin-bottom:12px; padding:10px 12px; border-radius:12px; border:1px solid var(--cal-border); background:#fdfbf7;">
+          <label style="display:flex; align-items:flex-start; gap:10px; cursor:pointer; margin:0; font-weight:700; font-size:13px; color:var(--cal-text);">
+            <input type="checkbox" id="evt-no-apartado" style="width:18px; height:18px; margin-top:1px; accent-color:#b45309; flex-shrink:0;" />
+            <span>
+              Agendar sin apartado ($0.00 de anticipo)
+              <small style="display:block; font-weight:500; font-size:11.5px; color:var(--cal-muted); margin-top:2px;">
+                Permite reservar la cita sin dejar anticipo.
+              </small>
+            </span>
+          </label>
+          <div id="evt-no-apartado-warning" hidden style="margin-top:9px; padding:9px 11px; border-radius:10px; background:#fef2f2; border:1.5px solid #ef4444; color:#991b1b; font-size:12px; font-weight:700; line-height:1.4;">
+            ⚠️ Aviso importante: Al agendar sin apartado, el horario no queda asegurado y alguien más podría ganarle el lugar si deja anticipo primero. Esto se mostrará en el ticket.
+          </div>
+        </div>
+
+        <div class="cal-form-row" id="evt-deposit-row">
           <div class="cal-form-group">
             <label for="evt-deposit">Anticipo Recibido (Mínimo $50) *</label>
             <input type="number" class="cal-input tabular" id="evt-deposit" min="50" step="0.01" placeholder="Mínimo 50.00" required />
@@ -474,6 +502,24 @@
         <button type="button" class="cal-btn cal-btn-primary" id="btn-modal-trigger-prompt" hidden style="width:100%; height:44px; margin-top:6px;">
           Instalar Aplicación Ahora
         </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL: TICKET DE CITA EN CALENDARIO -->
+  <div class="cal-modal-backdrop" id="modal-cal-ticket" role="dialog" aria-modal="true">
+    <div class="cal-modal-card" style="max-width:480px;">
+      <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; margin-bottom:12px;">
+        <div>
+          <h3 style="margin:0; font-size:18px;">🎫 Ticket de Cita</h3>
+          <p id="cal-ticket-subtitle" style="margin:2px 0 0; font-size:12px; color:var(--cal-muted);">Comprobante de reservación</p>
+        </div>
+        <button type="button" class="cal-btn" id="btn-cal-ticket-close" style="height:34px; padding:0 12px;">Cerrar</button>
+      </div>
+      <div id="cal-ticket-preview" style="border:1px solid var(--cal-border); border-radius:16px; padding:16px; background:#fff;"></div>
+      <div style="display:flex; flex-wrap:wrap; gap:8px; justify-content:flex-end; margin-top:14px;">
+        <a href="#" target="_blank" rel="noopener" class="cal-btn cal-btn-wa" id="btn-cal-ticket-wa">💬 Enviar por WhatsApp</a>
+        <button type="button" class="cal-btn cal-btn-primary" id="btn-cal-ticket-done">Listo</button>
       </div>
     </div>
   </div>

@@ -169,7 +169,7 @@
 
   function buildCouponWhatsappShareUrl(coupon) {
     const message =
-      `¡Hola ${coupon.clientName}! ✨ Te compartimos tu cupón promocional de Total Beauty · Plataforma Kubo:\n\n` +
+      `¡Hola ${coupon.clientName}! ✨ Te compartimos tu cupón promocional de Total Beauty Salon:\n\n` +
       `🎟️ *Código de canje:* ${coupon.code}\n` +
       `🎁 *Beneficio:* ${coupon.reward}\n` +
       `📅 *Fecha de emisión:* ${formatReadableDate(coupon.issueDateKey || coupon.createdDateKey)}\n` +
@@ -195,7 +195,7 @@
     container.innerHTML = `
       <div class="cup-voucher">
         <div class="cup-voucher-top">
-          <span class="cup-voucher-kicker">Cupón Oficial · Plataforma Kubo</span>
+          <span class="cup-voucher-kicker">Cupón Oficial · Total Beauty Salon</span>
           <span class="badge badge-success">Vigente 90 días</span>
         </div>
 

@@ -145,13 +145,10 @@
         <div class="retoques-card-header" style="margin-bottom: 4px;">
           <div>
             <h2 style="font-family: var(--font-display); font-size: 22px; margin: 0;">Agenda y Citas Próximas</h2>
-            <p style="font-size: 12px; color: var(--text-secondary); margin: 2px 0 0;">
-              Consulta citas próximas, marca asistencia, reagenda (12%) o cancela citas.
-            </p>
           </div>
           <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
             <span class="badge badge-station">Agenda Total Beauty</span>
-            <button type="button" class="btn btn-primary btn-sm" id="btn-top-new-event">+ Nueva Cita</button>
+            <button style="display: none;" type="button" class="btn btn-primary btn-sm" id="btn-top-new-event">+ Nueva Cita</button>
           </div>
         </div>
 
@@ -224,6 +221,7 @@
                   <option value="retoque">Retoques</option>
                   <option value="evento">Agenda Directa</option>
                 </select>
+                <button type="button" class="cal-btn" id="btn-toggle-completed" title="Mostrar u ocultar agendas que ya se realizaron" style="white-space:nowrap;">👁️ Ver realizadas (0)</button>
               </div>
 
               <div class="cal-agenda-list" id="cal-agenda-list"></div>
@@ -356,6 +354,17 @@
         <div class="cal-arrival-metric"><span>Tiempo de Retraso</span><strong class="tabular" id="arrival-delay-label">0 min</strong></div>
       </div>
       <div class="cal-arrival-banner ok" id="arrival-rule-banner">—</div>
+      <div id="arrival-forgot-box" hidden style="margin-top:10px; padding:10px 12px; border-radius:12px; border:1.5px solid rgba(15, 118, 110, 0.35); background:#f0fdfa;">
+        <label style="display:flex; align-items:flex-start; gap:10px; cursor:pointer; margin:0; font-size:13px; font-weight:700; color:#0f766e;">
+          <input type="checkbox" id="arrival-forgot-checkin" style="width:18px; height:18px; margin-top:1px; accent-color:#0f766e; flex-shrink:0;" />
+          <span>
+            Sí acudió a su cita (se olvidó marcar entrada · Sin penalización)
+            <small style="display:block; font-weight:500; font-size:11.5px; color:#115e59; margin-top:2px;">
+              Permite marcar que la clienta sí llegó aunque se registre más tarde, sin cobrar penalización ni obligar reagenda.
+            </small>
+          </span>
+        </label>
+      </div>
       <div class="cal-penalty-box" id="arrival-penalty-fields" hidden>
         <strong>Cobro por Retraso (15% del total del servicio)</strong>
         <div class="cal-form-row" style="margin-top:8px; margin-bottom:0;">

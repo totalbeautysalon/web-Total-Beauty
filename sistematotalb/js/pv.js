@@ -113,8 +113,12 @@
     retoqueDate: '',
 
     // Apartados view state
+    apartadoSubView: 'menu', // 'menu' | 'registrar' | 'abonar' | 'liquidar' | 'lista'
     apartadoDraftItems: [],
-    apartadoFilter: 'active', // 'active' | 'completed' | 'all'
+    apartadoFilter: 'active', // 'active' | 'arrived' | 'completed' | 'no_apartado' | 'all'
+    apartadoDateFilter: '',
+    apartadoSpecialistFilter: 'all',
+    apartadoSortOrder: 'date_asc', // 'date_asc' | 'date_desc' | 'folio_desc'
     apartadoSearch: '',
 
     // Daily view state
@@ -184,8 +188,12 @@
       couponPerformedByName: state.couponPerformedByName,
       retoqueChoice: state.retoqueChoice,
       retoqueDate: state.retoqueDate,
+      apartadoSubView: state.apartadoSubView,
       apartadoDraftItems: state.apartadoDraftItems,
       apartadoFilter: state.apartadoFilter,
+      apartadoDateFilter: state.apartadoDateFilter,
+      apartadoSpecialistFilter: state.apartadoSpecialistFilter,
+      apartadoSortOrder: state.apartadoSortOrder,
       apartadoSearch: state.apartadoSearch,
       dailyDate: state.dailyDate,
       periodMode: state.periodMode,
@@ -213,8 +221,12 @@
       state.retoqueChoice = d.retoqueChoice;
     }
     if (typeof d.retoqueDate === 'string') state.retoqueDate = d.retoqueDate;
+    if (['menu', 'registrar', 'sin_apartado', 'abonar', 'liquidar', 'lista'].includes(d.apartadoSubView)) state.apartadoSubView = d.apartadoSubView;
     if (Array.isArray(d.apartadoDraftItems)) state.apartadoDraftItems = d.apartadoDraftItems;
     if (d.apartadoFilter) state.apartadoFilter = d.apartadoFilter;
+    if (typeof d.apartadoDateFilter === 'string') state.apartadoDateFilter = d.apartadoDateFilter;
+    if (typeof d.apartadoSpecialistFilter === 'string') state.apartadoSpecialistFilter = d.apartadoSpecialistFilter;
+    if (d.apartadoSortOrder) state.apartadoSortOrder = d.apartadoSortOrder;
     if (typeof d.apartadoSearch === 'string') state.apartadoSearch = d.apartadoSearch;
     if (d.dailyDate) state.dailyDate = d.dailyDate;
     if (d.periodMode) state.periodMode = d.periodMode;
@@ -223,15 +235,22 @@
     if (Number.isFinite(Number(d.periodYearRef))) state.periodYearRef = Number(d.periodYearRef);
   }
 
+  function saveKeyIfChanged(key, nextValue) {
+    try {
+      if (localStorage.getItem(key) === nextValue) return;
+    } catch { /* ignore */ }
+    localStorage.setItem(key, nextValue);
+  }
+
   function saveState() {
-    localStorage.setItem(STORAGE_KEYS.stations, JSON.stringify(state.stations));
-    localStorage.setItem(STORAGE_KEYS.services, JSON.stringify(state.services));
-    localStorage.setItem(STORAGE_KEYS.sales, JSON.stringify(state.sales));
-    localStorage.setItem(STORAGE_KEYS.coupons, JSON.stringify(state.coupons));
-    localStorage.setItem(STORAGE_KEYS.apartados, JSON.stringify(state.apartados));
-    localStorage.setItem(STORAGE_KEYS.retoques, JSON.stringify(state.retoques));
-    localStorage.setItem(STORAGE_KEYS.nextFolio, String(state.nextFolio));
-    localStorage.setItem(STORAGE_KEYS.nextApartadoFolio, String(state.nextApartadoFolio));
+    saveKeyIfChanged(STORAGE_KEYS.stations, JSON.stringify(state.stations));
+    saveKeyIfChanged(STORAGE_KEYS.services, JSON.stringify(state.services));
+    saveKeyIfChanged(STORAGE_KEYS.sales, JSON.stringify(state.sales));
+    saveKeyIfChanged(STORAGE_KEYS.coupons, JSON.stringify(state.coupons));
+    saveKeyIfChanged(STORAGE_KEYS.apartados, JSON.stringify(state.apartados));
+    saveKeyIfChanged(STORAGE_KEYS.retoques, JSON.stringify(state.retoques));
+    saveKeyIfChanged(STORAGE_KEYS.nextFolio, String(state.nextFolio));
+    saveKeyIfChanged(STORAGE_KEYS.nextApartadoFolio, String(state.nextApartadoFolio));
     persistUiDraft();
   }
 
@@ -2080,7 +2099,7 @@
   function buildWhatsappUrl(sale) {
     const waNumber = normalizeWhatsappNumber(sale.whatsapp);
     const clientName = sale.client ? ` ${sale.client}` : '';
-    const message = `¡Hola${clientName}! Muchas gracias por tu preferencia en Total Beauty. Recuerda que puedes pagar tus servicios a quincenas sin tarjeta con Aplazo y visitar nuestra página https://totalbeautysalon.com.mx ✨`;
+    const message = `¡Hola${clientName}! Muchas gracias por tu preferencia en Total Beauty. Recuerda que puedes pagar tus servicios a quincenas sin tarjeta con Aplazo y visitar nuestra página https://totalbeautysalon.com.mx`;
     return `https://wa.me/${waNumber}?text=${encodeURIComponent(message)}`;
   }
 
@@ -2717,7 +2736,24 @@
     }
   }
 
+  let pendingDisplacedNotices = [];
+
+  function syncReceiptNextDisplacedButton() {
+    const btn = document.getElementById('btn-receipt-next-displaced');
+    if (!btn) return;
+    if (Array.isArray(pendingDisplacedNotices) && pendingDisplacedNotices.length > 0) {
+      btn.style.display = '';
+      btn.textContent = pendingDisplacedNotices.length > 1
+        ? `Siguiente → Avisar Sin Apartado (${pendingDisplacedNotices.length})`
+        : 'Siguiente → Avisar Sin Apartado';
+    } else {
+      btn.style.display = 'none';
+      btn.textContent = 'Siguiente → Avisar Sin Apartado';
+    }
+  }
+
   function openReceiptModal(sale) {
+    pendingDisplacedNotices = [];
     currentReceiptKind = 'sale';
     currentReceiptSale = sale;
     currentReceiptBlob = null;
@@ -2725,6 +2761,7 @@
     const calLinks = document.getElementById('receipt-calendar-links');
     calLinks.style.display = 'none';
     calLinks.innerHTML = '';
+    syncReceiptNextDisplacedButton();
     const statusEl = document.getElementById('receipt-clipboard-status');
     statusEl.className = 'receipt-status-pill';
     statusEl.textContent = 'Generando captura del ticket...';
@@ -2754,6 +2791,7 @@
 
     calLinks.innerHTML = linksHtml;
     calLinks.style.display = 'flex';
+    syncReceiptNextDisplacedButton();
 
     const statusEl = document.getElementById('receipt-clipboard-status');
     statusEl.className = 'receipt-status-pill';
@@ -2761,8 +2799,11 @@
     document.getElementById('receipt-modal').classList.add('open');
   }
 
-  async function dispatchApartadoTicketComprobante(apartado, toastMsg = '') {
+  async function dispatchApartadoTicketComprobante(apartado, toastMsg = '', options = {}) {
     if (!apartado) return;
+    if (!options || !options.keepDisplacedQueue) {
+      pendingDisplacedNotices = [];
+    }
     openApartadoReceiptModal(apartado);
     if (toastMsg) showToast(toastMsg, 'success');
 
@@ -2793,8 +2834,12 @@
     }
   }
 
-  function closeReceiptModal() {
+  function closeReceiptModal(options = {}) {
     document.getElementById('receipt-modal').classList.remove('open');
+    if (!options || !options.keepDisplacedQueue) {
+      pendingDisplacedNotices = [];
+      syncReceiptNextDisplacedButton();
+    }
   }
 
   function updateGiftCardStatusBox(codeInputId, statusElId, requiredAmount) {
@@ -3239,6 +3284,13 @@
     return q ? `calendario.html?${q}` : 'calendario.html';
   }
 
+  function isApartadoWithoutDeposit(apartado) {
+    if (!apartado) return false;
+    const status = String(apartado.status || 'scheduled');
+    if (status === 'completed' || status === 'cancelled' || status === 'canceled') return false;
+    return Boolean(apartado.withoutApartado || Number(apartado.paidTotal || 0) <= 0);
+  }
+
   function getApartadoStatusMeta(apartado) {
     if (!apartado) {
       return {
@@ -3288,6 +3340,13 @@
         colorHex: '#b45309',
       };
     }
+    if (isApartadoWithoutDeposit(apartado)) {
+      return {
+        kicker: 'PROBABLE ASISTENCIA · SIN APARTADO',
+        badgeLabel: 'Probable asistencia · Sin Apartado',
+        colorHex: '#b91c1c',
+      };
+    }
     return {
       kicker: 'CITA AGENDADA EXITOSAMENTE',
       badgeLabel: 'Confirmada y Agendada',
@@ -3316,6 +3375,46 @@
       });
   }
 
+  function findLinkedSaleForCompletedApartado(apartado) {
+    if (!apartado || apartado.status !== 'completed') return null;
+    return (
+      state.sales.find(
+        (s) =>
+          s &&
+          ((apartado.saleFolio != null && Number(s.folio) === Number(apartado.saleFolio)) ||
+            (apartado.folio != null && Number(s.fromApartadoFolio) === Number(apartado.folio)))
+      ) || null
+    );
+  }
+
+  function getApartadoLoyaltyContext(apartado) {
+    if (!apartado || apartado.status !== 'completed') return null;
+    const linkedSale = findLinkedSaleForCompletedApartado(apartado);
+    const visitNumber =
+      (linkedSale && Number(linkedSale.visitNumber)) ||
+      getVisitsCountForPhone(apartado.phone) ||
+      1;
+    const prog = getVisitProgressState(visitNumber);
+    const couponCode = linkedSale && linkedSale.generatedCouponCode ? linkedSale.generatedCouponCode : null;
+    const wonMilestone = couponCode
+      ? getCouponMilestoneForVisit(visitNumber) || {
+          visits: visitNumber,
+          reward: (linkedSale && linkedSale.generatedCouponReward) || 'Premio especial',
+          shortTitle:
+            (linkedSale && (linkedSale.generatedCouponShortTitle || linkedSale.generatedCouponReward)) ||
+            'Cupón Total Beauty',
+        }
+      : null;
+    return {
+      linkedSale,
+      visitNumber,
+      prog,
+      filledSlots: Math.max(0, Math.min(10, Math.round(prog.ratio * 10))),
+      couponCode,
+      wonMilestone,
+    };
+  }
+
   function buildApartadoWhatsappUrl(apartado) {
     const waNumber = normalizeWhatsappNumber(apartado.phone);
     const sorted = [...(apartado.items || [])].sort((a, b) => `${a.date} ${a.time}`.localeCompare(`${b.date} ${b.time}`));
@@ -3338,50 +3437,68 @@
       Number(apartado.remaining || 0) <= 0.009;
 
     const historyLines = paymentsList.map(
-      (p) => `  • *${p.typeLabel}* (${p.dateLabel} · ${p.methodLabel}): ${formatMoney(p.amount)}`
+      (p) => `  - *${p.typeLabel}* (${p.dateLabel} · ${p.methodLabel}): ${formatMoney(p.amount)}`
     );
 
     if (isUpdateReceipt) {
       const rem = Math.max(0, Number(apartado.remaining || 0));
+      const loyalty = getApartadoLoyaltyContext(apartado);
+      const loyaltyTextLine = loyalty
+        ? (loyalty.wonMilestone
+            ? `*Servicios / Visitas acumuladas:* ${loyalty.visitNumber} · Completaste ${loyalty.wonMilestone.visits} visitas. Cupón generado: *${loyalty.couponCode}* (${loyalty.wonMilestone.shortTitle}).`
+            : loyalty.prog.nextMilestone
+              ? `*Servicios / Visitas acumuladas:* ${loyalty.visitNumber} · Al completar ${loyalty.prog.nextMilestone.visits} visitas recibes ${loyalty.prog.nextMilestone.shortTitle} (te ${loyalty.prog.remaining === 1 ? 'falta 1 visita' : `faltan ${loyalty.prog.remaining} visitas`} para tu servicio gratis).`
+              : `*Servicios / Visitas acumuladas:* ${loyalty.visitNumber} · Gracias por ser clienta VIP de Total Beauty.`)
+        : '';
+
       const lines = [
-        `¡Hola ${apartado.client}! ✨ Te compartimos tu comprobante actualizado de *Total Beauty* (${formatApartadoFolio(apartado.folio)}).`,
+        `¡Hola ${apartado.client}! Te compartimos tu comprobante actualizado de *Total Beauty* (${formatApartadoFolio(apartado.folio)}).`,
         ``,
-        `📌 *Status actual:* ${statusMeta.badgeLabel}`,
-        `🔖 *Folio de tu cita:* ${clientFolio}`,
-        serviciosDetalle ? `💅 *Servicio(s):* ${serviciosDetalle}` : '',
-        `💰 *Total de servicios:* ${formatMoney(apartado.totalSale)}`,
-        `✅ *Total abonado:* ${formatMoney(apartado.paidTotal)}`,
-        rem > 0.009 ? `💳 *Resta por pagar:* ${formatMoney(rem)}` : `🎉 *Saldo pendiente:* $0.00 (Liquidado)`,
+        `*Status actual:* ${statusMeta.badgeLabel}`,
+        `*Folio de tu cita:* ${clientFolio}`,
+        serviciosDetalle ? `*Servicio(s):* ${serviciosDetalle}` : '',
+        `*Total de servicios:* ${formatMoney(apartado.totalSale)}`,
+        `*Total abonado:* ${formatMoney(apartado.paidTotal)}`,
+        rem > 0.009 ? `*Resta por pagar:* ${formatMoney(rem)}` : `*Saldo pendiente:* $0.00 (Liquidado)`,
+        loyaltyTextLine ? `` : '',
+        loyaltyTextLine,
         historyLines.length > 0 ? `` : '',
-        historyLines.length > 0 ? `🧾 *Historial de pagos:*` : '',
+        historyLines.length > 0 ? `*Historial de pagos:*` : '',
         ...historyLines,
         apartado.status !== 'completed' ? `` : '',
         apartado.status !== 'completed'
-          ? `📸 *Sube tus 2 fotos (estado actual y referencia)* con el folio *${clientFolio}* aquí:\n👉 ${refUrl}`
+          ? `*Sube tus 2 fotos (estado actual y referencia)* con el folio *${clientFolio}* aquí:\n${refUrl}`
           : '',
         apartado.status !== 'completed'
-          ? `📋 *Política de Citas:* ${policyUrl}`
-          : `💖 ¡Muchas gracias por tu preferencia! Visita totalbeautysalon.com.mx`,
+          ? `*Política de Citas:* ${policyUrl}`
+          : `¡Muchas gracias por tu preferencia! Recuerda que puedes pagar a quincenas con Aplazo y visitar https://totalbeautysalon.com.mx`,
       ];
       return `https://wa.me/${waNumber}?text=${encodeURIComponent(lines.filter((l) => l !== '').join('\n'))}`;
     }
 
+    const withoutApartado = isApartadoWithoutDeposit(apartado);
     const message = [
-      `¡Hola ${apartado.client}! ✨ Tu cita en *Total Beauty* ha sido confirmada.`,
+      `¡Hola ${apartado.client}! Tu cita en *Total Beauty* ha sido confirmada.`,
       ``,
-      `📅 *Día:* ${fechaTexto}`,
-      horaTexto ? `🕒 *Hora:* ${horaTexto}` : '',
-      `💅 *Servicio:* ${serviciosDetalle}`,
-      `🔖 *Folio de tu cita:* ${clientFolio}`,
-      `💳 *Anticipo:* ${formatMoney(apartado.paidTotal)} · *Resta el día de tu cita:* ${formatMoney(apartado.remaining)}`,
+      `*Día:* ${fechaTexto}`,
+      horaTexto ? `*Hora:* ${horaTexto}` : '',
+      `*Servicio:* ${serviciosDetalle}`,
+      `*Folio de tu cita:* ${clientFolio}`,
+      withoutApartado
+        ? `*Sin apartado ($0.00 de anticipo)* · *Total a pagar en cita:* ${formatMoney(apartado.remaining)}`
+        : `*Anticipo:* ${formatMoney(apartado.paidTotal)} · *Resta el día de tu cita:* ${formatMoney(apartado.remaining)}`,
+      withoutApartado ? `` : '',
+      withoutApartado
+        ? `*Aviso importante:* Ya que esta cita no tiene apartado, alguien más podrá ganarle ese espacio (el lugar no queda asegurado si otra clienta aparta primero). Te recomendamos pasar al salón a dejar tu apartado o realizar una transferencia para asegurar tu lugar.`
+        : '',
       ``,
-      `📸 *Importante:* Por favor sube *2 fotos* (1 foto de tu estado actual y 1 foto de referencia del diseño que deseas) en el siguiente enlace usando tu folio *${clientFolio}*:`,
-      `👉 ${refUrl}`,
+      `*Importante:* Por favor sube *2 fotos* (1 foto de tu estado actual y 1 foto de referencia del diseño que deseas) en el siguiente enlace usando tu folio *${clientFolio}*:`,
+      refUrl,
       ``,
-      `📋 *Consulta nuestra Política de Citas aquí:*`,
-      `👉 ${policyUrl}`,
+      `*Consulta nuestra Política de Citas aquí:*`,
+      policyUrl,
       ``,
-      `Te compartimos tu ticket de confirmación. ¡Te esperamos! 💖`,
+      `Te compartimos tu ticket de confirmación. ¡Te esperamos!`,
     ].filter(Boolean).join('\n');
     return `https://wa.me/${waNumber}?text=${encodeURIComponent(message)}`;
   }
@@ -3425,6 +3542,44 @@
           </div>
         `
         : '';
+
+    const loyalty = getApartadoLoyaltyContext(apartado);
+    const loyaltyHtml = loyalty
+      ? (() => {
+          const dotsHtml = Array.from(
+            { length: 10 },
+            (_, idx) => `<span class="visit-dot ${idx < loyalty.filledSlots ? 'filled' : ''}"></span>`
+          ).join('');
+          const couponHtml = loyalty.couponCode && loyalty.wonMilestone
+            ? `
+              <div class="receipt-coupon-won">
+                <span>¡Felicidades! Completaste ${loyalty.wonMilestone.visits} visitas</span>
+                <strong class="tabular">${escapeHtml(loyalty.couponCode)}</strong>
+                <p>Presenta este número de cupón en tu próxima visita para recibir: <strong>${escapeHtml(loyalty.wonMilestone.shortTitle)}</strong>.</p>
+              </div>
+            `
+            : '';
+          return `
+            <div class="receipt-loyalty-card" style="margin-top:12px;">
+              <div class="receipt-loyalty-top">
+                <strong>Visitas registradas: ${loyalty.visitNumber}</strong>
+                <span class="badge badge-station tabular">${escapeHtml(loyalty.prog.badgeLabel)}</span>
+              </div>
+              <div class="receipt-visit-dots">${dotsHtml}</div>
+              <div class="receipt-loyalty-msg">
+                ${
+                  loyalty.wonMilestone
+                    ? `¡Has completado ${loyalty.wonMilestone.visits} visitas! Tu premio de <strong>${escapeHtml(loyalty.wonMilestone.shortTitle)}</strong> está listo.`
+                    : loyalty.prog.nextMilestone
+                      ? `Al completar ${loyalty.prog.nextMilestone.visits} visitas recibes <strong>${escapeHtml(loyalty.prog.nextMilestone.shortTitle)}</strong> (te ${loyalty.prog.remaining === 1 ? 'falta 1 visita' : `faltan ${loyalty.prog.remaining} visitas`}).`
+                      : '¡Gracias por ser clienta VIP de Total Beauty!'
+                }
+              </div>
+            </div>
+            ${couponHtml}
+          `;
+        })()
+      : '';
 
     return `
       <div class="receipt-hero">
@@ -3488,9 +3643,26 @@
           <strong class="tabular" style="${remVal <= 0.009 ? 'color:var(--success);' : ''}">${formatMoney(remVal)}</strong>
         </div>
 
-        <div class="receipt-arrival-alert" style="margin:12px 0 10px; padding:11px 13px; border-radius:11px; background:#fffbeb; border:2px solid #d97706; color:#78350f; text-align:center;">
+        ${loyaltyHtml}
+
+        ${
+          isApartadoWithoutDeposit(apartado)
+            ? `<div class="receipt-no-apartado-alert" style="margin:12px 0 10px; padding:11px 13px; border-radius:11px; background:#fef2f2; border:2px solid #dc2626; color:#991b1b; text-align:center;">
+          <div style="font-size:11.5px; font-weight:800; letter-spacing:0.04em; text-transform:uppercase; color:#b91c1c; margin-bottom:3px;">
+            CITA SIN APARTADO · LUGAR NO ASEGURADO
+          </div>
+          <div style="font-size:12px; font-weight:700; line-height:1.38;">
+            Ya que no tiene apartado ($0.00 de anticipo), alguien más podrá ganarle ese espacio (el lugar no queda asegurado si otra clienta aparta primero). Te recomendamos pasar al salón a dejar tu apartado o realizar una transferencia para asegurar tu lugar.
+          </div>
+        </div>`
+            : ''
+        }
+
+        ${
+          apartado.status !== 'completed'
+            ? `<div class="receipt-arrival-alert" style="margin:12px 0 10px; padding:11px 13px; border-radius:11px; background:#fffbeb; border:2px solid #d97706; color:#78350f; text-align:center;">
           <div style="font-size:11.5px; font-weight:800; letter-spacing:0.04em; text-transform:uppercase; color:#b45309; margin-bottom:3px;">
-            📌 Importante · Control de Asistencia
+            Importante · Control de Asistencia
           </div>
           <div style="font-size:12.5px; font-weight:700; line-height:1.35;">
             Al llegar, pide en recepción marcar tu llegada al salón para el servicio.
@@ -3507,7 +3679,9 @@
           <div style="display:flex; justify-content:space-between; gap:8px; margin-bottom:2px;"><span>• Reagendar +24 h previas (1ª vez):</span><strong>Sin penalización</strong></div>
           <div style="display:flex; justify-content:space-between; gap:8px; margin-bottom:2px;"><span>• Reagendar 2ª ocasión o más:</span><strong>20% del total del servicio</strong></div>
           <div style="display:flex; justify-content:space-between; gap:8px;"><span>• Cancelar mismo día o no acudir:</span><strong style="color:#9f1239;">Retención 100% del apartado</strong></div>
-        </div>
+        </div>`
+            : ''
+        }
 
         <div class="aplazo-promo-card">
           <div class="aplazo-logo-badge" aria-label="Aplazo">
@@ -3515,13 +3689,17 @@
             <span style="display:none; font-weight:800; font-size:14px; color:#53e2b8;">aplazo</span>
           </div>
           <div class="aplazo-promo-text">
-            <strong>¡Liquida con Aplazo el día de tu cita!</strong>
+            <strong>${apartado.status === 'completed' ? '¡Paga con Aplazo en tu próximo servicio!' : '¡Liquida con Aplazo el día de tu cita!'}</strong>
             <p>Divide tu pago en quincenas sin tarjeta de crédito de forma rápida y sencilla.</p>
           </div>
         </div>
 
         <div class="receipt-footer-note">
-          ¡Te esperamos en Total Beauty! Cualquier cambio escríbenos por WhatsApp.
+          ${
+            apartado.status === 'completed'
+              ? '¡Gracias por tu preferencia! Paga a quincenas con Aplazo y visita totalbeautysalon.com.mx'
+              : '¡Te esperamos en Total Beauty! Cualquier cambio escríbenos por WhatsApp.'
+          }
         </div>
       </div>
     `;
@@ -3547,6 +3725,8 @@
     const statusMeta = getApartadoStatusMeta(apartado);
     const paymentsList = getApartadoPaymentsList(apartado);
     const remVal = Math.max(0, Number(apartado.remaining || 0));
+    const withoutApartado = isApartadoWithoutDeposit(apartado);
+    const loyalty = getApartadoLoyaltyContext(apartado);
 
     const itemsTotalH = itemLayouts.reduce((sum, l) => sum + l.rowHeight + 8, 0);
     const heroH = 182;
@@ -3554,8 +3734,11 @@
     const historyBoxH = paymentsList.length > 0 ? 34 + paymentsList.length * 22 + 10 : 0;
     const summaryBoxH = 62;
     const remainingBoxH = 56;
-    const arrivalNoticeBoxH = 64;
-    const policyBoxH = 148;
+    const loyaltyBoxH = loyalty ? 74 : 0;
+    const couponWonBoxH = loyalty && loyalty.couponCode && loyalty.wonMilestone ? 88 : 0;
+    const noApartadoBoxH = withoutApartado ? 88 : 0;
+    const arrivalNoticeBoxH = apartado.status === 'completed' ? 0 : 64;
+    const policyBoxH = apartado.status === 'completed' ? 0 : 148;
     const aplazoBoxH = 74;
     const footerH = 40;
     const totalHeight =
@@ -3569,11 +3752,12 @@
       summaryBoxH +
       10 +
       remainingBoxH +
-      12 +
-      arrivalNoticeBoxH +
-      10 +
-      policyBoxH +
-      12 +
+      (loyaltyBoxH > 0 ? loyaltyBoxH + 12 : 0) +
+      (couponWonBoxH > 0 ? couponWonBoxH + 12 : 0) +
+      (noApartadoBoxH > 0 ? noApartadoBoxH + 10 : 0) +
+      (arrivalNoticeBoxH > 0 ? arrivalNoticeBoxH + 22 : 0) +
+      (policyBoxH > 0 ? policyBoxH + 12 : 0) +
+      (apartado.status === 'completed' ? 12 : 0) +
       aplazoBoxH +
       14 +
       footerH +
@@ -3731,66 +3915,168 @@
     ctx.fillText(formatMoney(remVal), width - padX - 16, y + 36);
 
     y += remainingBoxH + 12;
-    // Visible Reception Check-In Box
-    drawRoundedRect(ctx, padX, y, contentW, arrivalNoticeBoxH, 11);
-    ctx.fillStyle = '#fffbeb';
-    ctx.fill();
-    ctx.strokeStyle = '#d97706';
-    ctx.lineWidth = 2;
-    ctx.stroke();
+    if (loyalty && loyaltyBoxH > 0) {
+      drawRoundedRect(ctx, padX, y, contentW, loyaltyBoxH, 12);
+      ctx.fillStyle = '#faf6ef';
+      ctx.fill();
+      ctx.strokeStyle = '#e4d6c1';
+      ctx.lineWidth = 1;
+      ctx.stroke();
 
-    ctx.textAlign = 'center';
-    ctx.fillStyle = '#b45309';
-    ctx.font = '800 10.5px "Plus Jakarta Sans", "Segoe UI", sans-serif';
-    ctx.fillText('IMPORTANTE · CONTROL DE ASISTENCIA', cx, y + 20);
-    ctx.fillStyle = '#78350f';
-    ctx.font = '700 12px "Plus Jakarta Sans", "Segoe UI", sans-serif';
-    ctx.fillText('Pide en recepción marcar tu llegada', cx, y + 38);
-    ctx.fillText('al salón para el servicio.', cx, y + 53);
-
-    y += arrivalNoticeBoxH + 10;
-    // Penalty Policy Box
-    drawRoundedRect(ctx, padX, y, contentW, policyBoxH, 11);
-    ctx.fillStyle = '#faf6f5';
-    ctx.fill();
-    ctx.strokeStyle = '#e7d7d9';
-    ctx.lineWidth = 1.2;
-    ctx.stroke();
-
-    ctx.textAlign = 'left';
-    ctx.fillStyle = '#881337';
-    ctx.font = '800 10px "Plus Jakarta Sans", "Segoe UI", sans-serif';
-    ctx.fillText('POLÍTICAS DE PUNTUALIDAD Y REAGENDAS', padX + 12, y + 20);
-
-    const policyRows = [
-      ['Retraso 1 a 10 min:', 'Sin penalización'],
-      ['Retraso 11 a 15 min:', '15% del total del servicio'],
-      ['Retraso > 15 min:', 'Reagenda con 17% del total'],
-      ['Reagendar +24h (1ª vez):', 'Sin penalización'],
-      ['Reagendar 2ª ocasión o +:', '20% del total del servicio'],
-      ['Cancelar mismo día / No acudir:', 'Retención 100% apartado'],
-    ];
-    policyRows.forEach(([label, val], idx) => {
-      const ry = y + 39 + idx * 18;
       ctx.textAlign = 'left';
-      ctx.fillStyle = '#4b3f4f';
-      ctx.font = '500 10.5px "Plus Jakarta Sans", "Segoe UI", sans-serif';
-      ctx.fillText(`• ${label}`, padX + 12, ry);
-      ctx.textAlign = 'right';
-      ctx.fillStyle = idx === 5 ? '#9f1239' : '#1a161d';
-      ctx.font = '700 10.5px "Plus Jakarta Sans", "Segoe UI", sans-serif';
-      ctx.fillText(val, width - padX - 12, ry);
-    });
+      ctx.fillStyle = '#1a161d';
+      ctx.font = '700 12.5px "Plus Jakarta Sans", "Segoe UI", sans-serif';
+      ctx.fillText(`Visitas registradas: ${loyalty.visitNumber}`, padX + 14, y + 22);
 
-    y += policyBoxH + 12;
-    drawAplazoPromoBox(ctx, padX, y, contentW, aplazoBoxH, aplazoImg, '¡Liquida con Aplazo el día de tu cita!');
+      ctx.textAlign = 'right';
+      ctx.fillStyle = '#8a5e2b';
+      ctx.font = '700 11.5px "Plus Jakarta Sans", "Segoe UI", sans-serif';
+      ctx.fillText(loyalty.prog.badgeLabel, width - padX - 14, y + 22);
+
+      const barGap = 4;
+      const barTotalW = contentW - 28;
+      const slotW = (barTotalW - barGap * 9) / 10;
+      for (let i = 0; i < 10; i += 1) {
+        const sx = padX + 14 + i * (slotW + barGap);
+        drawRoundedRect(ctx, sx, y + 32, slotW, 8, 4);
+        ctx.fillStyle = i < loyalty.filledSlots ? '#b8864b' : '#e6ddd0';
+        ctx.fill();
+      }
+
+      ctx.textAlign = 'left';
+      ctx.fillStyle = '#5e5563';
+      ctx.font = '500 11px "Plus Jakarta Sans", "Segoe UI", sans-serif';
+      const loyaltyLine = loyalty.wonMilestone
+        ? `¡Completaste ${loyalty.wonMilestone.visits} visitas! ${loyalty.wonMilestone.shortTitle}.`
+        : loyalty.prog.nextMilestone
+          ? `${loyalty.prog.nextMilestone.visits} visitas: ${loyalty.prog.nextMilestone.shortTitle} (faltan ${loyalty.prog.remaining}).`
+          : '¡Clienta VIP de Total Beauty! Gracias por tu lealtad.';
+      ctx.fillText(loyaltyLine, padX + 14, y + 61);
+      y += loyaltyBoxH + 12;
+
+      if (loyalty.couponCode && loyalty.wonMilestone && couponWonBoxH > 0) {
+        const cGrad = ctx.createLinearGradient(padX, y, width - padX, y + couponWonBoxH);
+        cGrad.addColorStop(0, '#1b151e');
+        cGrad.addColorStop(1, '#2a2030');
+        drawRoundedRect(ctx, padX, y, contentW, couponWonBoxH, 12);
+        ctx.fillStyle = cGrad;
+        ctx.fill();
+        ctx.strokeStyle = '#c89b54';
+        ctx.lineWidth = 1.5;
+        ctx.stroke();
+
+        ctx.textAlign = 'center';
+        ctx.fillStyle = '#e4bc7d';
+        ctx.font = '700 10px "Plus Jakarta Sans", "Segoe UI", sans-serif';
+        ctx.fillText(`¡FELICIDADES! ${loyalty.wonMilestone.shortTitle.toUpperCase()}`, cx, y + 24);
+
+        ctx.fillStyle = '#ffffff';
+        ctx.font = '700 21px "Plus Jakarta Sans", "Segoe UI", sans-serif';
+        ctx.fillText(loyalty.couponCode, cx, y + 52);
+
+        ctx.fillStyle = 'rgba(255,255,255,0.82)';
+        ctx.font = '400 11px "Plus Jakarta Sans", "Segoe UI", sans-serif';
+        ctx.fillText('Preséntalo en tu próxima visita para canjear tu premio.', cx, y + 74);
+        y += couponWonBoxH + 12;
+      }
+    }
+
+    if (withoutApartado && noApartadoBoxH > 0) {
+      drawRoundedRect(ctx, padX, y, contentW, noApartadoBoxH, 11);
+      ctx.fillStyle = '#fef2f2';
+      ctx.fill();
+      ctx.strokeStyle = '#dc2626';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+
+      ctx.textAlign = 'center';
+      ctx.fillStyle = '#b91c1c';
+      ctx.font = '800 10.5px "Plus Jakarta Sans", "Segoe UI", sans-serif';
+      ctx.fillText('CITA SIN APARTADO · LUGAR NO ASEGURADO', cx, y + 20);
+      ctx.fillStyle = '#991b1b';
+      ctx.font = '700 11px "Plus Jakarta Sans", "Segoe UI", sans-serif';
+      ctx.fillText('Ya que no tiene apartado, alguien más podrá ganarle ese espacio/lugar.', cx, y + 38);
+      ctx.fillText('Te recomendamos pasar al salón a dejar tu apartado o realizar una', cx, y + 54);
+      ctx.fillText('transferencia para asegurar tu horario.', cx, y + 70);
+      y += noApartadoBoxH + 10;
+    }
+
+    if (arrivalNoticeBoxH > 0 && policyBoxH > 0) {
+      // Visible Reception Check-In Box
+      drawRoundedRect(ctx, padX, y, contentW, arrivalNoticeBoxH, 11);
+      ctx.fillStyle = '#fffbeb';
+      ctx.fill();
+      ctx.strokeStyle = '#d97706';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+
+      ctx.textAlign = 'center';
+      ctx.fillStyle = '#b45309';
+      ctx.font = '800 10.5px "Plus Jakarta Sans", "Segoe UI", sans-serif';
+      ctx.fillText('IMPORTANTE · CONTROL DE ASISTENCIA', cx, y + 20);
+      ctx.fillStyle = '#78350f';
+      ctx.font = '700 12px "Plus Jakarta Sans", "Segoe UI", sans-serif';
+      ctx.fillText('Pide en recepción marcar tu llegada', cx, y + 38);
+      ctx.fillText('al salón para el servicio.', cx, y + 53);
+
+      y += arrivalNoticeBoxH + 10;
+      // Penalty Policy Box
+      drawRoundedRect(ctx, padX, y, contentW, policyBoxH, 11);
+      ctx.fillStyle = '#faf6f5';
+      ctx.fill();
+      ctx.strokeStyle = '#e7d7d9';
+      ctx.lineWidth = 1.2;
+      ctx.stroke();
+
+      ctx.textAlign = 'left';
+      ctx.fillStyle = '#881337';
+      ctx.font = '800 10px "Plus Jakarta Sans", "Segoe UI", sans-serif';
+      ctx.fillText('POLÍTICAS DE PUNTUALIDAD Y REAGENDAS', padX + 12, y + 20);
+
+      const policyRows = [
+        ['Retraso 1 a 10 min:', 'Sin penalización'],
+        ['Retraso 11 a 15 min:', '15% del total del servicio'],
+        ['Retraso > 15 min:', 'Reagenda con 17% del total'],
+        ['Reagendar +24h (1ª vez):', 'Sin penalización'],
+        ['Reagendar 2ª ocasión o +:', '20% del total del servicio'],
+        ['Cancelar mismo día / No acudir:', 'Retención 100% apartado'],
+      ];
+      policyRows.forEach(([label, val], idx) => {
+        const ry = y + 39 + idx * 18;
+        ctx.textAlign = 'left';
+        ctx.fillStyle = '#4b3f4f';
+        ctx.font = '500 10.5px "Plus Jakarta Sans", "Segoe UI", sans-serif';
+        ctx.fillText(`• ${label}`, padX + 12, ry);
+        ctx.textAlign = 'right';
+        ctx.fillStyle = idx === 5 ? '#9f1239' : '#1a161d';
+        ctx.font = '700 10.5px "Plus Jakarta Sans", "Segoe UI", sans-serif';
+        ctx.fillText(val, width - padX - 12, ry);
+      });
+
+      y += policyBoxH + 12;
+    }
+
+    drawAplazoPromoBox(
+      ctx,
+      padX,
+      y,
+      contentW,
+      aplazoBoxH,
+      aplazoImg,
+      apartado.status === 'completed' ? '¡Paga con Aplazo en tu próximo servicio!' : '¡Liquida con Aplazo el día de tu cita!'
+    );
 
     y += aplazoBoxH + 22;
     ctx.textAlign = 'center';
     ctx.fillStyle = '#5e5563';
     ctx.font = '500 11.5px "Plus Jakarta Sans", "Segoe UI", sans-serif';
-    ctx.fillText('¡Te esperamos en Total Beauty!', cx, y);
-    ctx.fillText('Cualquier cambio escríbenos por WhatsApp.', cx, y + 16);
+    if (apartado.status === 'completed') {
+      ctx.fillText('¡Gracias por tu preferencia! Paga a quincenas con Aplazo', cx, y);
+      ctx.fillText('y visita nuestra página totalbeautysalon.com.mx', cx, y + 16);
+    } else {
+      ctx.fillText('¡Te esperamos en Total Beauty!', cx, y);
+      ctx.fillText('Cualquier cambio escríbenos por WhatsApp.', cx, y + 16);
+    }
 
     return canvas;
   }
@@ -3900,19 +4186,65 @@
     return false;
   }
 
-  function getSpecialistBusyIntervals(specObj, dateKey, excludeDraftUid = '') {
+  function isDisplaceableSinApartado(apartado) {
+    if (!apartado || !apartado.withoutApartado) return false;
+    const st = String(apartado.status || 'scheduled').toLowerCase();
+    if (apartado.arrived || st === 'arrived' || st === 'completed' || st === 'cancelled' || st === 'canceled' || st === 'rescheduled') {
+      return false;
+    }
+    return Number(apartado.paidTotal || 0) <= 0;
+  }
+
+  function getReplaceableSinApartadoIntervals(specObj, dateKey) {
+    const cleanDate = String(dateKey || '').slice(0, 10);
+    if (!cleanDate || !specObj) return [];
+    const specKeys = getSpecialistIdentityKeys(specObj);
+    if (!specKeys.id && !specKeys.username && !specKeys.name) return [];
+    const out = [];
+    (Array.isArray(state.apartados) ? state.apartados : []).forEach((apt) => {
+      if (!isDisplaceableSinApartado(apt)) return;
+      (Array.isArray(apt.items) ? apt.items : []).forEach((it) => {
+        if (!it || it.rescheduled) return;
+        if (String(it.date || '').slice(0, 10) !== cleanDate) return;
+        if (!doesItemMatchSpecialist(it, apt, specKeys)) return;
+        const startMin = parseHHMMToMinutes(it.time);
+        if (!Number.isFinite(startMin)) return;
+        const durMin = Number(it.durationMinutes) > 0
+          ? Number(it.durationMinutes)
+          : getServiceDurationByIdOrName(it.serviceId, it.name);
+        out.push({
+          apartadoId: apt.id,
+          clientName: String(apt.client || apt.clientName || 'Clienta').trim(),
+          startMin,
+          endMin: startMin + durMin,
+        });
+      });
+    });
+    return out;
+  }
+
+  function getSpecialistBusyIntervals(specObj, dateKey, excludeDraftUid = '', options = {}) {
     const cleanDate = String(dateKey || '').slice(0, 10);
     if (!cleanDate) return [];
     const specKeys = getSpecialistIdentityKeys(specObj);
     if (!specKeys.id && !specKeys.username && !specKeys.name) return [];
+
+    const allowDisplaceSinApartado = Boolean(options && options.allowDisplaceSinApartado);
+    const excludeAptSet = options && Array.isArray(options.excludeApartadoIds)
+      ? new Set(options.excludeApartadoIds.map((v) => String(v)))
+      : null;
 
     const busy = [];
 
     // 1. Apartados registrados (activos/confirmados/en salón/completados no cancelados)
     (Array.isArray(state.apartados) ? state.apartados : []).forEach((apt) => {
       if (!apt) return;
+      if (excludeAptSet && excludeAptSet.has(String(apt.id))) return;
       const st = String(apt.status || 'scheduled').toLowerCase();
       if (st === 'cancelled' || st === 'canceled' || st === 'rescheduled') return;
+      if (allowDisplaceSinApartado && isDisplaceableSinApartado(apt)) {
+        return;
+      }
       (Array.isArray(apt.items) ? apt.items : []).forEach((it) => {
         if (!it || it.rescheduled) return;
         if (String(it.date || '').slice(0, 10) !== cleanDate) return;
@@ -3985,9 +4317,16 @@
     );
   }
 
-  function getAvailableStartSlotsForSpecialist(specObj, dateKey, durationMinutes = DEFAULT_SERVICE_DURATION_MIN, excludeDraftUid = '') {
+  function getAvailableStartSlotsForSpecialist(specObj, dateKey, durationMinutes = DEFAULT_SERVICE_DURATION_MIN, excludeDraftUid = '', options = {}) {
     const dur = Math.max(15, Math.round(Number(durationMinutes) || DEFAULT_SERVICE_DURATION_MIN));
-    const busyIntervals = getSpecialistBusyIntervals(specObj, dateKey, excludeDraftUid);
+    const allowDisplaceSinApartado = Boolean(options && options.allowDisplaceSinApartado);
+    const busyIntervals = getSpecialistBusyIntervals(specObj, dateKey, excludeDraftUid, {
+      allowDisplaceSinApartado,
+      excludeApartadoIds: options && options.excludeApartadoIds,
+    });
+    const replaceable = allowDisplaceSinApartado && specObj
+      ? getReplaceableSinApartadoIntervals(specObj, dateKey)
+      : [];
     const slots = [];
     let hiddenCount = 0;
 
@@ -4000,10 +4339,15 @@
       }
       const hhmm = formatMinutesToHHMM(m);
       const endHhmm = formatMinutesToHHMM(endM);
+      const overlappingDisplaced = replaceable
+        .filter((r) => m < r.endMin && r.startMin < endM)
+        .map((r) => r.clientName)
+        .filter(Boolean);
       slots.push({
         value: hhmm,
         label: formatTime12hAmPm(hhmm),
         endTime: formatTime12hAmPm(endHhmm),
+        displacesClient: [...new Set(overlappingDisplaced)].join(', '),
       });
     }
 
@@ -4032,9 +4376,16 @@
     const service = state.services.find((s) => s.id === (serviceSelect && serviceSelect.value)) || state.services[0] || null;
     const durationMin = getServiceDurationMinutes(service);
     const specObj = getActiveAptSelectedSpecialist();
+    const allowDisplace = state.apartadoSubView !== 'sin_apartado';
 
     const prevTime = String(timeSelect.value || '').trim();
-    const { slots, busyIntervals, hiddenCount } = getAvailableStartSlotsForSpecialist(specObj, dateVal, durationMin);
+    const { slots, busyIntervals, hiddenCount } = getAvailableStartSlotsForSpecialist(
+      specObj,
+      dateVal,
+      durationMin,
+      '',
+      { allowDisplaceSinApartado: allowDisplace }
+    );
 
     if (slots.length === 0) {
       timeSelect.innerHTML = '<option value="">Sin horarios disponibles</option>';
@@ -4056,7 +4407,7 @@
 
     const chosenTime = slots.some((s) => s.value === prevTime) ? prevTime : slots[0].value;
     timeSelect.innerHTML = slots
-      .map((s) => `<option value="${escapeHtml(s.value)}" ${s.value === chosenTime ? 'selected' : ''}>${escapeHtml(s.label)} (fin ${escapeHtml(s.endTime)})</option>`)
+      .map((s) => `<option value="${escapeHtml(s.value)}" ${s.value === chosenTime ? 'selected' : ''}>${escapeHtml(s.label)} (fin ${escapeHtml(s.endTime)})${s.displacesClient ? ` — Sustituye Sin Apartado: ${escapeHtml(s.displacesClient)}` : ''}</option>`)
       .join('');
     timeSelect.value = chosenTime;
 
@@ -4064,7 +4415,7 @@
       pillsWrap.innerHTML = slots
         .map(
           (s) =>
-            `<button type="button" class="apt-time-pill ${s.value === chosenTime ? 'active' : ''}" data-pick-apt-time="${escapeHtml(s.value)}">${escapeHtml(s.label)}</button>`
+            `<button type="button" class="apt-time-pill ${s.value === chosenTime ? 'active' : ''}" data-pick-apt-time="${escapeHtml(s.value)}" title="${s.displacesClient ? `Sustituye Sin Apartado: ${escapeHtml(s.displacesClient)}` : ''}">${escapeHtml(s.label)}${s.displacesClient ? ' *' : ''}</button>`
         )
         .join('');
     }
@@ -4077,16 +4428,156 @@
           ? ` · ${hiddenCount} horario(s) ocupado(s) oculto(s)`
           : ' · Agenda libre este día';
         const busyNote = busyIntervals.length > 0 ? ` (${busyIntervals.length} cita(s) agendada(s))` : '';
-        hintBox.textContent = `⏱️ Duración: ${durationMin} min · ${specName}${hiddenText}${busyNote}.`;
+        const displaceSlotsCount = slots.filter((s) => Boolean(s.displacesClient)).length;
+        const displaceNote = displaceSlotsCount > 0
+          ? ' · Horarios con * sustituyen probable asistencia sin apartado'
+          : '';
+        hintBox.textContent = `⏱️ Duración: ${durationMin} min · ${specName}${hiddenText}${busyNote}${displaceNote}.`;
       } else {
         hintBox.textContent = `⏱️ Duración estimada: ${durationMin} min · Selecciona una especialista arriba para filtrar sus horarios ocupados.`;
       }
     }
   }
 
+  function getApartadoPrimaryDateTime(apt) {
+    const items = Array.isArray(apt && apt.items) ? apt.items : [];
+    const sorted = items
+      .filter((i) => i && i.date)
+      .slice()
+      .sort((a, b) => `${a.date || ''} ${a.time || ''}`.localeCompare(`${b.date || ''} ${b.time || ''}`));
+    const first = sorted[0];
+    const dateKey = (first && first.date) || (apt && (apt.appointmentDate || apt.createdDateKey)) || '9999-12-31';
+    const time = (first && first.time) || (apt && apt.appointmentTime) || '00:00';
+    return { dateKey, time, sortKey: `${dateKey} ${time}` };
+  }
+
+  function renderApartadosSubmenuState() {
+    const subview = ['menu', 'registrar', 'sin_apartado', 'abonar', 'liquidar', 'lista'].includes(state.apartadoSubView)
+      ? state.apartadoSubView
+      : 'menu';
+    state.apartadoSubView = subview;
+
+    const hubEl = document.getElementById('apt-submenu-hub');
+    const barEl = document.getElementById('apt-submenu-bar');
+    const layoutEl = document.getElementById('apt-workspace-layout');
+    const builderEl = document.getElementById('apt-builder-pane');
+    const listEl = document.getElementById('apt-list-pane');
+
+    const inMenu = subview === 'menu';
+    const inBuilder = subview === 'registrar' || subview === 'sin_apartado';
+    const isSinApartado = subview === 'sin_apartado';
+    const inList = subview === 'abonar' || subview === 'liquidar' || subview === 'lista';
+
+    if (hubEl) {
+      hubEl.hidden = !inMenu;
+      hubEl.style.display = inMenu ? 'grid' : 'none';
+    }
+    if (barEl) {
+      barEl.hidden = inMenu;
+      barEl.style.display = inMenu ? 'none' : 'flex';
+    }
+    if (layoutEl) {
+      layoutEl.classList.toggle('is-single-pane', inBuilder || inList);
+    }
+    if (builderEl) {
+      builderEl.hidden = !inBuilder;
+      builderEl.style.display = inBuilder ? 'flex' : 'none';
+    }
+    if (listEl) {
+      listEl.hidden = !inList;
+      listEl.style.display = inList ? 'flex' : 'none';
+    }
+
+    const bTitleEl = document.getElementById('apt-builder-title');
+    const bSubEl = document.getElementById('apt-builder-subtitle');
+    const bBadgeEl = document.getElementById('apt-builder-badge');
+    const sinBannerEl = document.getElementById('apt-sin-apartado-banner');
+    const depStepCardEl = document.getElementById('apt-step-deposit-card');
+    const depInputEl = document.getElementById('apt-deposit-input');
+    if (bTitleEl) bTitleEl.textContent = isSinApartado ? 'Agendar sin Apartado' : 'Nuevo Apartado';
+    if (bSubEl) {
+      bSubEl.textContent = isSinApartado
+        ? 'Agenda fecha y horario sin anticipo ($0.00) · Ticket avisa que otro cliente podría ganar el espacio'
+        : 'Agenda con disponibilidad real por especialista y duración';
+    }
+    if (bBadgeEl) bBadgeEl.textContent = isSinApartado ? 'Sin Apartado ($0)' : 'Kubo App';
+    if (sinBannerEl) {
+      sinBannerEl.hidden = !isSinApartado;
+      sinBannerEl.style.display = isSinApartado ? 'block' : 'none';
+    }
+    if (depStepCardEl) {
+      depStepCardEl.hidden = isSinApartado;
+      depStepCardEl.style.display = isSinApartado ? 'none' : '';
+    }
+    if (depInputEl && isSinApartado) {
+      depInputEl.value = '0';
+    }
+
+    document.querySelectorAll('[data-apt-subview]').forEach((btn) => {
+      btn.classList.toggle('active', btn.dataset.aptSubview === subview);
+    });
+
+    const activeCount = state.apartados.filter((a) => a && a.status !== 'completed').length;
+    const abonarCount = state.apartados.filter((a) => a && a.status !== 'completed' && Number(a.remaining || 0) > 0.009).length;
+    const abonarCntEl = document.getElementById('apt-hub-abonar-count');
+    const liqCntEl = document.getElementById('apt-hub-liquidar-count');
+    const listaCntEl = document.getElementById('apt-hub-lista-count');
+    if (abonarCntEl) abonarCntEl.textContent = String(abonarCount);
+    if (liqCntEl) liqCntEl.textContent = String(activeCount);
+    if (listaCntEl) listaCntEl.textContent = String(state.apartados.length);
+
+    const modeTitle = document.getElementById('apt-list-mode-title');
+    const modeDesc = document.getElementById('apt-list-mode-desc');
+    const modeBadge = document.getElementById('apt-list-mode-badge');
+    if (modeTitle && modeDesc && modeBadge) {
+      if (subview === 'abonar') {
+        modeTitle.textContent = '💳 Abonar a una Cuenta';
+        modeDesc.textContent = 'Cuentas activas con saldo pendiente · Registra un abono parcial y envía comprobante';
+        modeBadge.textContent = 'Solo con saldo pendiente';
+      } else if (subview === 'liquidar') {
+        modeTitle.textContent = '✅ Liquidar Cuenta y Pasar a Venta del Día';
+        modeDesc.textContent = 'Cobra el saldo restante de la cita y transfiere el servicio completado a Ventas del Día';
+        modeBadge.textContent = 'Paso a Venta del Día';
+      } else {
+        modeTitle.textContent = '📅 Apartados Ordenados por Día';
+        modeDesc.textContent = 'Ordenados cronológicamente por fecha de cita · Filtra por día, estado, especialista o búsqueda';
+        modeBadge.textContent = 'Ordenado por día';
+      }
+    }
+  }
+
+  function renderApartadosSpecialistFilterSelect() {
+    const sel = document.getElementById('apt-specialist-filter');
+    if (!sel) return;
+    const performers = getSalonServicePerformers()
+      .slice()
+      .sort((a, b) => compareEsText(a && (a.name || a.username), b && (b.name || b.username)));
+    const cur = state.apartadoSpecialistFilter || 'all';
+    sel.innerHTML = [
+      '<option value="all">Todas las especialistas</option>',
+      ...performers.map((u) => `<option value="${escapeHtml(u.id)}">${escapeHtml(u.name || u.username)}</option>`),
+    ].join('');
+    sel.value = cur === 'all' || performers.some((u) => String(u.id) === String(cur)) ? cur : 'all';
+    state.apartadoSpecialistFilter = sel.value;
+  }
+
+  function setApartadosSubView(subview) {
+    const target = ['menu', 'registrar', 'sin_apartado', 'abonar', 'liquidar', 'lista'].includes(subview) ? subview : 'menu';
+    state.apartadoSubView = target;
+    if (target === 'abonar' || target === 'liquidar') {
+      state.apartadoFilter = 'active';
+    }
+    persistUiDraft();
+    renderApartadosSubmenuState();
+    updateApartadoDraftTotals();
+    renderApartadosTable();
+  }
+
   function renderApartadosView() {
+    renderApartadosSubmenuState();
     renderApartadosCashBoxBanner();
     renderApartadosSpecialistSelect();
+    renderApartadosSpecialistFilterSelect();
     renderApartadosServiceSelect();
     renderApartadosTimeOptions();
     renderApartadoDraftList();
@@ -4162,9 +4653,10 @@
     }
 
     const durationMinutes = getServiceDurationMinutes(service);
+    const allowDisplace = state.apartadoSubView !== 'sin_apartado';
     if (specObj) {
       const startMin = parseHHMMToMinutes(timeVal);
-      const busy = getSpecialistBusyIntervals(specObj, dateVal);
+      const busy = getSpecialistBusyIntervals(specObj, dateVal, '', { allowDisplaceSinApartado: allowDisplace });
       if (Number.isFinite(startMin) && hasIntervalOverlap(startMin, startMin + durationMinutes, busy)) {
         showToast(
           `Ese horario choca con otra cita de ${specObj.name || specObj.username} (${durationMinutes} min). Elige un horario disponible.`,
@@ -4276,7 +4768,13 @@
           (u) => String(u.id) === String(item.performedByUserId || '') ||
             (item.performedByName && String(u.name || u.username || '') === String(item.performedByName))
         ) || null;
-        const { slots } = getAvailableStartSlotsForSpecialist(itemSpec, item.date, durMin, item.uid);
+        const { slots } = getAvailableStartSlotsForSpecialist(
+          itemSpec,
+          item.date,
+          durMin,
+          item.uid,
+          { allowDisplaceSinApartado: state.apartadoSubView !== 'sin_apartado' }
+        );
         const currentTime = String(item.time || '').slice(0, 5);
         const hasCurrentInSlots = slots.some((s) => s.value === currentTime);
         const timeOptions = [
@@ -4325,8 +4823,9 @@
   }
 
   function updateApartadoDraftTotals() {
+    const isSinApartado = state.apartadoSubView === 'sin_apartado';
     const total = state.apartadoDraftItems.reduce((sum, item) => sum + Number(item.salePrice), 0);
-    const depositRaw = Number(document.getElementById('apt-deposit-input').value || 0);
+    const depositRaw = isSinApartado ? 0 : Number(document.getElementById('apt-deposit-input').value || 0);
     const deposit = Number.isFinite(depositRaw) && depositRaw > 0 ? depositRaw : 0;
     const remaining = Math.max(0, total - deposit);
 
@@ -4335,13 +4834,227 @@
     const aptSubmitBtn = document.getElementById('btn-apt-submit');
     if (aptSubmitBtn) {
       const cashOpen = isCashRegisterOpen();
-      aptSubmitBtn.disabled = cashOpen ? state.apartadoDraftItems.length === 0 : false;
-      aptSubmitBtn.textContent = cashOpen ? 'Agendar Apartado' : 'Aperturar Caja para Agendar';
+      if (isSinApartado) {
+        aptSubmitBtn.disabled = state.apartadoDraftItems.length === 0;
+        aptSubmitBtn.textContent = 'Agendar sin Apartado';
+      } else {
+        aptSubmitBtn.disabled = cashOpen ? state.apartadoDraftItems.length === 0 : false;
+        aptSubmitBtn.textContent = cashOpen ? 'Agendar Apartado' : 'Aperturar Caja para Agendar';
+      }
     }
   }
 
+  function findDisplacedSinApartadoBookings(resolvedItems) {
+    const performers = getSalonServicePerformers();
+    const displacedMap = new Map();
+    (Array.isArray(state.apartados) ? state.apartados : []).forEach((apt) => {
+      if (!isDisplaceableSinApartado(apt)) return;
+      const aptItems = Array.isArray(apt.items) ? apt.items : [];
+      const hits = resolvedItems.some((newIt) => {
+        const newStart = parseHHMMToMinutes(newIt.time);
+        if (!Number.isFinite(newStart)) return false;
+        const newEnd = newStart + (Number(newIt.durationMinutes) || getServiceDurationByIdOrName(newIt.serviceId, newIt.name));
+        const specObj = performers.find((u) => String(u.id) === String(newIt.performedByUserId || '')) || null;
+        const specKeys = specObj
+          ? getSpecialistIdentityKeys(specObj)
+          : {
+              id: String(newIt.performedByUserId || '').trim(),
+              username: String(newIt.performedByUsername || '').trim().toLowerCase(),
+              name: String(newIt.performedByName || '').trim().toLowerCase(),
+            };
+        return aptItems.some((sIt) => {
+          if (!sIt || sIt.rescheduled) return false;
+          if (String(sIt.date || '').slice(0, 10) !== String(newIt.date || '').slice(0, 10)) return false;
+          if (specKeys.id || specKeys.username || specKeys.name) {
+            if (!doesItemMatchSpecialist(sIt, apt, specKeys)) return false;
+          }
+          const sStart = parseHHMMToMinutes(sIt.time);
+          if (!Number.isFinite(sStart)) return false;
+          const sDur = Number(sIt.durationMinutes) > 0 ? Number(sIt.durationMinutes) : getServiceDurationByIdOrName(sIt.serviceId, sIt.name);
+          return newStart < sStart + sDur && sStart < newEnd;
+        });
+      });
+      if (hits) {
+        displacedMap.set(String(apt.id), apt);
+      }
+    });
+    return Array.from(displacedMap.values());
+  }
+
+  function findNextAvailableSlotsForDisplacedApt(displacedApt, maxDaysAhead = 14) {
+    const primary = getApartadoPrimaryDateTime(displacedApt);
+    const origDate = String(primary.dateKey || getLocalDateKey(new Date())).slice(0, 10);
+    const items = Array.isArray(displacedApt && displacedApt.items) ? displacedApt.items : [];
+    const firstItem = items[0] || null;
+    const durMin = firstItem
+      ? (Number(firstItem.durationMinutes) > 0 ? Number(firstItem.durationMinutes) : getServiceDurationByIdOrName(firstItem.serviceId, firstItem.name))
+      : DEFAULT_SERVICE_DURATION_MIN;
+    const performers = getSalonServicePerformers();
+    const specId = String((firstItem && firstItem.performedByUserId) || (displacedApt && displacedApt.specialistUserId) || '').trim();
+    const specUsername = String((firstItem && firstItem.performedByUsername) || (displacedApt && displacedApt.specialistUsername) || '').trim().toLowerCase();
+    const specName = String((firstItem && firstItem.performedByName) || (displacedApt && displacedApt.specialistName) || '').trim().toLowerCase();
+    const specObj = performers.find((u) =>
+      (specId && String(u.id) === specId) ||
+      (specUsername && String(u.username || '').trim().toLowerCase() === specUsername) ||
+      (specName && String(u.name || u.username || '').trim().toLowerCase() === specName)
+    ) || null;
+
+    for (let dayOffset = 0; dayOffset <= maxDaysAhead; dayOffset += 1) {
+      const candidateDate = dayOffset === 0 ? origDate : addDaysToDateKey(origDate, dayOffset);
+      const { slots } = getAvailableStartSlotsForSpecialist(
+        specObj,
+        candidateDate,
+        durMin,
+        '__ignore_all_drafts__',
+        { allowDisplaceSinApartado: false, excludeApartadoIds: [displacedApt.id] }
+      );
+      if (slots.length > 0) {
+        return {
+          found: true,
+          sameDay: dayOffset === 0,
+          dayOffset,
+          originalDate: origDate,
+          dateKey: candidateDate,
+          specialistName: specObj ? String(specObj.name || specObj.username || '').trim() : String((firstItem && firstItem.performedByName) || displacedApt.specialistName || '').trim(),
+          slots,
+        };
+      }
+    }
+
+    return {
+      found: false,
+      sameDay: false,
+      dayOffset: maxDaysAhead,
+      originalDate: origDate,
+      dateKey: null,
+      specialistName: specObj ? String(specObj.name || specObj.username || '').trim() : '',
+      slots: [],
+    };
+  }
+
+  function buildDisplacedSinApartadoWaMessage(notice) {
+    if (!notice || !notice.displacedApt) return '';
+    const apt = notice.displacedApt;
+    const primary = getApartadoPrimaryDateTime(apt);
+    const servicesText = (Array.isArray(apt.items) ? apt.items : []).map((i) => i.name).filter(Boolean).join(', ') || 'tu servicio';
+    const avail = notice.availability || { found: false, slots: [] };
+    const specPart = avail.specialistName ? ` con ${avail.specialistName}` : '';
+    const slotPreview = (Array.isArray(avail.slots) ? avail.slots : []).slice(0, 6).map((s) => s.label).join(', ');
+
+    const aptName = String(apt.client || apt.clientName || 'Clienta').trim();
+    const lines = [
+      `Hola ${aptName}, te contactamos de Total Beauty Salon.`,
+      `Tu cita agendada sin apartado para el dia ${formatDateDMYKey(primary.dateKey)} a las ${formatTime12hAmPm(primary.time)} (${servicesText}) fue sustituida porque otra clienta realizo su apartado con anticipo para ese horario.`,
+    ];
+
+    if (avail.found && avail.sameDay) {
+      lines.push(`Para ese mismo dia ${formatDateDMYKey(avail.dateKey)} aun tenemos horarios disponibles${specPart}: ${slotPreview}.`);
+    } else if (avail.found && !avail.sameDay) {
+      const skippedText = avail.dayOffset > 1
+        ? ` Para el dia ${formatDateDMYKey(avail.originalDate)} ni los dias intermedios ya no hay espacios disponibles.`
+        : ` Para el dia ${formatDateDMYKey(avail.originalDate)} ya no contamos con horarios disponibles.`;
+      lines.push(`${skippedText.trim()} Para el dia siguiente disponible (${formatDateDMYKey(avail.dateKey)}) tenemos estos horarios${specPart}: ${slotPreview}.`);
+    } else {
+      lines.push('Por el momento no encontramos espacios libres en los proximos dias para ese horario. Escribenos para revisar otra opcion.');
+    }
+
+    lines.push('Si deseas reagendar y asegurar tu lugar para que nadie mas pueda tomarlo, te recomendamos acudir al salon a dejar tu apartado o enviar transferencia.');
+    return lines.join('\n\n');
+  }
+
+  function openDisplacedSinApartadoNoticeModal(notice) {
+    if (!notice || !notice.displacedApt) return;
+    const apt = notice.displacedApt;
+    const primary = getApartadoPrimaryDateTime(apt);
+    const avail = notice.availability || { found: false, slots: [] };
+    const waText = buildDisplacedSinApartadoWaMessage(notice);
+    const remainingAfter = pendingDisplacedNotices.length;
+
+    const availBadge = avail.found && avail.sameDay
+      ? `Mismo día (${formatDateDMYKey(avail.dateKey)}): ${avail.slots.slice(0, 6).map((s) => s.label).join(', ')}`
+      : avail.found && !avail.sameDay
+        ? `Sin cupo el ${formatDateDMYKey(avail.originalDate)} -> Siguiente día disponible (${formatDateDMYKey(avail.dateKey)}): ${avail.slots.slice(0, 6).map((s) => s.label).join(', ')}`
+        : 'Sin horarios disponibles en los próximos 14 días.';
+
+    const aptName = String(apt.client || apt.clientName || 'Clienta').trim();
+    openModal({
+      title: `Aviso de Sustitución · ${aptName}`,
+      bodyHtml: `
+        <div style="font-size:11px; font-weight:800; letter-spacing:0.06em; text-transform:uppercase; color:#b91c1c; margin-bottom:6px;">Aviso de Sustitución · Sin Apartado</div>
+        <p style="font-size:13px; color:var(--text-secondary); margin-bottom:10px;">
+          El lugar de <strong>${escapeHtml(aptName)}</strong> (${escapeHtml(formatDateDMYKey(primary.dateKey))} · ${escapeHtml(formatTime12hAmPm(primary.time))}) fue sustituido por el apartado confirmado <strong>${escapeHtml(formatApartadoFolio(notice.replacingFolio))}</strong>.
+        </p>
+        <div style="padding:10px 12px; border-radius:10px; background:#fef2f2; border:1px solid #fecaca; color:#7f1d1d; font-size:12.5px; margin-bottom:12px;">
+          <strong>Disponibilidad sugerida:</strong> ${escapeHtml(availBadge)}
+        </div>
+        <div class="form-group">
+          <label for="displaced-notice-wa-text">Mensaje para WhatsApp (sin emojis)</label>
+          <textarea class="form-control" id="displaced-notice-wa-text" rows="7" style="font-size:12.5px; line-height:1.45;">${escapeHtml(waText)}</textarea>
+        </div>
+      `,
+      buttons: [
+        {
+          label: remainingAfter > 0 ? 'Siguiente Sin Apartado' : 'Cerrar',
+          className: 'btn btn-secondary',
+          closeOnClick: false,
+          onClick: () => {
+            if (pendingDisplacedNotices.length > 0) {
+              const nextNotice = pendingDisplacedNotices.shift();
+              syncReceiptNextDisplacedButton();
+              openDisplacedSinApartadoNoticeModal(nextNotice);
+            } else {
+              closeModal();
+            }
+          },
+        },
+        {
+          label: 'Copiar Mensaje',
+          className: 'btn btn-secondary',
+          closeOnClick: false,
+          onClick: async () => {
+            const msgEl = document.getElementById('displaced-notice-wa-text');
+            const text = msgEl ? msgEl.value : waText;
+            try {
+              if (navigator.clipboard && navigator.clipboard.writeText) {
+                await navigator.clipboard.writeText(text);
+              }
+              showToast('Mensaje copiado al portapapeles.', 'success');
+            } catch {
+              showToast('No se pudo copiar automáticamente; selecciona el texto.', 'info');
+            }
+          },
+        },
+        {
+          label: 'Enviar WhatsApp a Cliente',
+          className: 'btn btn-whatsapp',
+          closeOnClick: false,
+          onClick: () => {
+            const msgEl = document.getElementById('displaced-notice-wa-text');
+            const text = msgEl ? msgEl.value : waText;
+            const phone = normalizeWhatsappNumber(apt.phone || apt.clientPhone);
+            if (!phone) {
+              showToast('Esta cita no tiene un teléfono válido registrado.', 'error');
+              return;
+            }
+            window.open(`https://wa.me/${phone}?text=${encodeURIComponent(text)}`, '_blank', 'noopener');
+            if (pendingDisplacedNotices.length > 0) {
+              const nextNotice = pendingDisplacedNotices.shift();
+              syncReceiptNextDisplacedButton();
+              openDisplacedSinApartadoNoticeModal(nextNotice);
+            } else {
+              closeModal();
+            }
+          },
+        },
+      ],
+    });
+    const taEl = document.getElementById('displaced-notice-wa-text');
+    if (taEl) taEl.value = waText;
+  }
+
   async function confirmCreateApartado() {
-    if (!isCashRegisterOpen()) {
+    const isWithoutApartado = state.apartadoSubView === 'sin_apartado';
+    if (!isWithoutApartado && !isCashRegisterOpen()) {
       openCashOpenModal('Debes aperturar la caja para poder agendar un apartado o cita.');
       return;
     }
@@ -4428,6 +5141,9 @@
         if (!apt) return;
         const st = String(apt.status || 'scheduled').toLowerCase();
         if (st === 'cancelled' || st === 'canceled' || st === 'rescheduled') return;
+        if (!isWithoutApartado && isDisplaceableSinApartado(apt)) {
+          return;
+        }
         (Array.isArray(apt.items) ? apt.items : []).forEach((sIt) => {
           if (!sIt || sIt.rescheduled || String(sIt.date || '').slice(0, 10) !== it.date) return;
           if (!doesItemMatchSpecialist(sIt, apt, getSpecialistIdentityKeys(specObj))) return;
@@ -4456,14 +5172,14 @@
 
     const totalSale = state.apartadoDraftItems.reduce((sum, item) => sum + Number(item.salePrice), 0);
     const totalSalon = state.apartadoDraftItems.reduce((sum, item) => sum + Number(item.salonPrice), 0);
-    const depositVal = Number(depositInput.value || 0);
+    const depositVal = isWithoutApartado ? 0 : Number(depositInput.value || 0);
 
-    if (!Number.isFinite(depositVal) || depositVal < 50) {
+    if (!isWithoutApartado && (!Number.isFinite(depositVal) || depositVal < 50)) {
       showToast('El anticipo mínimo para poder apartar es de $50.00.', 'error');
       depositInput.focus();
       return;
     }
-    if (depositVal > totalSale) {
+    if (!isWithoutApartado && depositVal > totalSale) {
       showToast('El anticipo no puede ser mayor al total de los servicios.', 'error');
       depositInput.focus();
       return;
@@ -4471,10 +5187,10 @@
 
     const now = new Date();
     const dateKey = getLocalDateKey(now);
-    const method = methodSelect.value || 'Efectivo';
+    const method = isWithoutApartado ? 'Sin apartado' : (methodSelect.value || 'Efectivo');
 
     let aptGcRedeemRes = null;
-    if (method === 'Tarjeta Digital de Regalo') {
+    if (!isWithoutApartado && method === 'Tarjeta Digital de Regalo') {
       const gcInput = document.getElementById('apt-giftcard-code');
       const GC = window.TBGiftCards;
       if (!GC || typeof GC.redeem !== 'function') {
@@ -4509,6 +5225,7 @@
       items: resolvedItems,
       totalSale,
       totalSalon,
+      withoutApartado: isWithoutApartado,
       deposit: depositVal,
       paidTotal: depositVal,
       remaining: Math.max(0, totalSale - depositVal),
@@ -4527,24 +5244,68 @@
       completedAt: null,
     };
 
+    const displacedList = !isWithoutApartado ? findDisplacedSinApartadoBookings(resolvedItems) : [];
+    if (displacedList.length > 0) {
+      const calEvents = loadJson('tb_calendar_events', []);
+      const calList = Array.isArray(calEvents) ? calEvents : [];
+      const displacedIds = new Set(displacedList.map((d) => String(d.id)));
+      displacedList.forEach((dispApt) => {
+        const dispPrimary = getApartadoPrimaryDateTime(dispApt);
+        const dispServices = (Array.isArray(dispApt.items) ? dispApt.items : []).map((i) => i.name).filter(Boolean).join(', ');
+        calList.push({
+          id: `cal_displaced_${dispApt.id}_${Date.now()}`,
+          apartadoId: dispApt.id,
+          apartadoFolio: dispApt.folio,
+          date: dispPrimary.dateKey,
+          time: dispPrimary.time,
+          clientName: String(dispApt.client || dispApt.clientName || 'Clienta').trim(),
+          clientPhone: String(dispApt.phone || dispApt.clientPhone || '').trim(),
+          service: dispServices || 'Cita sin apartado',
+          specialistName: dispApt.specialistName || '',
+          status: 'cancelled',
+          displacedFromSinApartado: true,
+          displacedByFolio: newApartado.folio,
+          retainedAmount: 0,
+          cancelReason: `Sustituida por apartado con anticipo (${formatApartadoFolio(newApartado.folio)}).`,
+          cancelledAt: now.toISOString(),
+        });
+      });
+      localStorage.setItem('tb_calendar_events', JSON.stringify(calList));
+      state.apartados = (Array.isArray(state.apartados) ? state.apartados : []).filter((a) => !displacedIds.has(String(a.id)));
+    }
+
     state.apartados.unshift(newApartado);
     state.nextApartadoFolio += 1;
     state.apartadoDraftItems = [];
     clientInput.value = '';
     phoneInput.value = '';
     if (specialistSelect && performers.length > 1) specialistSelect.value = '';
-    depositInput.value = '';
+    depositInput.value = isWithoutApartado ? '0' : '';
     const aptGcInput = document.getElementById('apt-giftcard-code');
     if (aptGcInput) aptGcInput.value = '';
     syncApartadoGiftCardBox();
+
+    pendingDisplacedNotices = displacedList.map((dispApt) => ({
+      displacedApt: dispApt,
+      replacingApartado: newApartado,
+      replacingFolio: newApartado.folio,
+      availability: findNextAvailableSlotsForDisplacedApt(dispApt),
+    }));
+
     saveState();
+    flushApartadoSyncNow();
     if (window.TBPageState) window.TBPageState.saveAllInputs();
 
     updateSidebarStats();
     renderApartadosView();
     await dispatchApartadoTicketComprobante(
       newApartado,
-      `Apartado ${formatApartadoFolio(newApartado.folio)} agendado exitosamente.`
+      displacedList.length > 0
+        ? `Apartado ${formatApartadoFolio(newApartado.folio)} agendado. Se sustituyó ${displacedList.length} cita(s) sin apartado; envía su ticket y toca Siguiente para avisar.`
+        : isWithoutApartado
+          ? `Cita sin apartado ${formatApartadoFolio(newApartado.folio)} agendada.`
+          : `Apartado ${formatApartadoFolio(newApartado.folio)} agendado exitosamente.`,
+      { keepDisplacedQueue: displacedList.length > 0 }
     );
   }
 
@@ -4656,33 +5417,221 @@
       btn.classList.toggle('active', btn.dataset.aptFilter === state.apartadoFilter);
     });
 
+    const todayKey = getLocalDateKey(new Date());
+    const tomorrowDate = new Date();
+    tomorrowDate.setDate(tomorrowDate.getDate() + 1);
+    const tomorrowKey = getLocalDateKey(tomorrowDate);
+
+    const activeDateFilter = String(state.apartadoDateFilter || '').trim();
+    document.querySelectorAll('[data-apt-day-quick]').forEach((btn) => {
+      const q = btn.dataset.aptDayQuick;
+      const isMatch = (q === 'all' && !activeDateFilter) || (q === 'today' && activeDateFilter === todayKey) || (q === 'tomorrow' && activeDateFilter === tomorrowKey);
+      btn.classList.toggle('active', isMatch);
+    });
+    const dateInputEl = document.getElementById('apt-date-filter');
+    if (dateInputEl && dateInputEl.value !== activeDateFilter) dateInputEl.value = activeDateFilter;
+    const sortEl = document.getElementById('apt-sort-order');
+    if (sortEl && sortEl.value !== state.apartadoSortOrder) sortEl.value = state.apartadoSortOrder;
+
     const query = state.apartadoSearch.trim().toLowerCase();
+    const specFilter = String(state.apartadoSpecialistFilter || 'all');
+    const subview = state.apartadoSubView || 'menu';
+
     const filtered = state.apartados.filter((apt) => {
-      const matchesFilter =
-        state.apartadoFilter === 'all' ||
-        (state.apartadoFilter === 'active' && apt.status !== 'completed') ||
-        (state.apartadoFilter === 'completed' && apt.status === 'completed');
+      if (!apt) return false;
+      if (subview === 'abonar') {
+        if (apt.status === 'completed' || Number(apt.remaining || 0) <= 0.009) return false;
+      } else if (subview === 'liquidar') {
+        if (apt.status === 'completed') return false;
+      } else {
+        const matchesFilter =
+          state.apartadoFilter === 'all' ||
+          (state.apartadoFilter === 'active' && apt.status !== 'completed') ||
+          (state.apartadoFilter === 'arrived' && (apt.status === 'arrived' || Boolean(apt.arrived))) ||
+          (state.apartadoFilter === 'no_apartado' && isApartadoWithoutDeposit(apt)) ||
+          (state.apartadoFilter === 'completed' && apt.status === 'completed');
+        if (!matchesFilter) return false;
+      }
+
+      if (activeDateFilter) {
+        const items = Array.isArray(apt.items) ? apt.items : [];
+        const hasDate = items.some((it) => String((it && it.date) || '').slice(0, 10) === activeDateFilter) || apt.appointmentDate === activeDateFilter;
+        if (!hasDate) return false;
+      }
+
+      if (specFilter !== 'all') {
+        const items = Array.isArray(apt.items) ? apt.items : [];
+        const matchesSpec = String(apt.specialistUserId || '') === specFilter || items.some((it) => String((it && it.performedByUserId) || '') === specFilter);
+        if (!matchesSpec) return false;
+      }
+
       const folioLabel = formatApartadoFolio(apt.folio).toLowerCase();
+      const clientFolio = String(apt.clientFolio || '').toLowerCase();
+      const servicesText = (Array.isArray(apt.items) ? apt.items : []).map((it) => `${it.name || ''} ${it.performedByName || ''}`).join(' ').toLowerCase();
       const matchesQuery =
         !query ||
-        apt.client.toLowerCase().includes(query) ||
-        apt.phone.toLowerCase().includes(query) ||
-        folioLabel.includes(query);
-      return matchesFilter && matchesQuery;
+        String(apt.client || '').toLowerCase().includes(query) ||
+        String(apt.phone || '').toLowerCase().includes(query) ||
+        folioLabel.includes(query) ||
+        clientFolio.includes(query) ||
+        servicesText.includes(query);
+      return matchesQuery;
     });
 
-    document.getElementById('apt-count-badge').textContent = `${filtered.length} ${filtered.length === 1 ? 'apartado' : 'apartados'}`;
+    const sortOrder = state.apartadoSortOrder || 'date_asc';
+    const sortedList = [...filtered].sort((a, b) => {
+      if (sortOrder === 'folio_desc') {
+        return Number(b.folio || 0) - Number(a.folio || 0);
+      }
+      const pa = getApartadoPrimaryDateTime(a);
+      const pb = getApartadoPrimaryDateTime(b);
+      if (sortOrder === 'date_desc') {
+        const cmp = pb.sortKey.localeCompare(pa.sortKey);
+        return cmp !== 0 ? cmp : Number(b.folio || 0) - Number(a.folio || 0);
+      }
+      const cmp = pa.sortKey.localeCompare(pb.sortKey);
+      return cmp !== 0 ? cmp : Number(a.folio || 0) - Number(b.folio || 0);
+    });
+
+    document.getElementById('apt-count-badge').textContent = `${sortedList.length} ${sortedList.length === 1 ? 'apartado' : 'apartados'}`;
     const container = document.getElementById('apartados-table-container');
 
-    if (filtered.length === 0) {
+    if (sortedList.length === 0) {
       container.innerHTML = `
         <div class="empty-state" style="margin: 18px;">
-          <h3>Sin apartados registrados</h3>
-          <p>Crea un apartado a la izquierda con los servicios, día, hora y anticipo para agendarlo en el Calendario Total Beauty.</p>
+          <h3>Sin apartados para mostrar</h3>
+          <p>${
+            subview === 'abonar'
+              ? 'No hay cuentas con saldo pendiente que coincidan con tus filtros.'
+              : subview === 'liquidar'
+              ? 'No hay cuentas pendientes por liquidar y pasar a Venta del Día.'
+              : 'No hay apartados con los filtros seleccionados. Cambia la fecha, estado o búsqueda, o registra un nuevo apartado.'
+          }</p>
         </div>
       `;
       return;
     }
+
+    const groupByDay = sortOrder === 'date_asc' || sortOrder === 'date_desc';
+    const dayCounts = {};
+    if (groupByDay) {
+      sortedList.forEach((apt) => {
+        const dk = getApartadoPrimaryDateTime(apt).dateKey;
+        dayCounts[dk] = (dayCounts[dk] || 0) + 1;
+      });
+    }
+
+    let lastDayKey = '';
+    const rowsHtml = sortedList
+      .map((apt) => {
+        const primaryDt = getApartadoPrimaryDateTime(apt);
+        let groupHeaderHtml = '';
+        if (groupByDay && primaryDt.dateKey !== lastDayKey) {
+          lastDayKey = primaryDt.dateKey;
+          const labelDate = primaryDt.dateKey === '9999-12-31' ? 'Sin fecha definida' : formatReadableDate(primaryDt.dateKey);
+          const tagHoy = primaryDt.dateKey === todayKey ? ' · <span class="badge badge-success" style="margin-left:4px;">HOY</span>' : (primaryDt.dateKey === tomorrowKey ? ' · <span class="badge badge-station" style="margin-left:4px;">MAÑANA</span>' : '');
+          const cnt = dayCounts[primaryDt.dateKey] || 1;
+          groupHeaderHtml = `
+            <tr class="apt-day-group-row" data-apt-day-header="${escapeHtml(primaryDt.dateKey)}">
+              <td colspan="8">📅 ${escapeHtml(labelDate)}${tagHoy} · <span class="tabular">${cnt} ${cnt === 1 ? 'cita' : 'citas'}</span></td>
+            </tr>
+          `;
+        }
+
+        const servicesList = [...apt.items]
+          .sort((a, b) => `${a.date} ${a.time}`.localeCompare(`${b.date} ${b.time}`))
+          .map((i) => {
+            const durTxt = Number(i.durationMinutes) > 0 ? ` · ${Number(i.durationMinutes)} min` : '';
+            const specTxt = i.performedByName ? ` · 👩‍🎨 ${escapeHtml(i.performedByName)}` : '';
+            return `<div class="apt-service-Schedule-tag"><strong>${escapeHtml(i.name)}</strong> · ${escapeHtml(i.date)} ${escapeHtml(formatTime12hAmPm(i.time))}${durTxt}${specTxt}</div>`;
+          })
+          .join('');
+
+        let statusBadge = isApartadoWithoutDeposit(apt)
+          ? '<span class="badge" style="background:#fef2f2; color:#b91c1c; border:1px solid #fecaca;">Probable asistencia · Sin Apartado</span>'
+          : '<span class="badge badge-warning">Agendado</span>';
+        if (apt.status === 'arrived') {
+          statusBadge = '<span class="badge badge-station">Ya vino · En salón</span>';
+        } else if (apt.status === 'completed') {
+          statusBadge = `<span class="badge badge-success">Completado · ${apt.saleFolio ? formatFolio(apt.saleFolio) : 'En Venta'}</span>`;
+        }
+
+        let primaryActionHtml = apt.status !== 'completed'
+          ? `<button type="button" class="btn-edit-ghost" data-manage-apt="${escapeHtml(apt.id)}">Asistencia / Liquidar</button>`
+          : '';
+        if (apt.status !== 'completed' && subview === 'abonar') {
+          primaryActionHtml = `<button type="button" class="btn btn-primary btn-sm" data-abonar-apt="${escapeHtml(apt.id)}" style="height:28px; padding:0 10px; font-size:11.5px;">💳 Abonar a Cuenta</button>`;
+        } else if (apt.status !== 'completed' && subview === 'liquidar') {
+          primaryActionHtml = `<button type="button" class="btn btn-primary btn-sm" data-liquidar-apt="${escapeHtml(apt.id)}" style="height:28px; padding:0 10px; font-size:11.5px; background:linear-gradient(135deg,#16a34a,#15803d);">✅ Liquidar y Pasar a Venta</button>`;
+        }
+
+        const isArrivedApt = Boolean(apt.arrived || apt.status === 'arrived');
+        const hasAnyPhoto = Boolean(
+          apt.referenceImage ||
+          apt.currentStateImage ||
+          (Array.isArray(apt.items) && apt.items.some((it) => it && (it.referenceImage || it.currentStateImage)))
+        );
+        const directWaUrl = buildApartadoDirectChatWaUrl(apt);
+        const canRescheduleOrCancel = apt.status !== 'completed' && !isArrivedApt;
+
+        return `${groupHeaderHtml}
+          <tr data-apt-row-date="${escapeHtml(primaryDt.dateKey)}">
+            <td><strong class="tabular">${formatApartadoFolio(apt.folio)}</strong></td>
+            <td>
+              <div><strong>${escapeHtml(apt.client)}</strong></div>
+              <div class="tabular" style="font-size:11px; color:var(--text-secondary);">${escapeHtml(apt.phone)}</div>
+              ${apt.specialistName ? `<div style="font-size:11px; color:var(--accent-primary-hover); font-weight:600; margin-top:2px;">👩‍🎨 ${escapeHtml(apt.specialistName)}</div>` : ''}
+            </td>
+            <td>${servicesList}</td>
+            <td class="text-right tabular">${formatMoney(apt.totalSale)}</td>
+            <td class="text-right tabular" style="color:var(--success);">${formatMoney(apt.paidTotal)}</td>
+            <td class="text-right tabular"><strong>${formatMoney(apt.remaining)}</strong></td>
+            <td>${statusBadge}</td>
+            <td class="text-right">
+              <div style="display:inline-flex; flex-wrap:wrap; gap:4px; justify-content:flex-end; align-items:center;">
+                ${
+                  apt.status !== 'completed'
+                    ? (!isArrivedApt
+                        ? `<button type="button" class="btn-edit-ghost" data-checkin-apt="${escapeHtml(apt.id)}" style="color:#15803d; font-weight:700;">✓ Marcar Entrada</button>`
+                        : `<span class="badge badge-station" style="font-size:10.5px;">✓ Entrada Registrada</span>`)
+                    : ''
+                }
+                <button type="button" class="btn-edit-ghost" data-photo-apt="${escapeHtml(apt.id)}">${hasAnyPhoto ? '🖼️ Ver Imagen' : '📷 Subir Imagen'}</button>
+                ${
+                  canRescheduleOrCancel
+                    ? `<button type="button" class="btn-edit-ghost" data-resched-apt="${escapeHtml(apt.id)}">📅 Reagendar</button>`
+                    : ''
+                }
+                <button type="button" class="btn-edit-ghost" data-share-apt="${escapeHtml(apt.id)}">📲 Bloque WA</button>
+                ${
+                  directWaUrl
+                    ? `<a class="btn-edit-ghost" href="${escapeHtml(directWaUrl)}" target="_blank" rel="noopener" data-chat-wa-apt="${escapeHtml(apt.id)}" style="text-decoration:none; color:#15803d; font-weight:700;">💬 Chatear WA</a>`
+                    : ''
+                }
+                ${primaryActionHtml}
+                <button type="button" class="btn-edit-ghost" data-ticket-apt="${escapeHtml(apt.id)}">Ticket</button>
+                <a class="btn-edit-ghost" href="${escapeHtml(buildInternalCalendarUrl(apt))}" target="_blank" rel="noopener" style="text-decoration:none;">Agenda</a>
+                ${
+                  canEditRegisteredApartados() && apt.status !== 'completed'
+                    ? `<button type="button" class="btn-edit-ghost" data-edit-apt="${escapeHtml(apt.id)}">Editar</button>`
+                    : ''
+                }
+                ${
+                  canRescheduleOrCancel
+                    ? `<button type="button" class="btn-danger-ghost" data-cancel-apt="${escapeHtml(apt.id)}">Cancelar Cita</button>`
+                    : ''
+                }
+                ${
+                  canEditRegisteredApartados() && apt.status !== 'completed'
+                    ? `<button type="button" class="btn-danger-ghost" data-delete-apt="${escapeHtml(apt.id)}">Eliminar</button>`
+                    : ''
+                }
+              </div>
+            </td>
+          </tr>
+        `;
+      })
+      .join('');
 
     container.innerHTML = `
       <table class="data-table">
@@ -4699,61 +5648,7 @@
           </tr>
         </thead>
         <tbody>
-          ${filtered
-            .map((apt) => {
-              const servicesList = [...apt.items]
-                .sort((a, b) => `${a.date} ${a.time}`.localeCompare(`${b.date} ${b.time}`))
-                .map((i) => {
-                  const durTxt = Number(i.durationMinutes) > 0 ? ` · ${Number(i.durationMinutes)} min` : '';
-                  const specTxt = i.performedByName ? ` · 👩‍🎨 ${escapeHtml(i.performedByName)}` : '';
-                  return `<div class="apt-service-Schedule-tag"><strong>${escapeHtml(i.name)}</strong> · ${escapeHtml(i.date)} ${escapeHtml(formatTime12hAmPm(i.time))}${durTxt}${specTxt}</div>`;
-                })
-                .join('');
-
-              let statusBadge = '<span class="badge badge-warning">Agendado</span>';
-              if (apt.status === 'arrived') {
-                statusBadge = '<span class="badge badge-station">Ya vino · En salón</span>';
-              } else if (apt.status === 'completed') {
-                statusBadge = `<span class="badge badge-success">Completado · ${apt.saleFolio ? formatFolio(apt.saleFolio) : 'En Venta'}</span>`;
-              }
-
-              return `
-                <tr>
-                  <td><strong class="tabular">${formatApartadoFolio(apt.folio)}</strong></td>
-                  <td>
-                    <div><strong>${escapeHtml(apt.client)}</strong></div>
-                    <div class="tabular" style="font-size:11px; color:var(--text-secondary);">${escapeHtml(apt.phone)}</div>
-                    ${apt.specialistName ? `<div style="font-size:11px; color:var(--accent-primary-hover); font-weight:600; margin-top:2px;">👩‍🎨 ${escapeHtml(apt.specialistName)}</div>` : ''}
-                  </td>
-                  <td>${servicesList}</td>
-                  <td class="text-right tabular">${formatMoney(apt.totalSale)}</td>
-                  <td class="text-right tabular" style="color:var(--success);">${formatMoney(apt.paidTotal)}</td>
-                  <td class="text-right tabular"><strong>${formatMoney(apt.remaining)}</strong></td>
-                  <td>${statusBadge}</td>
-                  <td class="text-right">
-                    ${
-                      canEditRegisteredApartados() && apt.status !== 'completed'
-                        ? `<button type="button" class="btn-edit-ghost" data-edit-apt="${escapeHtml(apt.id)}">Editar</button>`
-                        : ''
-                    }
-                    ${
-                      apt.status !== 'completed'
-                        ? `<button type="button" class="btn-edit-ghost" data-manage-apt="${escapeHtml(apt.id)}">Asistencia / Liquidar</button>`
-                        : ''
-                    }
-                    <button type="button" class="btn-edit-ghost" data-ticket-apt="${escapeHtml(apt.id)}">Ticket</button>
-                    <button type="button" class="btn-edit-ghost" data-share-apt="${escapeHtml(apt.id)}">Bloque WA</button>
-                    <a class="btn-edit-ghost" href="${escapeHtml(buildInternalCalendarUrl(apt))}" target="_blank" rel="noopener" style="text-decoration:none;">Agenda</a>
-                    ${
-                      canEditRegisteredApartados() && apt.status !== 'completed'
-                        ? `<button type="button" class="btn-danger-ghost" data-delete-apt="${escapeHtml(apt.id)}">Eliminar</button>`
-                        : ''
-                    }
-                  </td>
-                </tr>
-              `;
-            })
-            .join('')}
+          ${rowsHtml}
         </tbody>
       </table>
     `;
@@ -4978,9 +5873,13 @@
     });
   }
 
-  function openApartadoManageModal(apartadoId) {
+  function openApartadoManageModal(apartadoId, options = {}) {
     const apt = state.apartados.find((a) => a.id === apartadoId);
     if (!apt || apt.status === 'completed') return;
+    const mode = options && options.mode ? String(options.mode) : '';
+    const isAbonarMode = mode === 'abonar';
+    const isLiquidarMode = mode === 'liquidar';
+    const defaultPayVal = isLiquidarMode ? Number(apt.remaining || 0).toFixed(2) : '0.00';
 
     const paymentsHistoryHtml =
       apt.payments.length > 0
@@ -4992,9 +5891,16 @@
             .join('')
         : '<div style="font-size:11.5px; color:var(--text-muted);">Sin abonos previos registrados.</div>';
 
+    const modeHintHtml = isAbonarMode
+      ? '<div style="padding:9px 12px; border-radius:10px; background:#eff6ff; border:1px solid #bfdbfe; color:#1e40af; font-size:12px; font-weight:700; margin-bottom:10px;">💳 Modo Abono a Cuenta: ingresa el abono parcial (el saldo restante sigue en Caja de Apartados).</div>'
+      : (isLiquidarMode
+          ? '<div style="padding:9px 12px; border-radius:10px; background:#ecfdf5; border:1px solid #86efac; color:#166534; font-size:12px; font-weight:700; margin-bottom:10px;">✅ Modo Liquidación: se pre-llenó el saldo restante y se activó el traspaso a Venta del Día.</div>'
+          : '');
+
     openModal({
-      title: `Seguimiento ${formatApartadoFolio(apt.folio)} · ${apt.client}`,
+      title: `${isAbonarMode ? 'Abonar a Cuenta' : (isLiquidarMode ? 'Liquidar y Pasar a Venta' : 'Seguimiento')} ${formatApartadoFolio(apt.folio)} · ${apt.client}`,
       bodyHtml: `
+        ${modeHintHtml}
         <div class="confirm-card">
           <div class="confirm-row">
             <span>Total de servicios ${apt.priceModified ? '<span style="color:var(--warning); font-weight:700;">(Ajustado)</span>' : ''}</span>
@@ -5011,15 +5917,16 @@
           <div class="confirm-items-list">${paymentsHistoryHtml}</div>
         </div>
 
-        <label style="display:flex; align-items:center; gap:8px; font-weight:600; cursor:pointer;">
-          <input type="checkbox" id="modal-apt-arrived" ${apt.arrived ? 'checked' : ''} />
+        <label style="display:flex; align-items:center; gap:8px; font-weight:600; cursor:pointer; margin-bottom:10px;">
+          <input type="checkbox" id="modal-apt-arrived" />
           <span>Confirmar que la clienta ya vino a su cita</span>
+          ${apt.arrived ? '<span class="badge badge-station" style="margin-left:auto;">✓ Ya asistió</span>' : ''}
         </label>
 
         <div class="ticket-meta-grid">
           <div class="form-group">
             <label class="form-label" for="modal-apt-pay">Monto que abona o liquida hoy ($)</label>
-            <input type="number" class="form-control tabular" id="modal-apt-pay" min="0" max="${apt.remaining}" step="0.01" value="${apt.remaining.toFixed(2)}" />
+            <input type="number" class="form-control tabular" id="modal-apt-pay" min="0" max="${apt.remaining}" step="0.01" value="${defaultPayVal}" placeholder="0.00" />
           </div>
           <div class="form-group">
             <label class="form-label" for="modal-apt-method">Método de pago</label>
@@ -5040,7 +5947,7 @@
         </div>
 
         <label style="display:flex; align-items:center; gap:8px; font-weight:600; cursor:pointer; padding:10px; border-radius:8px; background:var(--success-soft); color:var(--success);">
-          <input type="checkbox" id="modal-apt-complete" checked />
+          <input type="checkbox" id="modal-apt-complete" ${isLiquidarMode ? 'checked' : ''} />
           <span>Se completó el servicio — pasar a Venta del Día</span>
         </label>
       `,
@@ -5101,18 +6008,39 @@
               });
               apt.paidTotal += payAmount;
               apt.remaining = Math.max(0, apt.totalSale - apt.paidTotal);
+              if (isApartadoWithoutDeposit(apt)) {
+                apt.withoutApartado = false;
+                apt.convertedFromWithoutApartado = true;
+                apt.convertedToApartadoAt = now.toISOString();
+              }
             }
 
-            apt.arrived = arrived || completeNow;
+            const wasAlreadyArrived = Boolean(apt.arrived);
+            apt.arrived = wasAlreadyArrived || arrived || completeNow;
+            if (apt.arrived && !apt.arrivedAt) {
+              apt.arrivedAt = now.toISOString();
+            }
+            if (apt.arrived && Number(apt.remaining || 0) <= 0.009) {
+              apt.settledArrived = true;
+            }
             if (!completeNow) {
               apt.status = apt.arrived ? 'arrived' : 'scheduled';
+              apt.updatedAt = now.toISOString();
               saveState();
+              flushApartadoSyncNow();
               closeModal();
               renderAll();
               if (payAmount > 0) {
                 await dispatchApartadoTicketComprobante(
                   apt,
                   `Abono de ${formatMoney(payAmount)} registrado en ${formatApartadoFolio(apt.folio)}.`
+                );
+              } else if (arrived && !wasAlreadyArrived) {
+                showToast(
+                  apt.settledArrived
+                    ? `Asistencia y liquidación confirmadas para ${formatApartadoFolio(apt.folio)}: marcada como YA ASISTIÓ en el calendario.`
+                    : `Entrada confirmada para ${formatApartadoFolio(apt.folio)}.`,
+                  'success'
                 );
               } else {
                 showToast(`Apartado ${formatApartadoFolio(apt.folio)} actualizado.`, 'success');
@@ -5178,10 +6106,24 @@
             state.nextFolio += 1;
             apt.status = 'completed';
             apt.arrived = true;
+            apt.settledArrived = true;
             apt.saleFolio = newSale.folio;
             apt.completedAt = now.toISOString();
+            apt.updatedAt = now.toISOString();
+            apt.updatedAt = now.toISOString();
 
             saveState();
+            if (window.TBFirebaseSync && typeof window.TBFirebaseSync.flushNow === 'function') {
+              window.TBFirebaseSync.flushNow().catch(() => {});
+            }
+            if (typeof BroadcastChannel !== 'undefined') {
+              try {
+                const bc = new BroadcastChannel('tb_kubo_live');
+                bc.postMessage({ type: 'sync', key: STORAGE_KEYS.sales });
+                bc.postMessage({ type: 'sync', key: STORAGE_KEYS.apartados });
+                bc.close();
+              } catch { /* ignore */ }
+            }
             closeModal();
             renderAll();
             await dispatchApartadoTicketComprobante(
@@ -5288,6 +6230,644 @@
             saveState();
             renderAll();
             showToast(`Apartado ${formatApartadoFolio(apt.folio)} eliminado.`, 'info');
+          },
+        },
+      ],
+    });
+  }
+
+  function flushApartadoSyncNow() {
+    if (window.TBFirebaseSync && typeof window.TBFirebaseSync.flushNow === 'function') {
+      window.TBFirebaseSync.flushNow().catch(() => {});
+    }
+    if (typeof BroadcastChannel !== 'undefined') {
+      try {
+        const bc = new BroadcastChannel('tb_kubo_live');
+        bc.postMessage({ type: 'sync', key: STORAGE_KEYS.apartados });
+        bc.postMessage({ type: 'sync', key: STORAGE_KEYS.sales });
+        bc.close();
+      } catch { /* ignore */ }
+    }
+  }
+
+  function buildApartadoDirectChatWaUrl(apartado) {
+    if (!apartado) return '';
+    const waNumber = normalizeWhatsappNumber(apartado.phone);
+    if (!waNumber) return '';
+    return `https://wa.me/${waNumber}`;
+  }
+
+  function evaluateApartadoDelayAndReschedule(apt, overrideNowDate) {
+    const nowDate = overrideNowDate && typeof overrideNowDate.getTime === 'function' && !Number.isNaN(overrideNowDate.getTime())
+      ? overrideNowDate
+      : new Date();
+    const { dateKey, time: timeStr } = getApartadoPrimaryDateTime(apt);
+    const hasValidDate = dateKey && dateKey !== '9999-12-31';
+    const [y, m, d] = hasValidDate ? dateKey.split('-').map(Number) : [nowDate.getFullYear(), nowDate.getMonth() + 1, nowDate.getDate()];
+    const [hh, mm] = String(timeStr || '10:00').split(':').map(Number);
+    const sched = hasValidDate ? new Date(y, (m || 1) - 1, d || 1, Number.isFinite(hh) ? hh : 10, Number.isFinite(mm) ? mm : 0, 0, 0) : nowDate;
+    const delayMinutes = Math.max(0, Math.floor((nowDate.getTime() - sched.getTime()) / 60000));
+    const hoursUntilScheduled = (sched.getTime() - nowDate.getTime()) / 3600000;
+    const totalCost = Math.max(0, Math.round(Number(apt.totalSale || 0) * 100) / 100);
+    const priorReschedules = Array.isArray(apt.rescheduleHistory) ? apt.rescheduleHistory.length : (apt.rescheduledAt ? 1 : 0);
+
+    let arrivalTier = 'on_time';
+    let arrivalPercent = 0;
+    let arrivalMinPenalty = 0;
+    let arrivalTitle = 'Llegada a tiempo / Tolerancia 1 a 10 min (Sin penalización)';
+    let arrivalDesc = 'Se registra entrada sin costo adicional.';
+    if (delayMinutes >= 11 && delayMinutes <= 15) {
+      arrivalTier = 'late_15';
+      arrivalPercent = 15;
+      arrivalMinPenalty = Math.round(totalCost * 0.15 * 100) / 100;
+      arrivalTitle = 'Retraso de 11 a 15 minutos · Penalización 15%';
+      arrivalDesc = `Corresponde un cargo mínimo del 15% (${formatMoney(arrivalMinPenalty)}) registrado como Venta del Día.`;
+    } else if (delayMinutes > 15) {
+      arrivalTier = 'must_reschedule_17';
+      arrivalPercent = 17;
+      arrivalMinPenalty = Math.round(totalCost * 0.17 * 100) / 100;
+      arrivalTitle = 'Retraso mayor a 15 minutos · Reagenda con 17%';
+      arrivalDesc = `Superó los 15 minutos (${delayMinutes} min). Se reagenda con 17% (${formatMoney(arrivalMinPenalty)}) o marca si sí acudió y se olvidó registrar entrada.`;
+    }
+
+    let reschedRuleCode = 'under_24h_17';
+    let reschedPercent = 17;
+    let reschedTitle = 'Reagenda con menos de 24 horas previas (17%)';
+    if (priorReschedules >= 1) {
+      reschedRuleCode = 'second_or_more_20';
+      reschedPercent = 20;
+      reschedTitle = 'Reagendar por 2ª ocasión o más (20% del total)';
+    } else if (delayMinutes > 15) {
+      reschedRuleCode = 'late_over_15_17';
+      reschedPercent = 17;
+      reschedTitle = 'Reagenda por retraso mayor a 15 minutos (17%)';
+    } else if (hoursUntilScheduled > 24) {
+      reschedRuleCode = 'advance_over_24h_free';
+      reschedPercent = 0;
+      reschedTitle = '1ª reagenda con +24 horas previas (Sin penalización)';
+    }
+    const reschedMinPenalty = reschedPercent > 0 ? Math.round(totalCost * (reschedPercent / 100) * 100) / 100 : 0;
+
+    return {
+      nowDate,
+      dateKey: hasValidDate ? dateKey : getLocalDateKey(nowDate),
+      timeStr: timeStr || '10:00',
+      delayMinutes,
+      hoursUntilScheduled,
+      totalCost,
+      priorReschedules,
+      arrivalTier,
+      arrivalPercent,
+      arrivalMinPenalty,
+      arrivalTitle,
+      arrivalDesc,
+      reschedRuleCode,
+      reschedPercent,
+      reschedMinPenalty,
+      reschedTitle,
+    };
+  }
+
+  function recordApartadoPenaltySale(apt, penaltyAmount, paymentMethod, meta = {}) {
+    if (!Number.isFinite(penaltyAmount) || penaltyAmount <= 0) return null;
+    const now = new Date();
+    const todayKey = getLocalDateKey(now);
+    const concept = meta.concept || 'Reagenda';
+    const pctText = meta.percent ? ` (${meta.percent}%)` : '';
+    const srvNames = (Array.isArray(apt.items) ? apt.items : []).map((i) => i.name).filter(Boolean).join(', ') || 'Cita';
+    const newSale = {
+      id: generateId('sale'),
+      folio: state.nextFolio,
+      timestamp: now.toISOString(),
+      dateKey: todayKey,
+      client: apt.client || 'Clienta',
+      whatsapp: apt.phone || '',
+      paymentMethod: paymentMethod || 'Efectivo',
+      items: [
+        {
+          serviceId: meta.serviceId || 'penalizacion_cita',
+          name: `${concept}${pctText} · ${srvNames} (${formatApartadoFolio(apt.folio)})`,
+          stationId: 'salon',
+          stationName: 'Salón',
+          salePrice: Math.round(penaltyAmount * 100) / 100,
+          salonPrice: Math.round(penaltyAmount * 100) / 100,
+          qty: 1,
+        },
+      ],
+      totalSale: Math.round(penaltyAmount * 100) / 100,
+      totalSalon: Math.round(penaltyAmount * 100) / 100,
+      concept,
+      isPenaltySale: true,
+      isReschedulePenalty: concept === 'Reagenda',
+      penaltyRuleCode: meta.ruleCode || '',
+      penaltyPercent: Number(meta.percent || 0),
+    };
+    state.sales.unshift(newSale);
+    state.nextFolio += 1;
+    return newSale;
+  }
+
+  function openApartadoCheckinModal(apartadoId, overrideNowDate) {
+    const apt = state.apartados.find((a) => a.id === apartadoId);
+    if (!apt || apt.status === 'completed' || apt.arrived || apt.status === 'arrived') return;
+
+    const ev = evaluateApartadoDelayAndReschedule(apt, overrideNowDate);
+    const hasPenaltyTier = ev.arrivalTier === 'late_15' || ev.arrivalTier === 'must_reschedule_17';
+
+    openModal({
+      title: `Registrar Entrada · ${formatApartadoFolio(apt.folio)}`,
+      bodyHtml: `
+        <div class="confirm-card">
+          <div class="confirm-row"><span>Clienta</span><strong>${escapeHtml(apt.client)}</strong></div>
+          <div class="confirm-row"><span>Cita programada</span><strong class="tabular">${escapeHtml(formatDateDMYKey(ev.dateKey))} · ${escapeHtml(formatTime12hAmPm(ev.timeStr))}</strong></div>
+          <div class="confirm-row"><span>Retraso calculado</span><strong class="tabular">${ev.delayMinutes > 0 ? `+${ev.delayMinutes} min` : 'A tiempo (0 min)'}</strong></div>
+        </div>
+        <div id="pv-arrival-banner" style="padding:10px 12px; border-radius:10px; margin-bottom:10px; font-size:12.5px; background:${ev.arrivalTier === 'on_time' ? '#ecfdf5' : (ev.arrivalTier === 'late_15' ? '#fffbeb' : '#fef2f2')}; border:1px solid ${ev.arrivalTier === 'on_time' ? '#86efac' : (ev.arrivalTier === 'late_15' ? '#f59e0b' : '#fca5a5')}; color:${ev.arrivalTier === 'on_time' ? '#166534' : (ev.arrivalTier === 'late_15' ? '#92400e' : '#991b1b')};">
+          <strong>${escapeHtml(ev.arrivalTitle)}</strong>
+          <div style="margin-top:3px;">${escapeHtml(ev.arrivalDesc)}</div>
+        </div>
+        ${
+          hasPenaltyTier
+            ? `<label style="display:flex; align-items:flex-start; gap:8px; padding:9px 11px; border-radius:10px; background:#eff6ff; border:1px solid #bfdbfe; color:#1e40af; font-size:12px; font-weight:700; cursor:pointer; margin-bottom:10px;">
+                <input type="checkbox" id="pv-arrival-forgot-chk" style="margin-top:2px;" />
+                <span>Sí acudió al servicio (se olvidó marcar entrada a tiempo · Sin penalización)</span>
+              </label>`
+            : ''
+        }
+        <div id="pv-arrival-penalty-fields" ${ev.arrivalTier === 'late_15' ? '' : 'hidden'} style="${ev.arrivalTier === 'late_15' ? '' : 'display:none;'}">
+          <div class="ticket-meta-grid">
+            <div class="form-group">
+              <label class="form-label" for="pv-arrival-pen-amount">Penalización 15% ($)</label>
+              <input type="number" class="form-control tabular" id="pv-arrival-pen-amount" min="${ev.arrivalMinPenalty.toFixed(2)}" step="0.01" value="${ev.arrivalMinPenalty.toFixed(2)}" />
+            </div>
+            <div class="form-group">
+              <label class="form-label" for="pv-arrival-pen-method">Método de pago</label>
+              <select class="form-control" id="pv-arrival-pen-method">
+                <option value="Efectivo">Efectivo</option>
+                <option value="Tarjeta">Tarjeta</option>
+                <option value="Transferencia">Transferencia</option>
+                <option value="Aplazo">Aplazo</option>
+              </select>
+            </div>
+          </div>
+        </div>
+      `,
+      buttons: [
+        { label: 'Cancelar', className: 'btn btn-secondary' },
+        ...(ev.arrivalTier === 'must_reschedule_17'
+          ? [{
+              label: 'Ir a Reagendar (17%)',
+              className: 'btn btn-primary',
+              id: 'btn-pv-arrival-go-resched',
+              closeOnClick: false,
+              onClick: () => {
+                closeModal();
+                openApartadoRescheduleModal(apt.id, { fromLateOver15: true, delayMinutes: ev.delayMinutes, nowDate: ev.nowDate });
+              },
+            }]
+          : []),
+        {
+          label: ev.arrivalTier === 'late_15' ? '✓ Cobrar 15% y Marcar Entrada' : '✓ Confirmar Entrada',
+          className: 'btn btn-primary',
+          id: 'btn-pv-arrival-confirm',
+          closeOnClick: false,
+          onClick: () => {
+            const forgotChk = document.getElementById('pv-arrival-forgot-chk');
+            const forgotNoPenalty = Boolean(forgotChk && forgotChk.checked);
+            if (!forgotNoPenalty && ev.arrivalTier === 'must_reschedule_17') {
+              closeModal();
+              openApartadoRescheduleModal(apt.id, { fromLateOver15: true, delayMinutes: ev.delayMinutes, nowDate: ev.nowDate });
+              return;
+            }
+            let penAmount = 0;
+            let penMethod = 'Efectivo';
+            if (!forgotNoPenalty && ev.arrivalTier === 'late_15') {
+              penAmount = Math.round(Number((document.getElementById('pv-arrival-pen-amount') && document.getElementById('pv-arrival-pen-amount').value) || 0) * 100) / 100;
+              penMethod = (document.getElementById('pv-arrival-pen-method') && document.getElementById('pv-arrival-pen-method').value) || 'Efectivo';
+              if (!Number.isFinite(penAmount) || penAmount < ev.arrivalMinPenalty - 0.009 || (ev.totalCost > 0 && penAmount <= 0)) {
+                showToast(`Para retraso de 11-15 min cobra al menos el 15% (${formatMoney(ev.arrivalMinPenalty)}).`, 'error');
+                return;
+              }
+              if (!isCashRegisterOpen()) {
+                closeModal();
+                openCashOpenModal('Debes aperturar la caja para cobrar la penalización por retraso.');
+                return;
+              }
+              recordApartadoPenaltySale(apt, penAmount, penMethod, {
+                concept: 'Penalización Retraso 15%',
+                serviceId: 'retraso_15',
+                percent: 15,
+                ruleCode: 'late_11_15_15pct',
+              });
+            }
+            const nowIso = new Date().toISOString();
+            apt.arrived = true;
+            apt.status = 'arrived';
+            apt.arrivedAt = nowIso;
+            apt.updatedAt = nowIso;
+            apt.arrivalDelayMinutes = ev.delayMinutes;
+            apt.arrivalPenaltyAmount = penAmount;
+            apt.forgotCheckinNoPenalty = forgotNoPenalty;
+            saveState();
+            flushApartadoSyncNow();
+            closeModal();
+            renderAll();
+            showToast(
+              penAmount > 0
+                ? `Entrada registrada · Penalización 15% (${formatMoney(penAmount)}) enviada a Ventas del Día.`
+                : (forgotNoPenalty
+                    ? 'Asistencia registrada (sí acudió, sin penalización).'
+                    : `Entrada registrada para ${formatApartadoFolio(apt.folio)}.`),
+              'success'
+            );
+          },
+        },
+      ],
+    });
+
+    const forgotChkEl = document.getElementById('pv-arrival-forgot-chk');
+    const penFieldsEl = document.getElementById('pv-arrival-penalty-fields');
+    if (forgotChkEl && penFieldsEl) {
+      forgotChkEl.addEventListener('change', () => {
+        const checked = Boolean(forgotChkEl.checked);
+        penFieldsEl.hidden = checked || ev.arrivalTier !== 'late_15';
+        penFieldsEl.style.display = penFieldsEl.hidden ? 'none' : 'block';
+      });
+    }
+  }
+
+  function resizeImageFileToBase64(file, maxSide = 980) {
+    return new Promise((resolve, reject) => {
+      if (!file || typeof FileReader === 'undefined') {
+        reject(new Error('Archivo no válido'));
+        return;
+      }
+      const reader = new FileReader();
+      reader.onload = () => {
+        const img = new Image();
+        img.onload = () => {
+          const ratio = Math.min(1, maxSide / Math.max(img.width || 1, img.height || 1));
+          const w = Math.max(1, Math.round((img.width || 1) * ratio));
+          const h = Math.max(1, Math.round((img.height || 1) * ratio));
+          const canvas = document.createElement('canvas');
+          canvas.width = w;
+          canvas.height = h;
+          const ctx = canvas.getContext('2d');
+          ctx.drawImage(img, 0, 0, w, h);
+          resolve(canvas.toDataURL('image/jpeg', 0.8));
+        };
+        img.onerror = () => reject(new Error('No se pudo leer la imagen'));
+        img.src = String(reader.result || '');
+      };
+      reader.onerror = () => reject(new Error('Error leyendo archivo'));
+      reader.readAsDataURL(file);
+    });
+  }
+
+  function openApartadoImageModal(apartadoId) {
+    const apt = state.apartados.find((a) => a.id === apartadoId);
+    if (!apt) return;
+    if (!Array.isArray(apt.items) || apt.items.length === 0) {
+      apt.items = [{ name: 'Servicio agendado', stationName: 'Salón', date: getLocalDateKey(new Date()), time: '10:00' }];
+    }
+    const primaryItem = apt.items[0];
+    const refUrl = buildClientRefPhotoUrl(apt, 0);
+    const curImg = String((primaryItem && primaryItem.currentStateImage) || apt.currentStateImage || '');
+    const refImg = String((primaryItem && primaryItem.referenceImage) || apt.referenceImage || '');
+    const hasImage = Boolean(curImg || refImg);
+    const qrSvgHtml = window.TBQr && typeof window.TBQr.toSvg === 'function' ? window.TBQr.toSvg(refUrl) : '';
+    const deleteWords = ['SALON', 'BELLEZA', 'AGENDA', 'COLOR', 'ESTILO', 'CITA', 'BRILLO', 'KUBO'];
+    const expectedWord = deleteWords[Math.floor(Math.random() * deleteWords.length)] || 'AGENDA';
+
+    openModal({
+      title: `Imágenes de Cita · ${formatApartadoFolio(apt.folio)}`,
+      bodyHtml: `
+        <div style="font-size:12.5px; color:var(--text-secondary); margin-bottom:10px;">
+          <strong>${escapeHtml(apt.client)}</strong> · Folio clienta: <strong class="tabular">${escapeHtml(getApartadoClientFolio(apt))}</strong>
+        </div>
+        ${
+          hasImage
+            ? `<div style="display:grid; grid-template-columns:${curImg && refImg ? '1fr 1fr' : '1fr'}; gap:10px; margin-bottom:12px;">
+                ${curImg ? `<div><div style="font-size:11px; font-weight:800; margin-bottom:4px;">Estado Actual</div><img src="${escapeHtml(curImg)}" alt="Estado actual" style="width:100%; max-height:240px; object-fit:cover; border-radius:10px; border:1px solid #e5e7eb;" /></div>` : ''}
+                ${refImg ? `<div><div style="font-size:11px; font-weight:800; margin-bottom:4px;">Referencia</div><img src="${escapeHtml(refImg)}" alt="Referencia" style="width:100%; max-height:240px; object-fit:cover; border-radius:10px; border:1px solid #e5e7eb;" /></div>` : ''}
+              </div>
+              <div style="padding:10px; border-radius:10px; border:1px solid #fecaca; background:#fef2f2; margin-bottom:12px;">
+                <div style="font-size:12px; font-weight:700; color:#991b1b; margin-bottom:6px;">
+                  Para borrar las imágenes escribe la palabra: <span id="pv-img-del-word" style="letter-spacing:0.06em;">${expectedWord}</span>
+                </div>
+                <div style="display:flex; gap:8px; align-items:center;">
+                  <input type="text" class="form-control" id="pv-img-del-input" placeholder="Escribe ${expectedWord}..." autocomplete="off" style="text-transform:uppercase;" />
+                  <button type="button" class="btn btn-secondary btn-sm" id="btn-pv-img-delete" disabled style="background:#dc2626; color:#fff; border-color:#dc2626;">🗑️ Borrar</button>
+                </div>
+              </div>`
+            : `<div style="padding:12px; border-radius:12px; background:#faf7f5; border:1px solid #e7d7d9; text-align:center; margin-bottom:12px;">
+                <div style="font-size:12.5px; font-weight:700; color:#6b2139; margin-bottom:8px;">Escanea este QR con el teléfono para subir foto o usa la carga directa</div>
+                ${qrSvgHtml ? `<div style="display:inline-block; background:#fff; padding:8px; border-radius:10px; border:1px solid #e5e7eb; max-width:170px;">${qrSvgHtml}</div>` : ''}
+                <div style="font-size:11px; color:var(--text-secondary); word-break:break-all; margin:8px 0;">${escapeHtml(refUrl)}</div>
+                <div style="display:flex; gap:8px; justify-content:center; flex-wrap:wrap;">
+                  <button type="button" class="btn btn-secondary btn-sm" id="btn-pv-copy-ref-url">📋 Copiar enlace</button>
+                  <a href="${escapeHtml(refUrl)}" target="_blank" rel="noopener" class="btn btn-primary btn-sm" style="text-decoration:none;">📷 Abrir enlace</a>
+                </div>
+              </div>`
+        }
+        <div style="padding:10px 12px; border-radius:10px; border:1px dashed #cbd5e1; background:#f8fafc;">
+          <div style="font-size:12px; font-weight:700; margin-bottom:8px;">Subir o reemplazar directamente desde este equipo:</div>
+          <div class="ticket-meta-grid">
+            <div class="form-group" style="margin-bottom:0;">
+              <label class="form-label" for="pv-upload-cur-file">Foto Estado Actual</label>
+              <input type="file" class="form-control" id="pv-upload-cur-file" accept="image/*" capture="environment" />
+            </div>
+            <div class="form-group" style="margin-bottom:0;">
+              <label class="form-label" for="pv-upload-ref-file">Foto de Referencia</label>
+              <input type="file" class="form-control" id="pv-upload-ref-file" accept="image/*" capture="environment" />
+            </div>
+          </div>
+        </div>
+      `,
+      buttons: [{ label: 'Cerrar', className: 'btn btn-secondary' }],
+    });
+
+    const copyBtn = document.getElementById('btn-pv-copy-ref-url');
+    if (copyBtn) {
+      copyBtn.addEventListener('click', async () => {
+        try {
+          await navigator.clipboard.writeText(refUrl);
+          showToast('Enlace de fotos copiado al portapapeles.', 'success');
+        } catch {
+          showToast(refUrl, 'info');
+        }
+      });
+    }
+
+    const delInput = document.getElementById('pv-img-del-input');
+    const delBtn = document.getElementById('btn-pv-img-delete');
+    if (delInput && delBtn) {
+      delInput.addEventListener('input', () => {
+        delBtn.disabled = String(delInput.value || '').trim().toUpperCase() !== expectedWord;
+      });
+      delBtn.addEventListener('click', () => {
+        if (String(delInput.value || '').trim().toUpperCase() !== expectedWord) return;
+        apt.items.forEach((it) => {
+          if (it) {
+            delete it.referenceImage;
+            delete it.currentStateImage;
+          }
+        });
+        delete apt.referenceImage;
+        delete apt.currentStateImage;
+        apt.updatedAt = new Date().toISOString();
+        saveState();
+        flushApartadoSyncNow();
+        closeModal();
+        renderAll();
+        showToast('Imágenes de la cita eliminadas.', 'info');
+      });
+    }
+
+    const handleDirectUpload = async (inputId, fieldKey) => {
+      const inp = document.getElementById(inputId);
+      if (!inp) return;
+      inp.addEventListener('change', async () => {
+        const file = inp.files && inp.files[0];
+        if (!file) return;
+        try {
+          const dataUrl = await resizeImageFileToBase64(file);
+          primaryItem[fieldKey] = dataUrl;
+          apt[fieldKey] = dataUrl;
+          apt.updatedAt = new Date().toISOString();
+          saveState();
+          flushApartadoSyncNow();
+          renderAll();
+          showToast('Imagen guardada correctamente en la cita.', 'success');
+          openApartadoImageModal(apt.id);
+        } catch {
+          showToast('No se pudo procesar la imagen seleccionada.', 'error');
+        }
+      });
+    };
+    handleDirectUpload('pv-upload-cur-file', 'currentStateImage');
+    handleDirectUpload('pv-upload-ref-file', 'referenceImage');
+  }
+
+  function openApartadoRescheduleModal(apartadoId, options = {}) {
+    const apt = state.apartados.find((a) => a.id === apartadoId);
+    if (!apt || apt.status === 'completed' || apt.arrived || apt.status === 'arrived') return;
+
+    const ev = evaluateApartadoDelayAndReschedule(apt, options.nowDate);
+    const effectiveRuleCode = options.fromLateOver15 ? 'late_over_15_17' : ev.reschedRuleCode;
+    const effectivePercent = options.fromLateOver15 && ev.priorReschedules === 0 ? 17 : ev.reschedPercent;
+    const effectiveMinPenalty = effectivePercent > 0 ? Math.round(ev.totalCost * (effectivePercent / 100) * 100) / 100 : 0;
+    const effectiveTitle = options.fromLateOver15 && ev.priorReschedules === 0
+      ? 'Reagenda por retraso mayor a 15 minutos (17%)'
+      : ev.reschedTitle;
+
+    openModal({
+      title: `Reagendar Cita · ${formatApartadoFolio(apt.folio)}`,
+      bodyHtml: `
+        <div class="confirm-card">
+          <div class="confirm-row"><span>Clienta</span><strong>${escapeHtml(apt.client)}</strong></div>
+          <div class="confirm-row"><span>Horario actual</span><strong class="tabular">${escapeHtml(formatDateDMYKey(ev.dateKey))} · ${escapeHtml(formatTime12hAmPm(ev.timeStr))}</strong></div>
+        </div>
+        <div class="ticket-meta-grid">
+          <div class="form-group">
+            <label class="form-label" for="pv-resched-date">Nueva Fecha *</label>
+            <input type="date" class="form-control tabular" id="pv-resched-date" value="${escapeHtml(ev.dateKey)}" required />
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="pv-resched-time">Nueva Hora *</label>
+            <input type="time" class="form-control tabular" id="pv-resched-time" value="${escapeHtml(ev.timeStr)}" required />
+          </div>
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="pv-resched-note">Nota o motivo (opcional)</label>
+          <input type="text" class="form-control" id="pv-resched-note" value="${options.fromLateOver15 ? `Reagenda por retraso de ${ev.delayMinutes} min` : ''}" placeholder="Ej. Cambio solicitado por la clienta" autocomplete="off" />
+        </div>
+        <div style="padding:10px 12px; border-radius:10px; background:${effectiveMinPenalty > 0 ? '#fef2f2' : '#ecfdf5'}; border:1px solid ${effectiveMinPenalty > 0 ? '#fca5a5' : '#86efac'}; margin-bottom:10px;">
+          <div style="font-size:12px; font-weight:800; color:${effectiveMinPenalty > 0 ? '#991b1b' : '#166534'}; margin-bottom:6px;">${escapeHtml(effectiveTitle)}</div>
+          <div class="ticket-meta-grid">
+            <div class="form-group" style="margin-bottom:0;">
+              <label class="form-label" for="pv-resched-pen-amount">Penalización cobrada ($)</label>
+              <input type="number" class="form-control tabular" id="pv-resched-pen-amount" min="${effectiveMinPenalty.toFixed(2)}" step="0.01" value="${effectiveMinPenalty.toFixed(2)}" />
+            </div>
+            <div class="form-group" style="margin-bottom:0;">
+              <label class="form-label" for="pv-resched-pen-method">Método de pago</label>
+              <select class="form-control" id="pv-resched-pen-method">
+                <option value="Efectivo">Efectivo</option>
+                <option value="Tarjeta">Tarjeta</option>
+                <option value="Transferencia">Transferencia</option>
+                <option value="Aplazo">Aplazo</option>
+              </select>
+            </div>
+          </div>
+        </div>
+      `,
+      buttons: [
+        { label: 'Cancelar', className: 'btn btn-secondary' },
+        {
+          label: effectiveMinPenalty > 0 ? `Cobrar ${effectivePercent}% y Reagendar` : 'Confirmar Reagenda',
+          className: 'btn btn-primary',
+          closeOnClick: false,
+          onClick: () => {
+            const newDate = document.getElementById('pv-resched-date').value;
+            const newTime = document.getElementById('pv-resched-time').value || '10:00';
+            const newNote = document.getElementById('pv-resched-note').value.trim();
+            const penAmount = Math.round(Number(document.getElementById('pv-resched-pen-amount').value || 0) * 100) / 100;
+            const penMethod = document.getElementById('pv-resched-pen-method').value || 'Efectivo';
+
+            if (!newDate) {
+              showToast('Selecciona una nueva fecha.', 'error');
+              return;
+            }
+            if (!Number.isFinite(penAmount) || penAmount < effectiveMinPenalty - 0.009 || (effectiveMinPenalty > 0 && penAmount <= 0)) {
+              showToast(`Para reagendar ingresa al menos ${formatMoney(effectiveMinPenalty)}.`, 'error');
+              return;
+            }
+            if (penAmount > 0 && !isCashRegisterOpen()) {
+              closeModal();
+              openCashOpenModal('Debes aperturar la caja para cobrar la penalización por reagenda.');
+              return;
+            }
+            if (penAmount > 0) {
+              recordApartadoPenaltySale(apt, penAmount, penMethod, {
+                concept: 'Reagenda',
+                serviceId: `reagenda_${effectivePercent}`,
+                percent: effectivePercent,
+                ruleCode: effectiveRuleCode,
+              });
+            }
+
+            const nowIso = new Date().toISOString();
+            const histItem = {
+              fromDate: ev.dateKey,
+              fromTime: ev.timeStr,
+              toDate: newDate,
+              toTime: newTime,
+              reason: newNote,
+              ruleCode: effectiveRuleCode,
+              penaltyPercent: effectivePercent,
+              penaltyAmount: penAmount,
+              penaltyMethod: penMethod,
+              at: nowIso,
+            };
+            if (Array.isArray(apt.items) && apt.items.length > 0) {
+              apt.items.forEach((it) => {
+                if (it) {
+                  it.date = newDate;
+                  it.time = newTime;
+                  if (newNote) it.rescheduleNote = newNote;
+                }
+              });
+            } else {
+              apt.appointmentDate = newDate;
+              apt.appointmentTime = newTime;
+            }
+            apt.rescheduled = true;
+            apt.rescheduledAt = nowIso;
+            apt.updatedAt = nowIso;
+            if (newNote) apt.rescheduleNote = newNote;
+            apt.rescheduleHistory = [...(Array.isArray(apt.rescheduleHistory) ? apt.rescheduleHistory : []), histItem];
+
+            saveState();
+            flushApartadoSyncNow();
+            closeModal();
+            renderAll();
+
+            const waDigits = normalizeWhatsappNumber(apt.phone);
+            const srvNames = (Array.isArray(apt.items) ? apt.items : []).map((i) => i.name).filter(Boolean).join(', ') || 'tu servicio';
+            if (waDigits) {
+              const msg = `¡Hola ${apt.client}! Tu cita en Total Beauty (${srvNames}) fue reagendada para el ${formatDateDMYKey(newDate)} a las ${formatTime12hAmPm(newTime)}. ¡Te esperamos!`;
+              window.open(`https://wa.me/${waDigits}?text=${encodeURIComponent(msg)}`, '_blank', 'noopener');
+            }
+            showToast(
+              `Cita reagendada a ${formatDateDMYKey(newDate)} ${formatTime12hAmPm(newTime)}${penAmount > 0 ? ` · Penalización ${formatMoney(penAmount)} registrada` : ''}.`,
+              'success'
+            );
+          },
+        },
+      ],
+    });
+  }
+
+  function openApartadoCancelModal(apartadoId) {
+    const apt = state.apartados.find((a) => a.id === apartadoId);
+    if (!apt || apt.status === 'completed' || apt.arrived || apt.status === 'arrived') return;
+
+    const paidRetention = Math.round(Number(apt.paidTotal || apt.deposit || 0) * 100) / 100;
+    openModal({
+      title: `Cancelar Cita · ${formatApartadoFolio(apt.folio)}`,
+      bodyHtml: `
+        <p style="margin-top:0;">¿Confirmas cancelar definitivamente la cita de <strong>${escapeHtml(apt.client)}</strong>?</p>
+        <div class="form-group">
+          <label class="form-label" for="pv-cancel-reason">Motivo de cancelación</label>
+          <select class="form-control" id="pv-cancel-reason">
+            <option value="cancel_same_day">Canceló el mismo día / definitiva (Retención 100%)</option>
+            <option value="no_show">No acudió a su cita (Retención 100%)</option>
+          </select>
+        </div>
+        <div style="padding:10px 12px; border-radius:10px; background:#fef2f2; border:1px solid #fecaca; color:#991b1b; font-size:12.5px;">
+          ${
+            paidRetention > 0
+              ? `Cancelar el mismo día o no acudir genera retención del <strong>100% del apartado (${formatMoney(paidRetention)})</strong> dentro de la <strong>Caja de Apartados</strong> y libera el horario de la especialista.`
+              : 'La cita se cancelará definitivamente y liberará el horario agendado.'
+          }
+        </div>
+      `,
+      buttons: [
+        { label: 'Volver', className: 'btn btn-secondary' },
+        {
+          label: 'Confirmar Cancelación',
+          className: 'btn btn-primary',
+          onClick: () => {
+            const reasonSel = document.getElementById('pv-cancel-reason');
+            const cancellationReason = (reasonSel && reasonSel.value) || 'cancel_same_day';
+            const reasonNote = cancellationReason === 'no_show'
+              ? 'No acudió al servicio (Retención 100% del apartado en Caja de Apartados)'
+              : 'Cancelación mismo día / definitiva (Retención 100% del apartado en Caja de Apartados)';
+            const Ledger = window.TBCashLedger;
+            const breakdown = Ledger && typeof Ledger.getApartadoPaymentsSalonBreakdown === 'function'
+              ? Ledger.getApartadoPaymentsSalonBreakdown(apt)
+              : [];
+            const retainedSalon = breakdown.length > 0
+              ? Math.round(breakdown.reduce((s, e) => s + e.salonAmount, 0) * 100) / 100
+              : paidRetention;
+            const firstItem = (apt.items && apt.items[0]) || {};
+            const now = new Date();
+            const cancelEvent = {
+              id: `canc_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
+              folio: apt.folio,
+              folioLabel: formatApartadoFolio(apt.folio),
+              client: apt.client || 'Clienta',
+              phone: apt.phone || '',
+              stationName: firstItem.stationName || 'Salón',
+              service: (apt.items || []).map((i) => i.name).join(', ') || 'Servicio apartado',
+              date: firstItem.date || getLocalDateKey(now),
+              time: firstItem.time || '10:00',
+              notes: reasonNote,
+              cancellationReason,
+              retainedPercent: 100,
+              cancelledFromApartado: true,
+              retainedAmountGross: paidRetention,
+              retainedAmountSalon: retainedSalon,
+              payments: Array.isArray(apt.payments) ? apt.payments : [],
+              totalSale: apt.totalSale,
+              totalSalon: apt.totalSalon != null ? apt.totalSalon : apt.totalSale,
+              status: 'cancelled',
+              cancelledAt: now.toISOString(),
+              cancelledDateKey: getLocalDateKey(now),
+            };
+            const existingEvents = loadJson('tb_calendar_events', []);
+            existingEvents.push(cancelEvent);
+            localStorage.setItem('tb_calendar_events', JSON.stringify(existingEvents));
+            state.apartados = state.apartados.filter((a) => a.id !== apartadoId);
+            saveState();
+            flushApartadoSyncNow();
+            renderAll();
+            showToast(
+              paidRetention > 0
+                ? `Cita cancelada: ${formatMoney(retainedSalon)} retenidos en Caja de Apartados.`
+                : `Cita ${formatApartadoFolio(apt.folio)} cancelada.`,
+              'info'
+            );
           },
         },
       ],
@@ -5727,7 +7307,9 @@
               const servicesText = (apt.items || [])
                 .map((i) => `${escapeHtml(i.name || '')} · ${escapeHtml(i.date || '')} ${escapeHtml(i.time || '')}`)
                 .join(', ') || 'Servicio';
-              let statusBadge = '<span class="badge badge-warning">Agendado</span>';
+              let statusBadge = isApartadoWithoutDeposit(apt)
+                ? '<span class="badge" style="background:#fef2f2; color:#b91c1c; border:1px solid #fecaca;">Sin Apartado · Lugar no asegurado</span>'
+                : '<span class="badge badge-warning">Agendado</span>';
               if (apt.status === 'arrived') {
                 statusBadge = '<span class="badge badge-station">Ya vino · En salón</span>';
               } else if (apt.status === 'completed') {
@@ -7516,6 +9098,20 @@
       window.open(url, '_blank', 'noopener');
     });
 
+    const nextDisplacedBtn = document.getElementById('btn-receipt-next-displaced');
+    if (nextDisplacedBtn) {
+      nextDisplacedBtn.addEventListener('click', () => {
+        if (!Array.isArray(pendingDisplacedNotices) || pendingDisplacedNotices.length === 0) {
+          syncReceiptNextDisplacedButton();
+          return;
+        }
+        const nextNotice = pendingDisplacedNotices.shift();
+        closeReceiptModal({ keepDisplacedQueue: true });
+        syncReceiptNextDisplacedButton();
+        openDisplacedSinApartadoNoticeModal(nextNotice);
+      });
+    }
+
     // Apartados controls
     const aptSpecSelEl = document.getElementById('apt-specialist-select');
     if (aptSpecSelEl) aptSpecSelEl.addEventListener('change', renderApartadosTimeOptions);
@@ -7574,7 +9170,13 @@
           target.performedByName = chosen ? String(chosen.name || chosen.username || '').trim() : '';
           if (chosen) {
             const durMin = Number(target.durationMinutes) || getServiceDurationByIdOrName(target.serviceId, target.name);
-            const { slots } = getAvailableStartSlotsForSpecialist(chosen, target.date, durMin, target.uid);
+            const { slots } = getAvailableStartSlotsForSpecialist(
+              chosen,
+              target.date,
+              durMin,
+              target.uid,
+              { allowDisplaceSinApartado: state.apartadoSubView !== 'sin_apartado' }
+            );
             if (slots.length > 0 && !slots.some((s) => s.value === target.time)) {
               target.time = slots[0].value;
             }
@@ -7593,7 +9195,13 @@
           const chosen = performers.find((u) => String(u.id) === String(target.performedByUserId || '')) || null;
           if (chosen) {
             const durMin = Number(target.durationMinutes) || getServiceDurationByIdOrName(target.serviceId, target.name);
-            const { slots } = getAvailableStartSlotsForSpecialist(chosen, target.date, durMin, target.uid);
+            const { slots } = getAvailableStartSlotsForSpecialist(
+              chosen,
+              target.date,
+              durMin,
+              target.uid,
+              { allowDisplaceSinApartado: state.apartadoSubView !== 'sin_apartado' }
+            );
             if (slots.length > 0 && !slots.some((s) => s.value === target.time)) {
               target.time = slots[0].value;
             }
@@ -7638,14 +9246,71 @@
     syncRetroactiveSaleCardUi();
     });
 
+    document.querySelectorAll('[data-apt-subview]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        setApartadosSubView(btn.dataset.aptSubview);
+      });
+    });
+
     document.getElementById('btn-apt-submit').addEventListener('click', confirmCreateApartado);
 
     document.querySelectorAll('[data-apt-filter]').forEach((btn) => {
       btn.addEventListener('click', () => {
         state.apartadoFilter = btn.dataset.aptFilter;
+        persistUiDraft();
         renderApartadosTable();
       });
     });
+
+    document.querySelectorAll('[data-apt-day-quick]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const mode = btn.dataset.aptDayQuick;
+        if (mode === 'all') {
+          state.apartadoDateFilter = '';
+        } else if (mode === 'today') {
+          state.apartadoDateFilter = getLocalDateKey(new Date());
+        } else if (mode === 'tomorrow') {
+          const t = new Date();
+          t.setDate(t.getDate() + 1);
+          state.apartadoDateFilter = getLocalDateKey(t);
+        }
+        persistUiDraft();
+        renderApartadosTable();
+      });
+    });
+
+    const aptDateFilterEl = document.getElementById('apt-date-filter');
+    if (aptDateFilterEl) {
+      aptDateFilterEl.addEventListener('change', (e) => {
+        state.apartadoDateFilter = e.target.value || '';
+        persistUiDraft();
+        renderApartadosTable();
+      });
+    }
+    const aptClearDateEl = document.getElementById('btn-apt-clear-date');
+    if (aptClearDateEl) {
+      aptClearDateEl.addEventListener('click', () => {
+        state.apartadoDateFilter = '';
+        persistUiDraft();
+        renderApartadosTable();
+      });
+    }
+    const aptSpecFilterEl = document.getElementById('apt-specialist-filter');
+    if (aptSpecFilterEl) {
+      aptSpecFilterEl.addEventListener('change', (e) => {
+        state.apartadoSpecialistFilter = e.target.value || 'all';
+        persistUiDraft();
+        renderApartadosTable();
+      });
+    }
+    const aptSortOrderEl = document.getElementById('apt-sort-order');
+    if (aptSortOrderEl) {
+      aptSortOrderEl.addEventListener('change', (e) => {
+        state.apartadoSortOrder = e.target.value || 'date_asc';
+        persistUiDraft();
+        renderApartadosTable();
+      });
+    }
 
     document.getElementById('apt-search').addEventListener('input', (e) => {
       state.apartadoSearch = e.target.value;
@@ -7655,6 +9320,24 @@
     document.getElementById('apartados-table-container').addEventListener('click', async (e) => {
       const editBtn = e.target.closest('[data-edit-apt]');
       if (editBtn) return openEditRegisteredApartadoModal(editBtn.dataset.editApt);
+
+      const checkinBtn = e.target.closest('[data-checkin-apt]');
+      if (checkinBtn) return openApartadoCheckinModal(checkinBtn.dataset.checkinApt);
+
+      const photoBtn = e.target.closest('[data-photo-apt]');
+      if (photoBtn) return openApartadoImageModal(photoBtn.dataset.photoApt);
+
+      const reschedBtn = e.target.closest('[data-resched-apt]');
+      if (reschedBtn) return openApartadoRescheduleModal(reschedBtn.dataset.reschedApt);
+
+      const cancelBtn = e.target.closest('[data-cancel-apt]');
+      if (cancelBtn) return openApartadoCancelModal(cancelBtn.dataset.cancelApt);
+
+      const abonarBtn = e.target.closest('[data-abonar-apt]');
+      if (abonarBtn) return openApartadoManageModal(abonarBtn.dataset.abonarApt, { mode: 'abonar' });
+
+      const liquidarBtn = e.target.closest('[data-liquidar-apt]');
+      if (liquidarBtn) return openApartadoManageModal(liquidarBtn.dataset.liquidarApt, { mode: 'liquidar' });
 
       const manageBtn = e.target.closest('[data-manage-apt]');
       if (manageBtn) return openApartadoManageModal(manageBtn.dataset.manageApt);
@@ -8807,6 +10490,7 @@
       syncRetroactiveSaleCardUi,
       getTicketTotals,
       applyCardFeeToCartItems,
+      buildWhatsappUrl,
       buildApartadoWhatsappUrl,
       buildClientRefPhotoUrl,
       getApartadoClientFolio,
@@ -8819,6 +10503,19 @@
       getServiceDurationMinutes,
       getAvailableStartSlotsForSpecialist,
       renderApartadosTimeOptions,
+      setApartadosSubView,
+      renderApartadosTable,
+      getApartadoPrimaryDateTime,
+      openApartadoCheckinModal,
+      openApartadoImageModal,
+      openApartadoRescheduleModal,
+      openApartadoCancelModal,
+      buildApartadoDirectChatWaUrl,
+      findDisplacedSinApartadoBookings,
+      findNextAvailableSlotsForDisplacedApt,
+      buildDisplacedSinApartadoWaMessage,
+      openDisplacedSinApartadoNoticeModal,
+      getPendingDisplacedNoticesCount: () => pendingDisplacedNotices.length,
     };
   }
 

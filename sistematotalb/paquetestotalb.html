@@ -61,7 +61,8 @@
           <span class="datetime-chip tabular" id="current-datetime">--</span>
           <button type="button" class="btn btn-secondary btn-sm" id="btn-pkg-sales-view" title="Ventas de paquetes y seguimiento de pagos">🧾 Ventas</button>
           <button type="button" class="btn btn-secondary btn-sm" id="btn-pkg-cash-box" title="Caja Paquetes (toca para ver saldo y movimientos)">💰 Caja</button>
-          <button type="button" class="btn btn-secondary btn-sm" id="btn-pkg-saved-quotes" title="Buscar cotizaciones y contratos guardados por teléfono o nombre">📂 Guardadas</button>
+          <button type="button" class="btn btn-secondary btn-sm" id="btn-pkg-saved-quotes" title="Ver cotizaciones guardadas por teléfono o nombre">📂 Guardadas</button>
+          <button type="button" class="btn btn-secondary btn-sm" id="btn-pkg-contracts-view" title="Contratos firmados, folios de 5 caracteres y seguimiento de abonos">📝 Contratos</button>
           <button type="button" class="pkg-gear-btn" id="btn-pkg-config" title="Configurar paquetes, fotos y servicios adicionales">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
               <circle cx="12" cy="12" r="3" />
@@ -232,6 +233,40 @@
 
             <div id="pkg-sales-list"></div>
           </div>
+
+          <!-- VISTA 4: CONTRATOS FIRMADOS (FOLIOS 5 CARACTERES + SEGUIMIENTO DE ABONOS HASTA 100%) -->
+          <div id="pkg-contracts-view" hidden style="display:none;">
+            <div class="pkg-detail-topbar" style="margin-bottom:14px;">
+              <button type="button" class="btn btn-secondary" id="btn-pkg-contracts-back">← Volver a Cuadrícula</button>
+              <span class="badge badge-paid">📝 Contratos Firmados · Abonos hasta 100%</span>
+            </div>
+
+            <div class="pkg-sales-kpis">
+              <div class="pkg-sales-kpi">
+                <span>CONTRATOS FIRMADOS</span>
+                <strong class="tabular" id="pkg-contracts-count">0</strong>
+              </div>
+              <div class="pkg-sales-kpi is-green">
+                <span>TOTAL ABONADO</span>
+                <strong class="tabular" id="pkg-contracts-collected">$0.00</strong>
+              </div>
+              <div class="pkg-sales-kpi is-amber">
+                <span>SALDO PENDIENTE</span>
+                <strong class="tabular" id="pkg-contracts-pending">$0.00</strong>
+              </div>
+            </div>
+
+            <div class="pkg-sales-toolbar">
+              <input type="search" class="form-control" id="pkg-contracts-search" placeholder="Buscar por folio de 5 caracteres, teléfono, clienta o XV añera..." />
+              <div class="pkg-sales-filters" id="pkg-contracts-filters">
+                <button type="button" class="pkg-cfg-tab active" data-contracts-filter="all">Todos</button>
+                <button type="button" class="pkg-cfg-tab" data-contracts-filter="pending">Con saldo pendiente</button>
+                <button type="button" class="pkg-cfg-tab" data-contracts-filter="paid">Liquidados (100%)</button>
+              </div>
+            </div>
+
+            <div id="pkg-contracts-list"></div>
+          </div>
         </section>
       </main>
     </div>
@@ -338,16 +373,16 @@
     </div>
   </div>
 
-  <!-- Modal Cotizaciones y Contratos Guardados -->
+  <!-- Modal Cotizaciones Guardadas -->
   <div class="modal-backdrop" id="pkg-saved-modal" role="dialog" aria-modal="true">
     <div class="modal-card modal-lg">
       <div class="modal-header">
-        <h3>📂 Cotizaciones y Contratos Guardados</h3>
+        <h3>📂 Cotizaciones Guardadas</h3>
         <button type="button" class="modal-close" id="btn-pkg-saved-close" aria-label="Cerrar">×</button>
       </div>
       <div class="modal-body" style="max-height:74vh; overflow-y:auto;">
         <div class="form-group" style="margin-bottom:12px;">
-          <input type="search" class="form-control" id="pkg-saved-search" placeholder="Buscar por teléfono, nombre de clienta, XV añera o folio..." />
+          <input type="search" class="form-control" id="pkg-saved-search" placeholder="Buscar cotización por teléfono, nombre de clienta, XV añera o folio..." />
         </div>
         <div id="pkg-saved-list"></div>
       </div>
@@ -389,9 +424,9 @@
         </div>
       </div>
       <div class="modal-body" style="max-height:80vh; overflow-y:auto;">
-        <div class="pkg-contract-layout">
+        <div class="pkg-contract-layout" id="pkg-contract-layout">
           <div>
-            <div class="pkg-contract-form-grid">
+            <div class="pkg-contract-form-grid" id="pkg-contract-form-wrap">
               <div class="form-group" style="margin:0;">
                 <label class="form-label" for="ct-client-name">El/la cliente (Contratante)</label>
                 <input type="text" class="form-control" id="ct-client-name" />
@@ -460,7 +495,7 @@
             <div class="pkg-contract-paper" id="pkg-contract-paper"></div>
           </div>
 
-          <aside class="pkg-qr-panel">
+          <aside class="pkg-qr-panel" id="pkg-contract-qr-panel">
             <div>
               <h4 style="margin:0 0 4px; font-size:15px; font-weight:800; color:var(--accent-primary);">📱 QR para Teléfono</h4>
               <p style="margin:0; font-size:12px; color:var(--text-secondary); line-height:1.4;">
@@ -590,6 +625,27 @@
 
         <h4 style="margin:0 0 8px; font-size:13.5px; font-weight:800;">Movimientos de Caja Paquetes</h4>
         <div id="pkg-cash-moves-list"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal Comprobante / Ticket por Cada Abono -->
+  <div class="modal-backdrop" id="pkg-pay-ticket-modal" role="dialog" aria-modal="true">
+    <div class="modal-card" style="width:min(490px, 95vw); max-width:95vw;">
+      <div class="modal-header">
+        <div>
+          <h3 style="margin:0;">🎫 Comprobante de Abono</h3>
+          <span id="pkg-pay-ticket-sub" style="font-size:12px; color:var(--text-secondary);">Ticket de pago de paquete</span>
+        </div>
+        <button type="button" class="modal-close" id="btn-pay-ticket-close" aria-label="Cerrar">×</button>
+      </div>
+      <div class="modal-body" style="max-height:76vh; overflow-y:auto;">
+        <div id="pkg-pay-ticket-preview" style="border:1px solid var(--border-subtle); border-radius:16px; padding:16px; background:#fff;"></div>
+        <div style="display:flex; gap:8px; flex-wrap:wrap; justify-content:flex-end; margin-top:14px;">
+          <button type="button" class="btn btn-secondary btn-sm" id="btn-pay-ticket-png">⬇️ Descargar Ticket PNG</button>
+          <button type="button" class="btn btn-secondary btn-sm" id="btn-pay-ticket-print">🖨️ Imprimir</button>
+          <a href="#" target="_blank" rel="noopener" class="btn btn-primary btn-sm" id="btn-pay-ticket-wa" style="background:#16a34a; text-decoration:none;">💬 Enviar Comprobante WA</a>
+        </div>
       </div>
     </div>
   </div>

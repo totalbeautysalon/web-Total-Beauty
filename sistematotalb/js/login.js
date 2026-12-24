@@ -24,32 +24,6 @@
   let enteredUsername = '';
   let pendingForceUser = null;
   let pendingDownloadedPolicy = null;
-  let pendingForceTakeover = false;
-  let pendingTakeoverData = null;
-
-  function hideSessionConflictBox() {
-    pendingTakeoverData = null;
-    const box = document.getElementById('session-conflict-box');
-    const btn = document.getElementById('btn-force-takeover-session');
-    if (box) box.style.display = 'none';
-    if (btn) {
-      btn.disabled = false;
-      const span = btn.querySelector('span');
-      if (span) span.textContent = 'Cerrar sesión en la otra PC y entrar aquí';
-    }
-  }
-
-  function showSessionConflictBox(reasonText, holder) {
-    const box = document.getElementById('session-conflict-box');
-    const textEl = document.getElementById('session-conflict-text');
-    if (textEl) {
-      const devLabel = holder && holder.deviceLabel ? ` (${holder.deviceLabel})` : '';
-      textEl.textContent = `${reasonText || `Este usuario ya tiene una sesión activa en otro equipo${devLabel}.`} Puedes cerrarla automáticamente allá y abrirla aquí.`;
-    }
-    if (box) {
-      box.style.display = 'block';
-    }
-  }
 
   function spawnGoldParticles() {
     const container = document.getElementById('gold-particles');
@@ -147,7 +121,6 @@
     }
 
     enteredUsername = val;
-    hideSessionConflictBox();
     errorUser.textContent = '';
     chipUsername.textContent = val;
     chipAvatar.textContent = val.charAt(0).toUpperCase();
@@ -215,7 +188,6 @@
     }
 
     errorPass.textContent = '';
-    hideSessionConflictBox();
     startThreeSecondValidation(passVal);
   }
 
@@ -274,7 +246,10 @@
     }, 2000);
 
     setTimeout(async () => {
-      const downloadedPolicy = await policyPromise;
+      const downloadedPolicy = await Promise.race([
+        policyPromise,
+        new Promise((resolve) => setTimeout(() => resolve(null), 300)),
+      ]);
       let result = verifyCredentials(enteredUsername, passVal);
       const needsCloudUserVerify =
         (!result.ok && (result.reason === 'Usuario o contraseña incorrectos.' || result.reason.startsWith('No hay usuarios configurados'))) ||
@@ -284,7 +259,10 @@
         window.TBFirebaseSync &&
         typeof window.TBFirebaseSync.refreshUsersFromCloud === 'function'
       ) {
-        await window.TBFirebaseSync.refreshUsersFromCloud().catch(() => false);
+        await Promise.race([
+          window.TBFirebaseSync.refreshUsersFromCloud().catch(() => false),
+          new Promise((resolve) => setTimeout(() => resolve(false), 2500)),
+        ]);
         result = verifyCredentials(enteredUsername, passVal);
       }
       if (!result.ok) {
@@ -300,48 +278,8 @@
       const deviceId = window.TBSessionManager && typeof window.TBSessionManager.getDeviceId === 'function'
         ? window.TBSessionManager.getDeviceId()
         : undefined;
-      const expiresAtMs = window.TBSessionManager && typeof window.TBSessionManager.computeNextElevenPmMs === 'function'
-        ? window.TBSessionManager.computeNextElevenPmMs(new Date())
-        : (Date.now() + 12 * 3600 * 1000);
 
       const mustChange = passVal === DEFAULT_TEMP_PASSWORD || Boolean(result.user.mustChangePassword);
-
-      let claimedDeviceId = deviceId;
-
-      // Verificar sesión única por computadora en Firestore
-      if (window.TBFirebaseSync) {
-        statusText.textContent = 'Verificando sesión única por equipo...';
-        const lockCheck = mustChange
-          ? (typeof window.TBFirebaseSync.checkUserDeviceSessionAvailable === 'function'
-              ? await window.TBFirebaseSync.checkUserDeviceSessionAvailable(result.user.username, deviceId)
-              : { ok: true })
-          : (typeof window.TBFirebaseSync.claimUserDeviceSession === 'function'
-              ? await window.TBFirebaseSync.claimUserDeviceSession({
-                  username: result.user.username,
-                  name: result.user.name,
-                  role: result.user.role,
-                  deviceId,
-                  expiresAtMs,
-                })
-              : { ok: true });
-        if (lockCheck && lockCheck.deviceId) {
-          claimedDeviceId = lockCheck.deviceId;
-        }
-
-        if (!lockCheck.ok) {
-          fill.classList.remove('running');
-          showView('pass');
-          pendingTakeoverData = {
-            user: result.user,
-            policy: downloadedPolicy,
-            mustChange,
-            holder: lockCheck.holder || null,
-          };
-          errorPass.textContent = lockCheck.reason || 'Este usuario ya inició sesión en otra computadora.';
-          showSessionConflictBox(errorPass.textContent, lockCheck.holder);
-          return;
-        }
-      }
 
       if (mustChange) {
         fill.classList.remove('running');
@@ -358,7 +296,7 @@
       crest.classList.add('done');
       statusText.textContent = '¡Acceso confirmado!';
       timerText.textContent = 'Listo';
-      completeLoginRedirect(result.user, downloadedPolicy, claimedDeviceId);
+      completeLoginRedirect(result.user, downloadedPolicy, deviceId);
     }, 3000);
   }
 
@@ -402,29 +340,9 @@
     if (forceBtnSpan) forceBtnSpan.textContent = 'Guardando contraseña...';
 
     try {
-      let claimedDevId = window.TBSessionManager && typeof window.TBSessionManager.getDeviceId === 'function'
+      const claimedDevId = window.TBSessionManager && typeof window.TBSessionManager.getDeviceId === 'function'
         ? window.TBSessionManager.getDeviceId()
         : undefined;
-      if (window.TBFirebaseSync && typeof window.TBFirebaseSync.claimUserDeviceSession === 'function') {
-        const deviceId = claimedDevId;
-        const expiresAtMs = window.TBSessionManager && typeof window.TBSessionManager.computeNextElevenPmMs === 'function'
-          ? window.TBSessionManager.computeNextElevenPmMs(new Date())
-          : (Date.now() + 12 * 3600 * 1000);
-        const claim = await window.TBFirebaseSync.claimUserDeviceSession({
-          username: pendingForceUser.username,
-          name: pendingForceUser.name,
-          role: pendingForceUser.role,
-          deviceId,
-          expiresAtMs,
-          forceTakeover: pendingForceTakeover,
-        });
-        if (claim && claim.deviceId) claimedDevId = claim.deviceId;
-        if (!claim.ok) {
-          errorForcePass.textContent = claim.reason || 'Este usuario ya inició sesión en otra computadora.';
-          return;
-        }
-      }
-      pendingForceTakeover = false;
 
       const newHash = hashCredential(newPass);
       const passwordUpdatedAt = new Date().toISOString();
@@ -476,67 +394,12 @@
     views.user.addEventListener('submit', handleUserSubmit);
 
     document.getElementById('btn-pass-back').addEventListener('click', () => {
-      hideSessionConflictBox();
       goToUserStep();
     });
     document.getElementById('btn-change-user').addEventListener('click', () => {
-      hideSessionConflictBox();
       goToUserStep();
     });
     views.pass.addEventListener('submit', handlePassSubmit);
-
-    const takeoverBtn = document.getElementById('btn-force-takeover-session');
-    if (takeoverBtn) {
-      takeoverBtn.addEventListener('click', async () => {
-        if (!pendingTakeoverData || !pendingTakeoverData.user) return;
-        const { user, policy, mustChange } = pendingTakeoverData;
-        if (mustChange) {
-          pendingForceUser = user;
-          pendingDownloadedPolicy = policy;
-          pendingForceTakeover = true;
-          hideSessionConflictBox();
-          forceNewPassInput.value = '';
-          forceConfirmPassInput.value = '';
-          errorForcePass.textContent = '';
-          showView('forcePass');
-          setTimeout(() => forceNewPassInput.focus(), 80);
-          return;
-        }
-
-        takeoverBtn.disabled = true;
-        const btnSpan = takeoverBtn.querySelector('span');
-        if (btnSpan) btnSpan.textContent = 'Cerrando sesión en la otra PC...';
-
-        let takeoverDevId = window.TBSessionManager && typeof window.TBSessionManager.getDeviceId === 'function'
-          ? window.TBSessionManager.getDeviceId()
-          : undefined;
-        if (window.TBFirebaseSync && typeof window.TBFirebaseSync.claimUserDeviceSession === 'function') {
-          const deviceId = takeoverDevId;
-          const expiresAtMs = window.TBSessionManager && typeof window.TBSessionManager.computeNextElevenPmMs === 'function'
-            ? window.TBSessionManager.computeNextElevenPmMs(new Date())
-            : (Date.now() + 12 * 3600 * 1000);
-          const res = await window.TBFirebaseSync.claimUserDeviceSession({
-            username: user.username,
-            name: user.name,
-            role: user.role,
-            deviceId,
-            expiresAtMs,
-            forceTakeover: true,
-          });
-          if (res && res.deviceId) takeoverDevId = res.deviceId;
-          if (!res.ok) {
-            takeoverBtn.disabled = false;
-            if (btnSpan) btnSpan.textContent = 'Cerrar sesión en la otra PC y entrar aquí';
-            errorPass.textContent = res.reason || 'No se pudo cerrar la sesión anterior. Intenta de nuevo.';
-            return;
-          }
-        }
-
-        errorPass.textContent = '';
-        hideSessionConflictBox();
-        completeLoginRedirect(user, policy, takeoverDevId);
-      });
-    }
 
     document.getElementById('btn-toggle-pass').addEventListener('click', () => {
       const isPassword = passInput.type === 'password';
@@ -560,7 +423,6 @@
 
     passInput.addEventListener('input', () => {
       if (errorPass.textContent) errorPass.textContent = '';
-      hideSessionConflictBox();
       pulseInputWrap(passInput);
     });
 
@@ -601,10 +463,6 @@
   bindEvents();
   restoreLoginDraft();
   const loginParams = new URLSearchParams(window.location.search);
-  if (loginParams.get('kicked') === '1') {
-    showView('user');
-    errorUser.textContent = 'Tu sesión anterior se cerró en otro equipo.';
-  }
   const absentNoticeBox = document.getElementById('absent-accounts-notice');
   if (absentNoticeBox) {
     try {

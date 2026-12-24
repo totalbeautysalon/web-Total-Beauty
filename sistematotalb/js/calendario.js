@@ -30,6 +30,7 @@
     viewMonthDate: new Date(new Date().getFullYear(), new Date().getMonth(), 1),
     scopeMode: 'day', // 'day' | 'upcoming'
     typeFilter: window.__TB_CAL_EMBEDDED ? 'apartado' : 'all', // 'all' | 'apartado' | 'retoque' | 'evento'
+    showCompleted: false,
     searchQuery: '',
     mobileTab: 'agenda', // 'agenda' | 'month'
     highlightFolio: null,
@@ -229,6 +230,40 @@
     }
   }
 
+  function mergeLocalCompletedApartados(cloudDocs) {
+    try {
+      const localApts = safeParse(localStorage.getItem(STORAGE_KEYS.apartados), []);
+      const localSales = safeParse(localStorage.getItem(STORAGE_KEYS.sales), []);
+      const localWriteTs = Number(localStorage.getItem(`tb_local_write_ts:${STORAGE_KEYS.apartados}`) || 0);
+      const localProtected = Number.isFinite(localWriteTs) && localWriteTs > 0 && (Date.now() - localWriteTs) < 15000;
+      if (!Array.isArray(localApts) || localApts.length === 0) return cloudDocs;
+
+      const localById = new Map();
+      localApts.forEach((a) => {
+        if (a && a.id != null) localById.set(String(a.id), a);
+      });
+      const hasSaleForApt = (apt) => Array.isArray(localSales) && localSales.some(
+        (s) => s && ((apt.saleFolio != null && Number(s.folio) === Number(apt.saleFolio)) || (apt.folio != null && Number(s.fromApartadoFolio) === Number(apt.folio)))
+      );
+
+      return cloudDocs.map((cloudItem) => {
+        if (!cloudItem || cloudItem.id == null) return cloudItem;
+        const localItem = localById.get(String(cloudItem.id));
+        if (!localItem) return cloudItem;
+        const localDone = localItem.status === 'completed' && cloudItem.status !== 'completed' && (localProtected || hasSaleForApt(localItem));
+        const localPayLen = Array.isArray(localItem.payments) ? localItem.payments.length : 0;
+        const cloudPayLen = Array.isArray(cloudItem.payments) ? cloudItem.payments.length : 0;
+        const localRicher = localProtected && (localPayLen > cloudPayLen || Number(localItem.paidTotal || 0) > Number(cloudItem.paidTotal || 0) + 0.009 || (localItem.arrived && !cloudItem.arrived));
+        if (localDone || localRicher) {
+          return localItem;
+        }
+        return cloudItem;
+      });
+    } catch {
+      return cloudDocs;
+    }
+  }
+
   function applyFirestoreSnapshot(colKey, targetProp, snap, sortFn) {
     const rows = [];
     snap.forEach((doc) => {
@@ -236,7 +271,10 @@
       if (unwrapped) rows.push(unwrapped);
     });
     rows.sort((a, b) => a.orderIndex - b.orderIndex);
-    const docs = rows.map((r) => r.item);
+    let docs = rows.map((r) => r.item);
+    if (colKey === STORAGE_KEYS.apartados) {
+      docs = mergeLocalCompletedApartados(docs);
+    }
     if (sortFn) docs.sort(sortFn);
 
     const fromCache = Boolean(snap.metadata && snap.metadata.fromCache);
@@ -571,10 +609,14 @@
       return assigned;
     };
 
+    const isApartadoWithoutDeposit = (apt) =>
+      Boolean(apt && (apt.withoutApartado || (Number(apt.paidTotal || 0) <= 0 && String(apt.status || 'scheduled') !== 'completed' && String(apt.status || 'scheduled') !== 'cancelled')));
+
     // 1. Apartados y Citas (tb_pv_apartados)
     (Array.isArray(state.apartados) ? state.apartados : []).forEach((apt) => {
       if (!apt) return;
       const aptClientFolio = getOrAssignFolio(apt, () => { dirtyApartados = true; });
+      const withoutApartado = isApartadoWithoutDeposit(apt);
       const items = Array.isArray(apt.items) && apt.items.length > 0
         ? apt.items
         : (apt.appointmentDate ? [{ name: 'Cita Apartado', date: apt.appointmentDate, time: apt.appointmentTime || '10:00', stationName: 'Salón' }] : []);
@@ -601,10 +643,16 @@
           stationName: item.stationName || 'Salón',
           status,
           arrived: Boolean(apt.arrived) || status === 'arrived' || status === 'completed',
+          serviceStarted: Boolean(apt.serviceStarted),
+          serviceFinished: Boolean(apt.serviceFinished),
+          settledArrived: Boolean(apt.settledArrived || status === 'completed'),
+          withoutApartado,
           rescheduledCount: Array.isArray(apt.rescheduleHistory) ? apt.rescheduleHistory.length : (apt.rescheduledAt ? 1 : 0),
           note: item.rescheduleNote || apt.rescheduleNote || '',
           serviceCost: roundMoney(Number(apt.totalSale || 0)),
-          moneySummary: `Total ${formatMoney(apt.totalSale)} · Abono ${formatMoney(apt.paidTotal)} · Resta ${formatMoney(apt.remaining)}`,
+          moneySummary: withoutApartado
+            ? `Total ${formatMoney(apt.totalSale)} · Sin apartado ($0.00) · Resta ${formatMoney(apt.remaining)}`
+            : `Total ${formatMoney(apt.totalSale)} · Abono ${formatMoney(apt.paidTotal)} · Resta ${formatMoney(apt.remaining)}`,
           currentStateImage: String((item && item.currentStateImage) || apt.currentStateImage || ''),
           currentStateImageAt: String((item && item.currentStateImageAt) || apt.currentStateImageAt || ''),
           referenceImage: String((item && item.referenceImage) || apt.referenceImage || ''),
@@ -639,6 +687,9 @@
         stationName: ret.stationName || 'Seguimiento Retoque',
         status: ret.status || 'pending',
         arrived: ret.status === 'arrived' || ret.status === 'completed',
+        serviceStarted: Boolean(ret.serviceStarted),
+        serviceFinished: Boolean(ret.serviceFinished),
+        settledArrived: Boolean(ret.settledArrived || ret.status === 'completed'),
         rescheduledCount: Array.isArray(ret.rescheduleHistory) ? ret.rescheduleHistory.length : (ret.rescheduledAt ? 1 : 0),
         note: ret.notes || '',
         serviceCost: 0,
@@ -672,6 +723,9 @@
         stationName: ev.stationName || 'Salón',
         status: ev.status || 'confirmed',
         arrived: Boolean(ev.arrived) || ev.status === 'arrived' || ev.status === 'completed',
+        serviceStarted: Boolean(ev.serviceStarted),
+        serviceFinished: Boolean(ev.serviceFinished),
+        settledArrived: Boolean(ev.settledArrived || ev.status === 'completed'),
         rescheduledCount: Array.isArray(ev.rescheduleHistory) ? ev.rescheduleHistory.length : (ev.rescheduledAt ? 1 : 0),
         note: ev.notes || '',
         serviceCost: roundMoney(Number(ev.totalSale || ev.servicePrice || 0)),
@@ -684,7 +738,11 @@
       });
     });
 
-    if (dirtyApartados) saveCollectionLocal(STORAGE_KEYS.apartados, state.apartados);
+    if (dirtyApartados) {
+      const mergedForSave = mergeLocalCompletedApartados(state.apartados);
+      state.apartados = mergedForSave;
+      saveCollectionLocal(STORAGE_KEYS.apartados, mergedForSave);
+    }
     if (dirtyRetoques) saveCollectionLocal(STORAGE_KEYS.retoques, state.retoques);
     if (dirtyEvents) saveCollectionLocal(STORAGE_KEYS.events, state.events);
 
@@ -825,8 +883,21 @@
     if (kResch) kResch.textContent = String(rescheduledCount);
 
     const q = state.searchQuery.trim().toLowerCase();
-    let filtered = entries.filter((e) => {
-      if (state.typeFilter !== 'all' && e.kind !== state.typeFilter) return false;
+    const isEntryDone = (e) => Boolean(
+      e && (e.status === 'completed' || e.serviceFinished || (e.rawRecord && (e.rawRecord.status === 'completed' || e.rawRecord.serviceFinished)))
+    );
+    const isEntrySettledAndArrived = (e) => {
+      if (!e || e.status === 'cancelled' || !e.arrived) return false;
+      if (e.status === 'completed' || e.settledArrived) return true;
+      const raw = e.rawRecord;
+      if (raw && (raw.status === 'completed' || raw.settledArrived)) return true;
+      if (e.kind === 'apartado' && raw && Number(raw.remaining ?? 1) <= 0.009 && Boolean(raw.arrived)) return true;
+      return false;
+    };
+
+    const baseFiltered = entries.filter((e) => {
+      const isCancelledApartado = e.kind === 'evento' && e.rawRecord && e.rawRecord.cancelledFromApartado;
+      if (state.typeFilter !== 'all' && e.kind !== state.typeFilter && !(state.typeFilter === 'apartado' && isCancelledApartado)) return false;
       if (q) {
         const hay = `${e.client} ${e.phone} ${e.folioLabel} ${e.serviceTitle} ${e.stationName}`.toLowerCase();
         if (!hay.includes(q)) return false;
@@ -836,6 +907,17 @@
       }
       return e.date >= todayKey;
     });
+
+    const doneCount = baseFiltered.filter(isEntryDone).length;
+    const toggleDoneBtn = document.getElementById('btn-toggle-completed');
+    if (toggleDoneBtn) {
+      toggleDoneBtn.textContent = state.showCompleted
+        ? `🙈 Ocultar realizadas (${doneCount})`
+        : `👁️ Ver realizadas (${doneCount})`;
+      if (toggleDoneBtn.classList) toggleDoneBtn.classList.toggle('active', Boolean(state.showCompleted));
+    }
+
+    const filtered = state.showCompleted ? baseFiltered : baseFiltered.filter((e) => !isEntryDone(e));
 
     if (headingEl) {
       headingEl.textContent = state.scopeMode === 'day'
@@ -865,32 +947,33 @@
       const statusDone = e.status === 'completed';
       const isCancelled = e.status === 'cancelled';
       const isArrived = Boolean(e.arrived || e.status === 'arrived');
+      const isServiceStarted = Boolean(e.serviceStarted || (e.rawRecord && e.rawRecord.serviceStarted));
+      const isServiceFinished = Boolean(e.serviceFinished || (e.rawRecord && e.rawRecord.serviceFinished));
+      const isSettledArrived = isEntrySettledAndArrived(e);
       const isRescheduled = e.rescheduledCount > 0;
       const isHardLocked = isCancelled || isArrived;
       const isHighlighted = state.highlightFolio != null && Number(e.folio) === Number(state.highlightFolio);
 
       const stamps = [];
-      if (isCancelled) stamps.push('<span class="cal-event-stamp">CANCELADA</span>');
-      else {
-        if (isArrived) stamps.push('<span class="cal-event-stamp">YA ASISTIÓ</span>');
+      if (isCancelled) {
+        stamps.push('<span class="cal-event-stamp">CANCELADA</span>');
+      } else {
+        if (isSettledArrived) {
+          stamps.push('<span class="cal-event-stamp">YA ASISTIÓ</span>');
+        } else if (isServiceFinished) {
+          stamps.push('<span class="cal-event-stamp">SERVICIO FINALIZADO</span>');
+        } else if (isServiceStarted) {
+          stamps.push('<span class="cal-event-stamp">SERVICIO INICIADO</span>');
+        } else if (isArrived) {
+          stamps.push('<span class="cal-event-stamp">ENTRADA REGISTRADA</span>');
+        }
         if (isRescheduled) stamps.push('<span class="cal-event-stamp">REAGENDADA</span>');
       }
       const stampsHtml = stamps.length ? `<div class="cal-stamp-layer" aria-label="Estado de cita">${stamps.join('')}</div>` : '';
 
       const waDigits = normalizeWhatsappNumber(e.phone);
       const waMsg = e.kind === 'apartado'
-        ? [
-            `¡Hola ${e.client}! ✨ Tu cita en *Total Beauty* ha sido confirmada.`,
-            `📅 *Día:* ${formatDateDMYFromKey(e.date)}`,
-            `🕒 *Hora:* ${formatTime12hStr(e.time)}`,
-            `💅 *Servicio:* ${e.serviceTitle}`,
-            `🔖 *Folio de tu cita:* ${e.clientFolio || e.folioLabel}`,
-            ``,
-            `📸 Por favor sube *2 fotos* (estado actual y foto de referencia) usando tu folio *${e.clientFolio || e.folioLabel}* aquí:`,
-            `👉 ${buildReferenceUploadUrl(e)}`,
-            ``,
-            `📋 *Política de citas:* ${buildPublicPolicyUrl()}`,
-          ].join('\n')
+        ? buildApartadoConfirmWaMsg(e)
         : `¡Hola ${e.client}! Te recordamos tu cita en Total Beauty el día ${formatDateDMYFromKey(e.date)} a las ${formatTime12hStr(e.time)} (${e.serviceTitle}). ¡Te esperamos!`;
       const waHref = waDigits ? `https://wa.me/${waDigits}?text=${encodeURIComponent(waMsg)}` : '';
       const hasAnyPhoto = Boolean(e.referenceImage || e.currentStateImage);
@@ -904,6 +987,7 @@
                 📅 ${escapeHtml(formatDateDMYFromKey(e.date))} · 🕒 ${escapeHtml(formatTime12hStr(e.time))}
               </span>
               <span class="cal-type-pill ${kindPillCls}">${kindLabel}</span>
+              ${e.withoutApartado && !isCancelled ? '<span class="cal-type-pill" style="background:#fef2f2; color:#b91c1c; border:1px solid #fecaca;">Probable asistencia · Sin Apartado · Lugar no asegurado</span>' : ''}
               ${isRescheduled ? '<span class="cal-type-pill pill-resched">Reagendada</span>' : ''}
             </div>
             <span style="font-size:11.5px; font-weight:700; color:var(--cal-muted);">${escapeHtml(e.folioLabel)}</span>
@@ -942,28 +1026,17 @@
           </div>
 
           <div class="cal-event-actions">
-            ${!isHardLocked
-              ? `<button type="button" class="cal-btn cal-btn-entry" data-mark-arrival-uid="${escapeHtml(e.uid)}">✓ Marcar Entrada</button>`
-              : `<button type="button" class="cal-btn cal-btn-entry is-disabled" disabled aria-disabled="true" title="No disponible: cita ya asistida o cancelada">${isArrived ? '✓ Entrada Registrada' : '✓ Marcar Entrada'}</button>`}
-            ${!isCancelled || hasAnyPhoto
-              ? `<button type="button" class="cal-btn" data-ref-qr-uid="${escapeHtml(e.uid)}">${hasAnyPhoto ? '🖼️ Ver Imagen' : '📷 Subir Imagen QR'}</button>`
-              : ''}
-            ${!isHardLocked
-              ? `<button type="button" class="cal-btn cal-btn-primary" data-reschedule-uid="${escapeHtml(e.uid)}">📅 Reagendar</button>`
-              : '<button type="button" class="cal-btn cal-btn-primary is-disabled" disabled aria-disabled="true" title="No disponible: cita ya asistida o cancelada">📅 Reagendar</button>'}
-            ${e.kind === 'apartado' && !isCancelled
-              ? `<button type="button" class="cal-btn" data-share-apt-uid="${escapeHtml(e.uid)}" title="Enviar bloque de apartado por WhatsApp">📲 Bloque WA</button>`
-              : ''}
-            ${waHref
-              ? (!isHardLocked
-                  ? `<a href="${escapeHtml(waHref)}" target="_blank" rel="noopener" class="cal-btn cal-btn-wa">💬 WhatsApp</a>`
-                  : '<button type="button" class="cal-btn cal-btn-wa is-disabled" disabled aria-disabled="true" title="No disponible: cita ya asistida o cancelada">💬 WhatsApp</button>')
-              : ''}
-            ${!isHardLocked
-              ? `<button type="button" class="cal-btn cal-btn-danger-outline" data-cancel-uid="${escapeHtml(e.uid)}">Cancelar</button>`
-              : '<button type="button" class="cal-btn cal-btn-danger-outline is-disabled" disabled aria-disabled="true" title="No disponible: cita ya asistida o cancelada">Cancelar</button>'}
-            ${e.kind === 'evento' && !isCancelled ? `<button type="button" class="cal-btn" data-toggle-evt="${escapeHtml(e.sourceId)}">${statusDone ? 'Reabrir' : '✓ Completar'}</button>` : ''}
-            ${e.kind === 'evento' ? `<button type="button" class="cal-btn" style="color:#b91c1c;" data-delete-evt="${escapeHtml(e.sourceId)}">Eliminar</button>` : ''}
+            ${isCancelled
+              ? '<button type="button" class="cal-btn cal-btn-entry is-disabled" disabled aria-disabled="true">Cancelada</button>'
+              : (isSettledArrived
+                  ? '<button type="button" class="cal-btn cal-btn-entry is-disabled" disabled aria-disabled="true">✓ Ya Asistió</button>'
+                  : (!isArrived
+                      ? `<button type="button" class="cal-btn cal-btn-entry" data-mark-arrival-uid="${escapeHtml(e.uid)}">✓ Marcar Entrada</button>`
+                      : (!isServiceStarted && !isServiceFinished
+                          ? `<button type="button" class="cal-btn cal-btn-entry is-disabled" disabled aria-disabled="true">✓ Entrada Registrada</button><button type="button" class="cal-btn cal-btn-primary" data-start-service-uid="${escapeHtml(e.uid)}">▶ Iniciar Servicio</button>`
+                          : (!isServiceFinished
+                              ? `<button type="button" class="cal-btn cal-btn-primary is-disabled" disabled aria-disabled="true">▶ Servicio Iniciado</button><button type="button" class="cal-btn cal-btn-entry" data-finish-service-uid="${escapeHtml(e.uid)}">✔ Finalizar Servicio</button>`
+                              : '<button type="button" class="cal-btn cal-btn-entry is-disabled" disabled aria-disabled="true">✔ Servicio Finalizado</button>'))))}
           </div>
         </article>
       `;
@@ -1789,6 +1862,63 @@
     return newSale;
   }
 
+  function syncArrivalForgotUi() {
+    const evResult = state.activeArrivalEval;
+    if (!evResult) return;
+
+    const bannerEl = document.getElementById('arrival-rule-banner');
+    const forgotBoxEl = document.getElementById('arrival-forgot-box');
+    const forgotChkEl = document.getElementById('arrival-forgot-checkin');
+    const penFieldsEl = document.getElementById('arrival-penalty-fields');
+    const penAmtEl = document.getElementById('arrival-penalty-amount');
+    const btnConfirm = document.getElementById('btn-arrival-confirm');
+    const btnResched = document.getElementById('btn-arrival-reschedule');
+
+    const hasPenaltyTier = evResult.tier === 'late_15' || evResult.tier === 'must_reschedule_17';
+    if (forgotBoxEl) forgotBoxEl.hidden = !hasPenaltyTier;
+
+    const forgotChecked = Boolean(hasPenaltyTier && forgotChkEl && forgotChkEl.checked);
+    if (forgotChecked) {
+      if (bannerEl) {
+        bannerEl.className = 'cal-arrival-banner ok';
+        bannerEl.innerHTML = '<strong>Sí acudió · Registro tardío sin penalización</strong><p style="margin:4px 0 0;">Se marcará como asistida sin cobrar penalización porque se olvidó registrar la entrada a tiempo.</p>';
+      }
+      if (penFieldsEl) penFieldsEl.hidden = true;
+      if (penAmtEl) {
+        penAmtEl.min = '0';
+        penAmtEl.value = '0';
+      }
+      if (btnConfirm) {
+        btnConfirm.hidden = false;
+        btnConfirm.textContent = '✓ Marcar como Acudió (Sin Penalización)';
+      }
+      if (btnResched) btnResched.hidden = true;
+      return;
+    }
+
+    if (bannerEl) {
+      bannerEl.className = 'cal-arrival-banner';
+      if (evResult.tier === 'on_time' || evResult.tier === 'policy_not_active') bannerEl.classList.add('ok');
+      else if (evResult.tier === 'late_15') bannerEl.classList.add('warn-15');
+      else bannerEl.classList.add('late-17');
+      bannerEl.innerHTML = `<strong>${escapeHtml(evResult.ruleTitle)}</strong><p style="margin:4px 0 0;">${escapeHtml(evResult.ruleDesc)}</p>`;
+    }
+    if (penFieldsEl) {
+      penFieldsEl.hidden = evResult.tier !== 'late_15';
+    }
+    if (penAmtEl) {
+      penAmtEl.min = evResult.tier === 'late_15' ? evResult.minPenalty.toFixed(2) : '0';
+      penAmtEl.value = evResult.tier === 'late_15' ? evResult.minPenalty.toFixed(2) : '0';
+    }
+    if (btnConfirm) {
+      btnConfirm.hidden = evResult.tier === 'must_reschedule_17';
+      btnConfirm.textContent = evResult.tier === 'late_15' ? '✓ Cobrar 15% y Marcar Entrada' : '✓ Confirmar Entrada';
+    }
+    if (btnResched) {
+      btnResched.hidden = evResult.tier !== 'must_reschedule_17';
+    }
+  }
+
   function openMarkArrivalModal(uid, overrideNowDate) {
     const entry = buildUnifiedEntries().find((e) => e.uid === uid);
     if (!entry || entry.status === 'cancelled' || entry.arrived || entry.status === 'arrived') return;
@@ -1802,12 +1932,8 @@
     const schedEl = document.getElementById('arrival-sched-time');
     const nowEl = document.getElementById('arrival-now-time');
     const delayEl = document.getElementById('arrival-delay-label');
-    const bannerEl = document.getElementById('arrival-rule-banner');
-    const penFieldsEl = document.getElementById('arrival-penalty-fields');
-    const penAmtEl = document.getElementById('arrival-penalty-amount');
+    const forgotChkEl = document.getElementById('arrival-forgot-checkin');
     const penMethodEl = document.getElementById('arrival-penalty-method');
-    const btnConfirm = document.getElementById('btn-arrival-confirm');
-    const btnResched = document.getElementById('btn-arrival-reschedule');
 
     const nowHHMM = `${String(nowDate.getHours()).padStart(2, '0')}:${String(nowDate.getMinutes()).padStart(2, '0')}`;
     if (subEl) subEl.textContent = `${entry.client} · ${entry.serviceTitle}`;
@@ -1816,31 +1942,10 @@
     if (delayEl) {
       delayEl.textContent = evResult.delayMinutes > 0 ? `+${evResult.delayMinutes} min` : 'A tiempo (0 min)';
     }
-
-    if (bannerEl) {
-      bannerEl.className = 'cal-arrival-banner';
-      if (evResult.tier === 'on_time' || evResult.tier === 'policy_not_active') bannerEl.classList.add('ok');
-      else if (evResult.tier === 'late_15') bannerEl.classList.add('warn-15');
-      else bannerEl.classList.add('late-17');
-      bannerEl.innerHTML = `<strong>${escapeHtml(evResult.ruleTitle)}</strong><p style="margin:4px 0 0;">${escapeHtml(evResult.ruleDesc)}</p>`;
-    }
-
-    if (penFieldsEl) {
-      penFieldsEl.hidden = evResult.tier !== 'late_15';
-    }
-    if (penAmtEl) {
-      penAmtEl.min = evResult.tier === 'late_15' ? evResult.minPenalty.toFixed(2) : '0';
-      penAmtEl.value = evResult.tier === 'late_15' ? evResult.minPenalty.toFixed(2) : '0';
-    }
+    if (forgotChkEl) forgotChkEl.checked = false;
     if (penMethodEl) penMethodEl.value = 'Efectivo';
 
-    if (btnConfirm) {
-      btnConfirm.hidden = evResult.tier === 'must_reschedule_17';
-      btnConfirm.textContent = evResult.tier === 'late_15' ? '✓ Cobrar 15% y Marcar Entrada' : '✓ Confirmar Entrada';
-    }
-    if (btnResched) {
-      btnResched.hidden = evResult.tier !== 'must_reschedule_17';
-    }
+    syncArrivalForgotUi();
 
     const modal = document.getElementById('modal-mark-arrival');
     if (modal) modal.classList.add('open');
@@ -1851,7 +1956,10 @@
     const evResult = state.activeArrivalEval;
     if (!entry || !evResult) return;
 
-    if (evResult.tier === 'must_reschedule_17') {
+    const forgotChkEl = document.getElementById('arrival-forgot-checkin');
+    const forgotCheckinNoPenalty = Boolean(forgotChkEl && forgotChkEl.checked);
+
+    if (!forgotCheckinNoPenalty && evResult.tier === 'must_reschedule_17') {
       const m = document.getElementById('modal-mark-arrival');
       if (m) m.classList.remove('open');
       openRescheduleModal(entry.uid, { fromLateOver15: true, delayMinutes: evResult.delayMinutes, nowDate: evResult.nowDate });
@@ -1860,7 +1968,7 @@
 
     let penaltyAmount = 0;
     let penaltyMethod = 'Efectivo';
-    if (evResult.tier === 'late_15') {
+    if (!forgotCheckinNoPenalty && evResult.tier === 'late_15') {
       const amtEl = document.getElementById('arrival-penalty-amount');
       const methodEl = document.getElementById('arrival-penalty-method');
       penaltyAmount = roundMoney(amtEl ? amtEl.value : evResult.minPenalty);
@@ -1889,6 +1997,7 @@
           arrivalDelayMinutes: evResult.delayMinutes,
           arrivalPenaltyAmount: penaltyAmount,
           arrivalPenaltyMethod: penaltyAmount > 0 ? penaltyMethod : '',
+          forgotCheckinNoPenalty,
         };
         state.apartados[idx] = apt;
         saveCollectionLocal(STORAGE_KEYS.apartados, state.apartados);
@@ -1904,6 +2013,7 @@
           arrivedAt: nowIso,
           arrivalDelayMinutes: evResult.delayMinutes,
           arrivalPenaltyAmount: penaltyAmount,
+          forgotCheckinNoPenalty,
         };
         state.retoques[idx] = ret;
         saveCollectionLocal(STORAGE_KEYS.retoques, state.retoques);
@@ -1919,6 +2029,7 @@
           arrivedAt: nowIso,
           arrivalDelayMinutes: evResult.delayMinutes,
           arrivalPenaltyAmount: penaltyAmount,
+          forgotCheckinNoPenalty,
         };
         state.events[idx] = ev;
         saveCollectionLocal(STORAGE_KEYS.events, state.events);
@@ -1934,8 +2045,67 @@
     showToast(
       penaltyAmount > 0
         ? `✓ Entrada registrada · Penalización 15% (${formatMoney(penaltyAmount)}) en Ventas del Día.`
-        : '✓ Entrada marcada en recepción sin penalización.'
+        : (forgotCheckinNoPenalty
+            ? '✓ Asistencia registrada (sí acudió, sin penalización).'
+            : '✓ Entrada marcada en recepción sin penalización.')
     );
+  }
+
+  async function updateServiceLifecycle(uid, stage) {
+    const entry = buildUnifiedEntries().find((e) => e.uid === uid);
+    if (!entry || entry.status === 'cancelled') return;
+    if (!entry.arrived) {
+      showToast('Primero registra la entrada de la clienta.');
+      return;
+    }
+    const nowIso = new Date().toISOString();
+    const patch = stage === 'start'
+      ? { serviceStarted: true, serviceStartedAt: nowIso, updatedAt: nowIso }
+      : { serviceStarted: true, serviceFinished: true, serviceFinishedAt: nowIso, updatedAt: nowIso };
+
+    const markLocalGuard = (colKey) => {
+      try { localStorage.setItem(`tb_local_write_ts:${colKey}`, String(Date.now())); } catch { /* ignore */ }
+    };
+
+    if (entry.kind === 'apartado') {
+      const idx = state.apartados.findIndex((a) => String(a.id) === String(entry.sourceId));
+      if (idx !== -1) {
+        const apt = { ...state.apartados[idx], ...patch };
+        state.apartados[idx] = apt;
+        markLocalGuard(STORAGE_KEYS.apartados);
+        saveCollectionLocal(STORAGE_KEYS.apartados, state.apartados);
+        await pushDocToFirestore(STORAGE_KEYS.apartados, apt, idx);
+      }
+    } else if (entry.kind === 'retoque') {
+      const idx = state.retoques.findIndex((r) => String(r.id) === String(entry.sourceId));
+      if (idx !== -1) {
+        const ret = { ...state.retoques[idx], ...patch };
+        state.retoques[idx] = ret;
+        markLocalGuard(STORAGE_KEYS.retoques);
+        saveCollectionLocal(STORAGE_KEYS.retoques, state.retoques);
+        await pushDocToFirestore(STORAGE_KEYS.retoques, ret, idx);
+      }
+    } else {
+      const idx = state.events.findIndex((ev) => String(ev.id) === String(entry.sourceId));
+      if (idx !== -1) {
+        const ev = { ...state.events[idx], ...patch };
+        state.events[idx] = ev;
+        markLocalGuard(STORAGE_KEYS.events);
+        saveCollectionLocal(STORAGE_KEYS.events, state.events);
+        await pushDocToFirestore(STORAGE_KEYS.events, ev, idx);
+      }
+    }
+
+    renderAll();
+    showToast(stage === 'start' ? '▶ Servicio iniciado.' : '✔ Servicio finalizado.');
+  }
+
+  function startServiceEntry(uid) {
+    return updateServiceLifecycle(uid, 'start');
+  }
+
+  function finishServiceEntry(uid) {
+    return updateServiceLifecycle(uid, 'finish');
   }
 
   function openRescheduleModal(uid, options = {}) {
@@ -2308,11 +2478,198 @@
     statusEl.textContent = `Tarjeta válida (${card.holderName || 'Cliente'}) · Saldo disponible: ${formatMoney(bal)}`;
   }
 
+  function buildApartadoConfirmWaMsg(entryOrApt) {
+    if (!entryOrApt) return '';
+    const isEntry = Boolean(entryOrApt.rawRecord || entryOrApt.uid);
+    const apt = isEntry ? (entryOrApt.rawRecord || {}) : entryOrApt;
+    const firstItem = Array.isArray(apt.items) && apt.items[0] ? apt.items[0] : {};
+    const dateKey = isEntry ? entryOrApt.date : String(firstItem.date || apt.appointmentDate || '').slice(0, 10);
+    const timeStr = isEntry ? entryOrApt.time : String(firstItem.time || apt.appointmentTime || '10:00').slice(0, 5);
+    const serviceTitle = isEntry
+      ? entryOrApt.serviceTitle
+      : ((apt.items || []).map((i) => i.name).filter(Boolean).join(', ') || 'Servicio agendado');
+    const folioLabel = apt.folio != null ? `APT-${String(apt.folio).padStart(4, '0')}` : (entryOrApt.folioLabel || 'Apartado');
+    const clientFolio = entryOrApt.clientFolio || apt.clientFolio || folioLabel;
+    const paid = Number(apt.paidTotal || 0);
+    const remaining = Math.max(0, Number(apt.remaining != null ? apt.remaining : (Number(apt.totalSale || 0) - paid)));
+    const withoutApartado = Boolean(apt.withoutApartado || (paid <= 0 && String(apt.status || 'scheduled') !== 'completed' && String(apt.status || 'scheduled') !== 'cancelled'));
+    const refEntry = isEntry ? entryOrApt : { clientFolio, folioLabel, serviceTitle, date: dateKey };
+
+    const lines = [
+      `¡Hola ${entryOrApt.client || apt.client || ''}! Tu cita en *Total Beauty* ha sido confirmada.`,
+      `*Día:* ${formatDateDMYFromKey(dateKey)}`,
+      `*Hora:* ${formatTime12hStr(timeStr)}`,
+      `*Servicio:* ${serviceTitle}`,
+      `*Folio de tu cita:* ${clientFolio}`,
+      withoutApartado
+        ? `*Sin apartado ($0.00 de anticipo)* · *Total a pagar en cita:* ${formatMoney(remaining)}`
+        : `*Anticipo:* ${formatMoney(paid)} · *Resta en cita:* ${formatMoney(remaining)}`,
+    ];
+    if (withoutApartado) {
+      lines.push('');
+      lines.push('*Aviso importante:* Ya que esta cita no tiene apartado, alguien más podrá ganarle ese espacio (el lugar no queda asegurado si otra clienta aparta primero). Te recomendamos pasar al salón a dejar tu apartado o realizar una transferencia para asegurar tu lugar.');
+    }
+    lines.push('');
+    lines.push(`Por favor sube *2 fotos* (estado actual y foto de referencia) usando tu folio *${clientFolio}* aquí:`);
+    lines.push(buildReferenceUploadUrl(refEntry));
+    lines.push('');
+    lines.push(`*Política de citas:* ${buildPublicPolicyUrl()}`);
+    return lines.join('\n');
+  }
+
+  function renderCalendarTicketHtml(apt) {
+    if (!apt) return '';
+    const items = Array.isArray(apt.items) ? apt.items : [];
+    const sorted = [...items].sort((a, b) => `${a.date} ${a.time}`.localeCompare(`${b.date} ${b.time}`));
+    const folioLabel = apt.folio != null ? `APT-${String(apt.folio).padStart(4, '0')}` : 'Cita';
+    const clientFolio = apt.clientFolio || folioLabel;
+    const paidTotal = roundMoney(Number(apt.paidTotal || 0));
+    const totalSale = roundMoney(Number(apt.totalSale || 0));
+    const remaining = Math.max(0, roundMoney(apt.remaining != null ? Number(apt.remaining) : totalSale - paidTotal));
+    const withoutApartado = Boolean(apt.withoutApartado || (paidTotal <= 0 && String(apt.status || 'scheduled') !== 'completed' && String(apt.status || 'scheduled') !== 'cancelled'));
+    const firstMethod = Array.isArray(apt.payments) && apt.payments[0] ? apt.payments[0].method : 'Sin apartado';
+
+    return `
+      <div style="text-align:center; border-bottom:1px dashed #e2e8f0; padding-bottom:12px; margin-bottom:12px;">
+        <img src="imagenes/logo.png" alt="Total Beauty" style="height:40px; object-fit:contain; margin-bottom:6px;" onerror="this.style.display='none';" />
+        <div style="font-size:11px; font-weight:800; letter-spacing:0.06em; text-transform:uppercase; color:${withoutApartado ? '#b91c1c' : '#15803d'};">
+          ${withoutApartado ? 'CITA AGENDADA SIN APARTADO' : 'CITA Y APARTADO CONFIRMADO'}
+        </div>
+        <div style="font-size:12px; font-weight:700; color:#475569; margin-top:2px;">
+          ${escapeHtml(folioLabel)} · Folio: <strong>${escapeHtml(clientFolio)}</strong> · ${escapeHtml(apt.createdDateKey || '')}
+        </div>
+      </div>
+
+      <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px; padding:10px; border-radius:12px; background:#fbf9f6; border:1px solid #ebe4db; margin-bottom:12px; font-size:12px;">
+        <div>
+          <span style="display:block; font-size:10px; font-weight:800; color:#8c8291; text-transform:uppercase;">Clienta</span>
+          <strong style="color:#1a161d;">${escapeHtml(apt.client || 'Clienta')}</strong>
+        </div>
+        <div>
+          <span style="display:block; font-size:10px; font-weight:800; color:#8c8291; text-transform:uppercase;">Teléfono</span>
+          <strong class="tabular" style="color:#1a161d;">${escapeHtml(apt.phone || '—')}</strong>
+        </div>
+      </div>
+
+      <div style="margin-bottom:12px;">
+        ${sorted.map((item) => `
+          <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:10px; padding:8px 0; border-bottom:1px dashed #e2e8f0; font-size:12.5px;">
+            <div>
+              <strong style="display:block; color:#1a161d;">${escapeHtml(item.name || 'Servicio')}</strong>
+              <span style="font-size:11.5px; color:#5e5563;">${escapeHtml(item.stationName || 'Salón')} · ${escapeHtml(formatDateDMYFromKey(item.date))} · ${escapeHtml(formatTime12hStr(item.time))}</span>
+            </div>
+            <strong class="tabular" style="color:#1a161d;">${escapeHtml(formatMoney(item.salePrice || 0))}</strong>
+          </div>
+        `).join('')}
+      </div>
+
+      <div style="padding:10px 12px; border-radius:12px; background:#fbf9f6; border:1px solid #ebe4db; font-size:12.5px; margin-bottom:10px;">
+        <div style="display:flex; justify-content:space-between; margin-bottom:4px;">
+          <span style="color:#5e5563;">Total del servicio</span>
+          <strong class="tabular">${escapeHtml(formatMoney(totalSale))}</strong>
+        </div>
+        <div style="display:flex; justify-content:space-between; margin-bottom:4px;">
+          <span style="color:#5e5563;">${withoutApartado ? 'Apartado / Anticipo' : `Anticipo (${escapeHtml(firstMethod)})`}</span>
+          <strong class="tabular" style="color:${withoutApartado ? '#b91c1c' : '#15803d'};">${withoutApartado ? '$0.00 (Sin apartado)' : escapeHtml(formatMoney(paidTotal))}</strong>
+        </div>
+        <div style="display:flex; justify-content:space-between; border-top:1px dashed #e2e8f0; padding-top:6px; margin-top:6px;">
+          <strong style="color:#1a161d;">Resta el día de tu cita</strong>
+          <strong class="tabular" style="font-size:15px; color:#a1723b;">${escapeHtml(formatMoney(remaining))}</strong>
+        </div>
+      </div>
+
+      ${withoutApartado ? `
+        <div class="cal-ticket-no-apartado-warn" style="margin:10px 0; padding:11px 13px; border-radius:11px; background:#fef2f2; border:2px solid #dc2626; color:#991b1b; text-align:center;">
+          <div style="font-size:11.5px; font-weight:800; letter-spacing:0.04em; text-transform:uppercase; color:#b91c1c; margin-bottom:3px;">
+            CITA SIN APARTADO · LUGAR NO ASEGURADO
+          </div>
+          <div style="font-size:12px; font-weight:700; line-height:1.4;">
+            Ya que no tiene apartado ($0.00 de anticipo), alguien más podrá ganarle ese espacio (el lugar no queda asegurado si otra clienta aparta primero). Te recomendamos pasar al salón a dejar tu apartado o realizar una transferencia para asegurar tu lugar.
+          </div>
+        </div>
+      ` : ''}
+
+      <div style="margin:10px 0 0; padding:10px 12px; border-radius:11px; background:#fffbeb; border:1.5px solid #d97706; color:#78350f; text-align:center; font-size:12px; font-weight:700;">
+        Al llegar, pide en recepción marcar tu llegada al salón para el servicio.
+      </div>
+    `;
+  }
+
+  function openCalendarTicketModal(aptOrUid) {
+    let apt = null;
+    if (aptOrUid && typeof aptOrUid === 'object' && aptOrUid.id) {
+      apt = aptOrUid;
+    } else if (typeof aptOrUid === 'string') {
+      const entry = buildUnifiedEntries().find((x) => x.uid === aptOrUid);
+      apt = entry ? entry.rawRecord : null;
+    }
+    if (!apt) return;
+
+    const previewEl = document.getElementById('cal-ticket-preview');
+    const subtitleEl = document.getElementById('cal-ticket-subtitle');
+    const waEl = document.getElementById('btn-cal-ticket-wa');
+    const modalEl = document.getElementById('modal-cal-ticket');
+
+    const folioLabel = apt.folio != null ? `APT-${String(apt.folio).padStart(4, '0')}` : 'Cita';
+    if (subtitleEl) subtitleEl.textContent = `${folioLabel} · ${apt.client || 'Clienta'}`;
+    if (previewEl) previewEl.innerHTML = renderCalendarTicketHtml(apt);
+
+    if (waEl) {
+      const digits = normalizeWhatsappNumber(apt.phone);
+      const msg = buildApartadoConfirmWaMsg(apt);
+      if (digits) {
+        waEl.href = `https://wa.me/${digits}?text=${encodeURIComponent(msg)}`;
+        waEl.style.display = '';
+      } else {
+        waEl.href = '#';
+        waEl.style.display = 'none';
+      }
+    }
+
+    if (modalEl) modalEl.classList.add('open');
+  }
+
+  function syncNewEventNoApartadoMode() {
+    const toggleEl = document.getElementById('evt-no-apartado');
+    const warnEl = document.getElementById('evt-no-apartado-warning');
+    const rowEl = document.getElementById('evt-deposit-row');
+    const depositEl = document.getElementById('evt-deposit');
+    const methodEl = document.getElementById('evt-deposit-method');
+    const gcBox = document.getElementById('evt-giftcard-box');
+
+    const isNoApartado = Boolean(toggleEl && toggleEl.checked);
+    if (warnEl) warnEl.hidden = !isNoApartado;
+    if (rowEl) rowEl.hidden = isNoApartado;
+
+    if (depositEl) {
+      depositEl.disabled = isNoApartado;
+      depositEl.required = !isNoApartado;
+      if (isNoApartado) {
+        depositEl.value = '0';
+        depositEl.removeAttribute('min');
+      } else {
+        depositEl.setAttribute('min', '50');
+        if (depositEl.value === '0') depositEl.value = '';
+      }
+    }
+    if (methodEl) {
+      methodEl.disabled = isNoApartado;
+    }
+    if (isNoApartado && gcBox) {
+      gcBox.style.display = 'none';
+    } else {
+      syncNewEventGiftCardBox();
+    }
+    updateNewEventSummary();
+  }
+
   function updateNewEventSummary() {
     const srv = getSelectedServiceRecord();
     const totalSale = srv ? roundMoney(srv.salePrice || 0) : 0;
+    const noApartadoEl = document.getElementById('evt-no-apartado');
+    const isNoApartado = Boolean(noApartadoEl && noApartadoEl.checked);
     const depositEl = document.getElementById('evt-deposit');
-    const rawDep = Number((depositEl && depositEl.value) || 0);
+    const rawDep = isNoApartado ? 0 : Number((depositEl && depositEl.value) || 0);
     const deposit = Number.isFinite(rawDep) && rawDep > 0 ? roundMoney(rawDep) : 0;
     const remaining = Math.max(0, roundMoney(totalSale - deposit));
 
@@ -2320,7 +2677,7 @@
     const depDisp = document.getElementById('evt-deposit-display');
     const remDisp = document.getElementById('evt-remaining-display');
     if (totalDisp) totalDisp.textContent = formatMoney(totalSale);
-    if (depDisp) depDisp.textContent = formatMoney(deposit);
+    if (depDisp) depDisp.textContent = isNoApartado ? 'Sin apartado ($0.00)' : formatMoney(deposit);
     if (remDisp) remDisp.textContent = formatMoney(remaining);
   }
 
@@ -2432,6 +2789,8 @@
     setVal('evt-time', '10:00');
     const timeLbl = document.getElementById('evt-time-12h');
     if (timeLbl) timeLbl.textContent = '10:00 AM';
+    const noApartadoEl = document.getElementById('evt-no-apartado');
+    if (noApartadoEl) noApartadoEl.checked = false;
     setVal('evt-deposit', '');
     setVal('evt-deposit-method', 'Efectivo');
     setVal('evt-giftcard-code', '');
@@ -2439,8 +2798,7 @@
 
     toggleServiceDropdown(false);
     renderNewEventServiceList();
-    syncNewEventGiftCardBox();
-    updateNewEventSummary();
+    syncNewEventNoApartadoMode();
 
     const modal = document.getElementById('modal-new-event');
     if (modal) modal.classList.add('open');
@@ -2452,6 +2810,7 @@
     const phoneEl = document.getElementById('evt-phone');
     const dateEl = document.getElementById('evt-date');
     const timeEl = document.getElementById('evt-time');
+    const noApartadoEl = document.getElementById('evt-no-apartado');
     const depositEl = document.getElementById('evt-deposit');
     const methodEl = document.getElementById('evt-deposit-method');
     const notesEl = document.getElementById('evt-notes');
@@ -2462,8 +2821,9 @@
     const service = getSelectedServiceRecord();
     const date = dateEl ? dateEl.value : '';
     const time = (timeEl && timeEl.value) || '10:00';
-    const depositVal = roundMoney(Number((depositEl && depositEl.value) || 0));
-    const depositMethod = (methodEl && methodEl.value) || 'Efectivo';
+    const isNoApartado = Boolean(noApartadoEl && noApartadoEl.checked);
+    const depositVal = isNoApartado ? 0 : roundMoney(Number((depositEl && depositEl.value) || 0));
+    const depositMethod = isNoApartado ? 'Sin apartado' : ((methodEl && methodEl.value) || 'Efectivo');
     const notes = notesEl ? notesEl.value.trim() : '';
 
     if (!client) {
@@ -2485,7 +2845,7 @@
       showToast('Indica la fecha y hora de la agenda.');
       return;
     }
-    if (!Number.isFinite(depositVal) || depositVal < 50) {
+    if (!isNoApartado && (!Number.isFinite(depositVal) || depositVal < 50)) {
       showToast('El anticipo mínimo recibido debe ser de $50.00.');
       if (depositEl && typeof depositEl.focus === 'function') depositEl.focus();
       return;
@@ -2493,14 +2853,14 @@
 
     const totalSale = roundMoney(Number(service.salePrice || 0));
     const totalSalon = roundMoney(service.salonPrice != null ? Number(service.salonPrice) : totalSale);
-    if (totalSale > 0 && depositVal > totalSale) {
+    if (!isNoApartado && totalSale > 0 && depositVal > totalSale) {
       showToast('El anticipo no puede ser mayor al total del servicio.');
       if (depositEl && typeof depositEl.focus === 'function') depositEl.focus();
       return;
     }
 
     let giftCardCodeUsed = null;
-    if (depositMethod === 'Tarjeta Digital de Regalo') {
+    if (!isNoApartado && depositMethod === 'Tarjeta Digital de Regalo') {
       const gcInput = document.getElementById('evt-giftcard-code');
       const digits = String((gcInput && gcInput.value) || '').replace(/\D/g, '').slice(0, 12);
       const cards = safeParse(localStorage.getItem(STORAGE_KEYS.giftCards), state.giftCards);
@@ -2577,15 +2937,18 @@
       deposit: depositVal,
       paidTotal: depositVal,
       remaining: Math.max(0, roundMoney(totalSale - depositVal)),
-      payments: [
-        {
-          amount: depositVal,
-          method: depositMethod,
-          dateKey: todayKey,
-          timestamp: now.toISOString(),
-          giftCardCode: giftCardCodeUsed,
-        },
-      ],
+      withoutApartado: isNoApartado,
+      payments: !isNoApartado && depositVal > 0
+        ? [
+            {
+              amount: depositVal,
+              method: depositMethod,
+              dateKey: todayKey,
+              timestamp: now.toISOString(),
+              giftCardCode: giftCardCodeUsed,
+            },
+          ]
+        : [],
       arrived: false,
       status: 'scheduled',
       saleFolio: null,
@@ -2614,7 +2977,12 @@
     const modal = document.getElementById('modal-new-event');
     if (modal) modal.classList.remove('open');
     renderAll();
-    showToast(`Apartado APT-${String(folio).padStart(4, '0')} agendado · Anticipo ${formatMoney(depositVal)} (${depositMethod}).`);
+    openCalendarTicketModal(newApartado);
+    showToast(
+      isNoApartado
+        ? `Cita APT-${String(folio).padStart(4, '0')} agendada SIN apartado · Recuerda que alguien más podría ganar el lugar.`
+        : `Apartado APT-${String(folio).padStart(4, '0')} agendado · Anticipo ${formatMoney(depositVal)} (${depositMethod}).`
+    );
   }
 
   function bindEvents() {
@@ -2718,6 +3086,10 @@
       state.typeFilter = e.target.value || 'all';
       renderAll();
     });
+    onEl('btn-toggle-completed', 'click', () => {
+      state.showCompleted = !state.showCompleted;
+      renderAll();
+    });
 
     // Mobile Bottom Nav tabs
     function switchMobileTab(tab) {
@@ -2737,8 +3109,14 @@
       btn.addEventListener('click', () => switchMobileTab(btn.dataset.mobTab));
     });
 
-    // Agenda list actions (Marcar Entrada, Imagen Ref QR, Reschedule, Cancel, Toggle event complete, Delete direct event)
+    // Agenda list actions (Marcar Entrada, Ticket, Imagen Ref QR, Reschedule, Cancel, Toggle event complete, Delete direct event)
     onEl('cal-agenda-list', 'click', async (e) => {
+      const ticketBtn = e.target.closest('[data-ticket-uid]');
+      if (ticketBtn) {
+        openCalendarTicketModal(ticketBtn.dataset.ticketUid);
+        return;
+      }
+
       const shareAptBtn = e.target.closest('[data-share-apt-uid]');
       if (shareAptBtn) {
         openShareApartadoModal(shareAptBtn.dataset.shareAptUid);
@@ -2754,6 +3132,18 @@
       const arrivalBtn = e.target.closest('[data-mark-arrival-uid]');
       if (arrivalBtn) {
         openMarkArrivalModal(arrivalBtn.dataset.markArrivalUid);
+        return;
+      }
+
+      const startSrvBtn = e.target.closest('[data-start-service-uid]');
+      if (startSrvBtn) {
+        await startServiceEntry(startSrvBtn.dataset.startServiceUid);
+        return;
+      }
+
+      const finishSrvBtn = e.target.closest('[data-finish-service-uid]');
+      if (finishSrvBtn) {
+        await finishServiceEntry(finishSrvBtn.dataset.finishServiceUid);
         return;
       }
 
@@ -2819,6 +3209,7 @@
     });
 
     // Modals: Marcar Entrada en Recepción
+    onEl('arrival-forgot-checkin', 'change', syncArrivalForgotUi);
     onEl('btn-arrival-confirm', 'click', confirmMarkArrival);
     onEl('btn-arrival-reschedule', 'click', () => {
       const entry = state.activeArrivalEntry;
@@ -2862,12 +3253,19 @@
         selectNewEventService(btn.dataset.pickServiceId);
       }
     });
+    onEl('evt-no-apartado', 'change', syncNewEventNoApartadoMode);
     onEl('evt-deposit', 'input', () => {
       updateNewEventSummary();
       syncNewEventGiftCardBox();
     });
     onEl('evt-deposit-method', 'change', syncNewEventGiftCardBox);
     onEl('evt-giftcard-code', 'input', syncNewEventGiftCardBox);
+    ['btn-cal-ticket-close', 'btn-cal-ticket-done'].forEach((id) => {
+      onEl(id, 'click', () => {
+        const m = document.getElementById('modal-cal-ticket');
+        if (m) m.classList.remove('open');
+      });
+    });
     if (typeof document.addEventListener === 'function') {
       document.addEventListener('click', (e) => {
         const dropdown = document.getElementById('evt-service-dropdown');
@@ -2984,8 +3382,19 @@
       evaluateArrivalPenalty,
       evaluateReschedulePenalty,
       openMarkArrivalModal,
+      startServiceEntry,
+      finishServiceEntry,
+      toggleShowCompleted: () => {
+        state.showCompleted = !state.showCompleted;
+        renderAll();
+        return state.showCompleted;
+      },
+      openCancelCitaModal,
+      confirmMarkArrival,
+      confirmCancelCita,
       openRescheduleModal,
       openRefImageModal,
+      openShareApartadoModal,
       buildReferenceUploadUrl,
       generateFiveCharClientFolio,
       isValidRandomClientFolio,

@@ -291,9 +291,6 @@
       localStorage.removeItem(LAST_ACTIVITY_KEY);
       localStorage.removeItem(IDLE_LOCK_KEY);
       sessionStorage.removeItem(ACTIVE_KEY);
-      if (window.TBFirebaseSync && typeof window.TBFirebaseSync.releaseUserDeviceSession === 'function' && sessionData && sessionData.username) {
-        window.TBFirebaseSync.releaseUserDeviceSession(sessionData.username, getDeviceId(), true);
-      }
     } catch {
       // Ignore storage errors
     }
@@ -1092,7 +1089,6 @@
 
   let expiryTimerId = null;
   let idleTimerId = null;
-  let stopDeviceWatchFn = null;
   let isManualLogoutInProgress = false;
   let lastActivityWriteMs = 0;
 
@@ -1699,34 +1695,6 @@
         document.addEventListener('DOMContentLoaded', renderForcedLogoutOverlay, { once: true });
       } else {
         renderForcedLogoutOverlay();
-      }
-    } else if (sess) {
-      const bindDeviceWatch = () => {
-        if (isManualLogoutInProgress) return;
-        if (window.TBFirebaseSync && typeof window.TBFirebaseSync.watchUserDeviceSession === 'function') {
-          if (typeof stopDeviceWatchFn === 'function') {
-            stopDeviceWatchFn();
-            stopDeviceWatchFn = null;
-          }
-          const activeDevId = (sess && sess.deviceId) || getDeviceId();
-          stopDeviceWatchFn = window.TBFirebaseSync.watchUserDeviceSession(sess.username, activeDevId, () => {
-            if (isManualLogoutInProgress) return;
-            if (expiryTimerId) clearTimeout(expiryTimerId);
-            if (idleTimerId) clearTimeout(idleTimerId);
-            localStorage.removeItem(PERSISTENT_KEY);
-            localStorage.removeItem(NOTICE_KEY);
-            localStorage.removeItem(LAST_ACTIVITY_KEY);
-            localStorage.removeItem(IDLE_LOCK_KEY);
-            clearStoredPolicy();
-            sessionStorage.removeItem(ACTIVE_KEY);
-            window.location.replace('index.html?kicked=1');
-          });
-        }
-      };
-      if (document.readyState === 'loading') {
-        document.addEventListener('DOMContentLoaded', () => setTimeout(bindDeviceWatch, 120), { once: true });
-      } else {
-        setTimeout(bindDeviceWatch, 120);
       }
     }
   })();
@@ -2916,10 +2884,6 @@
       }
       if (isManualLogoutInProgress) return true;
       isManualLogoutInProgress = true;
-      if (typeof stopDeviceWatchFn === 'function') {
-        try { stopDeviceWatchFn(); } catch { /* ignore */ }
-        stopDeviceWatchFn = null;
-      }
       const prevSess = readPersistentSession() || safeParse(sessionStorage.getItem(ACTIVE_KEY));
       if (expiryTimerId) clearTimeout(expiryTimerId);
       if (idleTimerId) clearTimeout(idleTimerId);
@@ -2933,8 +2897,7 @@
 
       const hasCloud = Boolean(
         window.TBFirebaseSync &&
-        (typeof window.TBFirebaseSync.releaseUserDeviceSession === 'function' ||
-         typeof window.TBFirebaseSync.flushNow === 'function')
+        typeof window.TBFirebaseSync.flushNow === 'function'
       );
       if (!hasCloud) {
         window.location.replace(redirectTo);
@@ -2942,9 +2905,6 @@
       }
 
       const tasks = [];
-      if (prevSess && prevSess.username && typeof window.TBFirebaseSync.releaseUserDeviceSession === 'function') {
-        tasks.push(window.TBFirebaseSync.releaseUserDeviceSession(prevSess.username, getDeviceId(), true).catch(() => false));
-      }
       if (typeof window.TBFirebaseSync.flushNow === 'function') {
         tasks.push(window.TBFirebaseSync.flushNow().catch(() => false));
       }

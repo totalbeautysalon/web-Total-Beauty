@@ -342,18 +342,18 @@
     let message = '';
     if (diff < 0) {
       message =
-        `${greeting} Te saludamos con mucho cariño de Total Beauty · Plataforma Kubo. ` +
+        `${greeting} Te saludamos con mucho cariño de Total Beauty Salon. ` +
         `Notamos que tu retoque de *${servicesText}* correspondía al día *${dateLabel}* ` +
         `y queremos consentirte para que tu resultado siga impecable. ` +
         `¿Qué día y horario de esta semana te gustaría agendar tu cita de retoque?`;
     } else if (diff === 0) {
       message =
-        `${greeting} Te saludamos de Total Beauty · Plataforma Kubo. ` +
+        `${greeting} Te saludamos de Total Beauty Salon. ` +
         `Te recordamos que hoy *${dateLabel}* te toca tu retoque de *${servicesText}*. ` +
         `Escríbenos para confirmar tu horario y apartar tu lugar hoy o esta semana.`;
     } else {
       message =
-        `${greeting} Te saludamos de Total Beauty · Plataforma Kubo. ` +
+        `${greeting} Te saludamos de Total Beauty Salon. ` +
         `Te recordamos que tu retoque de *${servicesText}* te toca el día *${dateLabel}*. ` +
         `¿Nos confirmas qué horario te queda mejor para agendar tu cita?`;
     }

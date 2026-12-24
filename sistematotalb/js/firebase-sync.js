@@ -63,6 +63,16 @@
   ]);
   const KEY_PULL_COOLDOWN_MS = 3 * 60 * 1000;
   const SYNC_TS_PREFIX = 'tb_sync_ts:';
+  const LOCAL_WRITE_PREFIX = 'tb_local_write_ts:';
+  const LOCAL_WRITE_GUARD_MS = 18000;
+  const FLUSH_PRIORITY = {
+    tb_pv_sales: 1,
+    tb_pv_apartados: 2,
+    tb_pv_next_folio: 3,
+    tb_pv_next_apartado_folio: 4,
+    tb_pv_coupons: 5,
+    tb_retoques: 6,
+  };
   const clientInstanceId = `cli_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
   const CLOSED_TOMBSTONE_KEY = 'tb_closed_register_ids';
   const DEVICE_ID_KEY = 'tb_device_id';
@@ -77,6 +87,35 @@
   let lastSecurityBootstrapAt = 0;
   const pendingWrites = new Map();
   let flushTimer = null;
+  let activeFlushKey = '';
+  const syncRetryCounts = new Map();
+
+  function markLocalWrite(key) {
+    if (!key) return;
+    try {
+      nativeSetItem.call(window.localStorage, `${LOCAL_WRITE_PREFIX}${key}`, String(Date.now()));
+    } catch { /* ignore */ }
+  }
+
+  function clearLocalWrite(key) {
+    if (!key) return;
+    try {
+      nativeRemoveItem.call(window.localStorage, `${LOCAL_WRITE_PREFIX}${key}`);
+    } catch { /* ignore */ }
+  }
+
+  function getLocalWriteAgeMs(key) {
+    try {
+      const ts = Number(localStorage.getItem(`${LOCAL_WRITE_PREFIX}${key}`) || 0);
+      return Number.isFinite(ts) && ts > 0 ? Math.max(0, Date.now() - ts) : Infinity;
+    } catch {
+      return Infinity;
+    }
+  }
+
+  function isLocalWriteProtected(key) {
+    return pendingWrites.has(key) || activeFlushKey === key || getLocalWriteAgeMs(key) < LOCAL_WRITE_GUARD_MS;
+  }
 
   function isKeyRecentlyPulled(key) {
     try {
@@ -297,17 +336,35 @@
 
     activeFlushPromise = (async () => {
       while (pendingWrites.size > 0) {
-        const entries = [...pendingWrites.entries()];
+        const entries = [...pendingWrites.entries()].sort(
+          ([ka], [kb]) => (FLUSH_PRIORITY[ka] || 99) - (FLUSH_PRIORITY[kb] || 99)
+        );
         pendingWrites.clear();
         for (const [key, rawValue] of entries) {
+          activeFlushKey = key;
+          let effectiveRaw = rawValue;
+          try {
+            const latestLocal = localStorage.getItem(key);
+            if (latestLocal !== null && rawValue !== null) {
+              effectiveRaw = latestLocal;
+            }
+          } catch { /* ignore */ }
           try {
             if (ARRAY_COLLECTIONS.includes(key)) {
-              await syncArrayKeyToFirestore(key, rawValue);
+              await syncArrayKeyToFirestore(key, effectiveRaw);
             } else if (SCALAR_KEYS.includes(key)) {
-              await syncScalarKeyToFirestore(key, rawValue);
+              await syncScalarKeyToFirestore(key, effectiveRaw);
             }
+            syncRetryCounts.delete(key);
           } catch (err) {
             console.warn('[Firebase Sync] Error al subir', key, err);
+            const tries = Number(syncRetryCounts.get(key) || 0);
+            if (tries < 1 && !pendingWrites.has(key) && effectiveRaw !== undefined) {
+              syncRetryCounts.set(key, tries + 1);
+              pendingWrites.set(key, effectiveRaw);
+            }
+          } finally {
+            activeFlushKey = '';
           }
         }
       }
@@ -338,6 +395,7 @@
           nativeSetItem.call(window.localStorage, USERS_DIRTY_KEY, String(Date.now()));
         } catch { /* ignore */ }
       }
+      markLocalWrite(key);
       pendingWrites.set(key, String(value));
       scheduleFlush();
     }
@@ -350,6 +408,7 @@
     }
     nativeRemoveItem.call(this, key);
     if (this === window.localStorage && !isApplyingRemote && ALL_SYNCED_KEYS.has(key)) {
+      markLocalWrite(key);
       pendingWrites.set(key, null);
       scheduleFlush();
     }
@@ -433,6 +492,154 @@
     return { merged, shouldPushBack };
   }
 
+  function isApartadoCancelledLocally(apt) {
+    if (!apt) return false;
+    try {
+      const evs = safeJsonParse(localStorage.getItem('tb_calendar_events'), []);
+      if (!Array.isArray(evs)) return false;
+      return evs.some(
+        (ev) =>
+          ev &&
+          ev.cancelledFromApartado &&
+          ((apt.folio != null && Number(ev.folio) === Number(apt.folio)) ||
+            (apt.id && String(ev.sourceId || '') === String(apt.id)))
+      );
+    } catch {
+      return false;
+    }
+  }
+
+  function hasLocalSaleForApartado(apt) {
+    if (!apt) return false;
+    try {
+      const sales = safeJsonParse(localStorage.getItem('tb_pv_sales'), []);
+      if (!Array.isArray(sales)) return false;
+      return sales.some(
+        (s) =>
+          s &&
+          ((apt.saleFolio != null && Number(s.folio) === Number(apt.saleFolio)) ||
+            (apt.folio != null && Number(s.fromApartadoFolio) === Number(apt.folio)))
+      );
+    } catch {
+      return false;
+    }
+  }
+
+  function preserveCloudRefPhotosOnLocalApartado(localApt, cloudApt) {
+    if (!localApt || !cloudApt || !Array.isArray(localApt.items) || !Array.isArray(cloudApt.items)) {
+      return localApt;
+    }
+    let changed = false;
+    const nextItems = localApt.items.map((it, idx) => {
+      if (!it || typeof it !== 'object') return it;
+      const cIt = cloudApt.items[idx] || cloudApt.items.find((x) => x && x.name === it.name && x.date === it.date);
+      if (!cIt) return it;
+      const needsRef = !it.referenceImage && cIt.referenceImage;
+      const needsCur = !it.currentStateImage && cIt.currentStateImage;
+      if (!needsRef && !needsCur) return it;
+      changed = true;
+      return {
+        ...it,
+        ...(needsRef ? { referenceImage: cIt.referenceImage } : {}),
+        ...(needsCur ? { currentStateImage: cIt.currentStateImage } : {}),
+      };
+    });
+    return changed ? { ...localApt, items: nextItems } : localApt;
+  }
+
+  function mergeProtectedArrayRecords(key, localArr, cloudSorted) {
+    const safeLocal = Array.isArray(localArr) ? localArr : [];
+    const safeCloud = Array.isArray(cloudSorted) ? cloudSorted : [];
+    const localProtected = isLocalWriteProtected(key);
+
+    if (key === 'tb_users') {
+      const userMerge = mergeUsersPreservingNewerPasswords(safeLocal, safeCloud);
+      return { merged: userMerge.merged, shouldPushToCloud: userMerge.shouldPushBack };
+    }
+
+    if (safeCloud.length === 0 && safeLocal.length > 0) {
+      return { merged: safeLocal, shouldPushToCloud: true };
+    }
+
+    if (key === 'tb_pv_apartados') {
+      let shouldPushToCloud = false;
+      const localMap = new Map();
+      safeLocal.forEach((item, idx) => {
+        if (item && typeof item === 'object') {
+          localMap.set(getItemDocId(item, idx), item);
+        }
+      });
+
+      const mergedIds = new Set();
+      const merged = safeCloud.map((cloudItem, idx) => {
+        const docId = getItemDocId(cloudItem, idx);
+        mergedIds.add(docId);
+        const localItem = localMap.get(docId);
+        if (!localItem) return cloudItem;
+
+        const localCompletedNewer =
+          localItem.status === 'completed' &&
+          cloudItem.status !== 'completed' &&
+          (localProtected ||
+            hasLocalSaleForApartado(localItem) ||
+            parseTimestampMs(localItem.completedAt || localItem.updatedAt) >= parseTimestampMs(cloudItem.updatedAt));
+
+        const localPaymentsCount = Array.isArray(localItem.payments) ? localItem.payments.length : 0;
+        const cloudPaymentsCount = Array.isArray(cloudItem.payments) ? cloudItem.payments.length : 0;
+        const localUpdatedMs = parseTimestampMs(localItem.updatedAt || localItem.completedAt || localItem.arrivedAt);
+        const cloudUpdatedMs = parseTimestampMs(cloudItem.updatedAt || cloudItem.completedAt || cloudItem.arrivedAt);
+        const localRicherWhileProtected =
+          localProtected &&
+          (localPaymentsCount > cloudPaymentsCount ||
+            Number(localItem.paidTotal || 0) > Number(cloudItem.paidTotal || 0) + 0.009 ||
+            (Boolean(localItem.arrived) && !cloudItem.arrived) ||
+            localUpdatedMs > cloudUpdatedMs);
+
+        if (localCompletedNewer || localRicherWhileProtected) {
+          shouldPushToCloud = true;
+          return preserveCloudRefPhotosOnLocalApartado(localItem, cloudItem);
+        }
+        return cloudItem;
+      });
+
+      if (localProtected) {
+        safeLocal.forEach((localItem, idx) => {
+          if (!localItem || typeof localItem !== 'object') return;
+          const docId = getItemDocId(localItem, idx);
+          if (!mergedIds.has(docId) && !isApartadoCancelledLocally(localItem)) {
+            mergedIds.add(docId);
+            merged.unshift(localItem);
+            shouldPushToCloud = true;
+          }
+        });
+      }
+
+      return { merged, shouldPushToCloud };
+    }
+
+    if (key === 'tb_pv_sales') {
+      if (!localProtected) {
+        return { merged: safeCloud, shouldPushToCloud: false };
+      }
+      const cloudIds = new Set(
+        safeCloud.map((item, idx) => (item && typeof item === 'object' ? getItemDocId(item, idx) : ''))
+      );
+      const missingLocal = safeLocal.filter(
+        (item, idx) => item && typeof item === 'object' && !cloudIds.has(getItemDocId(item, idx))
+      );
+      if (missingLocal.length > 0) {
+        return { merged: [...missingLocal, ...safeCloud], shouldPushToCloud: true };
+      }
+      return { merged: safeCloud, shouldPushToCloud: false };
+    }
+
+    if (pendingWrites.has(key) || activeFlushKey === key) {
+      return { merged: safeLocal, shouldPushToCloud: true };
+    }
+
+    return { merged: safeCloud, shouldPushToCloud: false };
+  }
+
   function mergeArrayRecords(localArr, cloudDocs, key = '') {
     const map = new Map();
 
@@ -454,12 +661,7 @@
       .sort((a, b) => a.orderIndex - b.orderIndex)
       .map((x) => x.item);
 
-    if (key === 'tb_users') {
-      const userMerge = mergeUsersPreservingNewerPasswords(localArr, sorted);
-      return { merged: userMerge.merged, shouldPushToCloud: userMerge.shouldPushBack };
-    }
-
-    return { merged: sorted, shouldPushToCloud: false };
+    return mergeProtectedArrayRecords(key, localArr, sorted);
   }
 
   async function bootstrapAndListen() {
@@ -524,6 +726,8 @@
             return !d || d.updatedBy !== clientInstanceId;
           });
           if (!remoteChangedFromOther) return;
+          const fromCache = Boolean(liveSnap.metadata && liveSnap.metadata.fromCache);
+          if (fromCache && isLocalWriteProtected(key)) return;
 
           const docsList = liveSnap.docs.map((d) => ({ id: d.id, data: d.data() }));
           const cloudList = docsList
@@ -531,19 +735,13 @@
             .map((d) => d.data.payload)
             .filter(Boolean);
 
-          let finalList = cloudList;
-          let pushUsersBack = false;
-          if (key === 'tb_users') {
-            const localUsers = safeJsonParse(localStorage.getItem('tb_users'), []);
-            const res = mergeUsersPreservingNewerPasswords(localUsers, cloudList);
-            finalList = res.merged;
-            pushUsersBack = res.shouldPushBack;
-          }
+          const localArr = safeJsonParse(localStorage.getItem(key), []);
+          const { merged: finalList, shouldPushToCloud: pushBack } = mergeProtectedArrayRecords(key, localArr, cloudList);
 
           isApplyingRemote = true;
           try {
             nativeSetItem.call(window.localStorage, key, JSON.stringify(finalList));
-            if (key === 'tb_users' && !pushUsersBack) {
+            if (key === 'tb_users' && !pushBack) {
               nativeRemoveItem.call(window.localStorage, USERS_DIRTY_KEY);
             }
             markKeyPulled(key);
@@ -551,8 +749,8 @@
             isApplyingRemote = false;
           }
           emitSyncUpdate(key);
-          if (pushUsersBack) {
-            syncArrayKeyToFirestore('tb_users', JSON.stringify(finalList)).catch(() => {});
+          if (pushBack) {
+            syncArrayKeyToFirestore(key, JSON.stringify(finalList)).catch(() => {});
           }
         });
       }
@@ -681,7 +879,10 @@
             isApplyingRemote = false;
           }
           wipedKeys.forEach((k) => {
-            if (k) emitSyncUpdate(String(k));
+            if (k) {
+              clearLocalWrite(String(k));
+              emitSyncUpdate(String(k));
+            }
           });
         } catch {
           // Ignore reset epoch check fallback errors
@@ -1039,10 +1240,6 @@
     ensureFirestoreInstance();
   }
 
-  function getDeviceSessionsCol() {
-    return db.collection('kubo_collections').doc('tb_device_sessions').collection('items');
-  }
-
   function getPriceAuthCodesCol() {
     return db.collection('kubo_collections').doc('tb_price_auth_codes').collection('items');
   }
@@ -1051,212 +1248,21 @@
     return db.collection('kubo_collections').doc('tb_price_auth_notices').collection('items');
   }
 
+  // Verificación de sesión única por equipo deshabilitada: permitir inicio directo sin bloqueo en Firestore.
   async function checkUserDeviceSessionAvailable(username, deviceId) {
-    await waitReadySoft(4000);
-    if (!firebaseReady || !db) return { ok: true, offline: true };
-    const uname = String(username || '').trim().toLowerCase();
-    if (!uname) return { ok: true };
-    const myDev = deviceId || getOrCreateDeviceId();
-
-    try {
-      const docRef = getDeviceSessionsCol().doc(uname);
-      let snap;
-      try {
-        snap = await docRef.get({ source: 'server' });
-      } catch {
-        snap = await docRef.get();
-      }
-      if (!snap.exists) return { ok: true };
-      const d = snap.data() || {};
-      const notExpired = Number(d.expiresAtMs || 0) > Date.now();
-      const otherDevice = Boolean(d.deviceId && d.deviceId !== myDev);
-      if (d.active === true && otherDevice && notExpired) {
-        return {
-          ok: false,
-          canTakeover: true,
-          holder: d,
-          reason: `Este usuario ya inició sesión en otra computadora (${d.deviceLabel || 'otro equipo'}).`,
-        };
-      }
-      return { ok: true };
-    } catch (err) {
-      console.warn('[Firebase Sync] Error verificando sesión única:', err);
-      return { ok: true, error: true };
-    }
+    return { ok: true, deviceId: deviceId || getOrCreateDeviceId(), disabled: true };
   }
 
-  async function claimUserDeviceSession({ username, name, role, deviceId, expiresAtMs, forceTakeover = false }) {
-    await waitReadySoft(4000);
-    const uname = String(username || '').trim().toLowerCase();
-    if (!uname) return { ok: true };
-    const myDev = deviceId || getOrCreateDeviceId();
-    if (!firebaseReady || !db) return { ok: true, offline: true };
-
-    const docRef = getDeviceSessionsCol().doc(uname);
-    const buildClaimPayload = () => ({
-      active: true,
-      username: uname,
-      displayName: name || username,
-      role: role || 'Usuario',
-      deviceId: myDev,
-      deviceLabel: getDeviceLabel(),
-      loginAt: new Date().toISOString(),
-      expiresAtMs: Number(expiresAtMs) || (Date.now() + 12 * 3600 * 1000),
-      lastHeartbeatAtMs: Date.now(),
-      updatedAt: firebase.firestore.FieldValue.serverTimestamp(),
-    });
-    const assertNotHeldElsewhere = (snap) => {
-      if (forceTakeover) return;
-      if (!snap || !snap.exists) return;
-      const d = snap.data() || {};
-      const notExpired = Number(d.expiresAtMs || 0) > Date.now();
-      const otherDevice = Boolean(d.deviceId && d.deviceId !== myDev);
-      if (d.active === true && otherDevice && notExpired) {
-        const err = new Error('ALREADY_LOGGED_IN_ELSEWHERE');
-        err.code = 'ALREADY_LOGGED_IN_ELSEWHERE';
-        err.holder = d;
-        throw err;
-      }
-    };
-
-    try {
-      await db.runTransaction(async (tx) => {
-        const snap = await tx.get(docRef);
-        assertNotHeldElsewhere(snap);
-        tx.set(docRef, buildClaimPayload());
-      });
-      return { ok: true, deviceId: myDev, tookOver: Boolean(forceTakeover) };
-    } catch (err) {
-      if (err && err.code === 'ALREADY_LOGGED_IN_ELSEWHERE') {
-        const d = err.holder || {};
-        return {
-          ok: false,
-          canTakeover: true,
-          holder: d,
-          reason: `Este usuario ya inició sesión en otra computadora (${d.deviceLabel || 'otro equipo'}).`,
-        };
-      }
-      console.warn('[Firebase Sync] Transacción de sesión única falló, aplicando verificación directa:', err);
-      try {
-        let snap;
-        try {
-          snap = await docRef.get({ source: 'server' });
-        } catch {
-          snap = await docRef.get();
-        }
-        assertNotHeldElsewhere(snap);
-        await docRef.set(buildClaimPayload());
-        return { ok: true, deviceId: myDev, tookOver: Boolean(forceTakeover) };
-      } catch (fbErr) {
-        if (fbErr && fbErr.code === 'ALREADY_LOGGED_IN_ELSEWHERE') {
-          const d = fbErr.holder || {};
-          return {
-            ok: false,
-            canTakeover: true,
-            holder: d,
-            reason: `Este usuario ya inició sesión en otra computadora (${d.deviceLabel || 'otro equipo'}).`,
-          };
-        }
-        console.warn('[Firebase Sync] Error reclamando sesión única:', fbErr);
-        return { ok: true, error: true };
-      }
-    }
+  async function claimUserDeviceSession({ deviceId } = {}) {
+    return { ok: true, deviceId: deviceId || getOrCreateDeviceId(), disabled: true };
   }
 
-  async function releaseUserDeviceSession(username, deviceId, force = false) {
-    ensureFirestoreInstance();
-    if (!firebaseReady || !db) {
-      await waitReadySoft(1500);
-    }
-    if (!firebaseReady || !db) return false;
-    const uname = String(username || '').trim().toLowerCase();
-    if (!uname) return false;
-    const myDev = deviceId || getOrCreateDeviceId();
-
-    try {
-      const docRef = getDeviceSessionsCol().doc(uname);
-      if (force) {
-        await docRef.delete();
-        return true;
-      }
-      const snap = await docRef.get();
-      if (!snap.exists) return true;
-      const d = snap.data() || {};
-      if (!d.deviceId || d.deviceId === myDev) {
-        await docRef.delete();
-      }
-      return true;
-    } catch (err) {
-      console.warn('[Firebase Sync] Error liberando sesión de dispositivo:', err);
-      return false;
-    }
+  async function releaseUserDeviceSession() {
+    return true;
   }
 
-  function watchUserDeviceSession(username, deviceId, onDisplaced) {
-    const uname = String(username || '').trim().toLowerCase();
-    if (!uname || typeof onDisplaced !== 'function') return () => {};
-    const myDev = deviceId || getOrCreateDeviceId();
-    let unsub = null;
-    let cancelled = false;
-    let hadOwnDoc = false;
-    let verifyingServer = false;
-
-    const isForeignActiveSession = (d) => {
-      if (!d || d.active !== true) return false;
-      if (d.expiresAtMs && Number(d.expiresAtMs) <= Date.now()) return false;
-      return Boolean(d.deviceId && d.deviceId !== myDev);
-    };
-
-    waitReadySoft(4000).then(() => {
-      if (cancelled || !firebaseReady || !db) return;
-      const docRef = getDeviceSessionsCol().doc(uname);
-      unsub = docRef.onSnapshot((snap) => {
-        if (cancelled) return;
-        const fromCache = Boolean(snap && snap.metadata && snap.metadata.fromCache);
-        if (!snap.exists) {
-          if (fromCache) return;
-          if (hadOwnDoc) {
-            onDisplaced({ deleted: true });
-          }
-          return;
-        }
-        const d = snap.data() || {};
-        if (d.deviceId === myDev && d.active === true) {
-          hadOwnDoc = true;
-          return;
-        }
-        if (isForeignActiveSession(d)) {
-          if (fromCache || !hadOwnDoc) {
-            // Never kick from stale IndexedDB cache or startup mismatch before confirming directly with Firestore server
-            if (verifyingServer) return;
-            verifyingServer = true;
-            docRef.get({ source: 'server' })
-              .then((srvSnap) => {
-                verifyingServer = false;
-                if (cancelled || !srvSnap || !srvSnap.exists) return;
-                const sd = srvSnap.data() || {};
-                if (sd.deviceId === myDev && sd.active === true) {
-                  hadOwnDoc = true;
-                  return;
-                }
-                if (isForeignActiveSession(sd)) {
-                  onDisplaced(sd);
-                }
-              })
-              .catch(() => {
-                verifyingServer = false;
-              });
-            return;
-          }
-          onDisplaced(d);
-        }
-      });
-    });
-
-    return () => {
-      cancelled = true;
-      if (typeof unsub === 'function') unsub();
-    };
+  function watchUserDeviceSession() {
+    return () => {};
   }
 
   const PRICE_AUTH_TTL_MS = 5 * 60 * 1000; // 5 minutos

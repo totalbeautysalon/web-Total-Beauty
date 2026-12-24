@@ -1030,6 +1030,23 @@ body.pkg-page .topbar {
   align-items: start;
 }
 
+#pkg-contract-modal.is-contract-readonly .pkg-contract-layout {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+#pkg-contract-modal.is-contract-readonly .pkg-contract-form-grid,
+#pkg-contract-modal.is-contract-readonly #ct-extras-schedule-editor,
+#pkg-contract-modal.is-contract-readonly #ct-anexo-form-editor,
+#pkg-contract-modal.is-contract-readonly .pkg-qr-panel,
+#pkg-contract-modal.is-contract-readonly #btn-contract-save {
+  display: none !important;
+}
+
+#pkg-contract-modal.is-contract-readonly .pkg-contract-paper {
+  max-width: 880px;
+  margin: 0 auto;
+}
+
 .pkg-qr-panel {
   position: sticky;
   top: 0;
