@@ -2219,6 +2219,12 @@ textarea.form-control {
    TAB 2: APARTADOS Y CITAS
    ========================================================================== */
 
+#tab-apartados {
+  overflow-y: auto;
+  overflow-x: hidden;
+  -webkit-overflow-scrolling: touch;
+}
+
 .apartados-layout {
   display: grid;
   grid-template-columns: minmax(430px, 490px) 1fr;
@@ -2248,6 +2254,16 @@ textarea.form-control {
 .apartados-layout.is-single-pane .apartados-list-col {
   height: auto;
   overflow: visible;
+}
+
+.apartados-layout.is-single-pane .table-card {
+  flex: none;
+  overflow: visible;
+}
+
+.apartados-layout.is-single-pane .table-scroll {
+  overflow-x: auto;
+  overflow-y: visible;
 }
 
 .apt-submenu-bar {

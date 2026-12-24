@@ -621,6 +621,13 @@
         ? apt.items
         : (apt.appointmentDate ? [{ name: 'Cita Apartado', date: apt.appointmentDate, time: apt.appointmentTime || '10:00', stationName: 'Salón' }] : []);
 
+      const paymentsArr = Array.isArray(apt.payments) ? apt.payments : [];
+      const firstPosPay = paymentsArr.find((p) => p && Number(p.amount || 0) > 0);
+      const createdByName = String(apt.createdByName || apt.createdBy || apt.cashierName || apt.createdByUsername || '').trim();
+      const receivedByName = firstPosPay
+        ? String(firstPosPay.receivedByName || firstPosPay.cashierName || firstPosPay.receivedByUsername || apt.depositReceivedByName || apt.cashierName || createdByName || '').trim()
+        : (Number(apt.paidTotal || 0) > 0 ? String(apt.depositReceivedByName || apt.cashierName || createdByName || '').trim() : '');
+
       items.forEach((item, idx) => {
         const dateKey = String((item && item.date) || '').slice(0, 10);
         if (!dateKey) return;
@@ -641,6 +648,8 @@
           phone: apt.phone || '',
           serviceTitle: item.name || 'Servicio agendado',
           stationName: item.stationName || 'Salón',
+          createdByName,
+          receivedByName,
           status,
           arrived: Boolean(apt.arrived) || status === 'arrived' || status === 'completed',
           serviceStarted: Boolean(apt.serviceStarted),
@@ -1004,6 +1013,7 @@
           <div class="cal-event-services">
             <strong>${escapeHtml(e.serviceTitle)}</strong>
             ${e.moneySummary ? `<div style="font-size:12px; color:#15803d; margin-top:3px;">${escapeHtml(e.moneySummary)}</div>` : ''}
+            ${e.kind === 'apartado' && (e.createdByName || e.receivedByName) ? `<div style="font-size:11.5px; color:var(--cal-muted); margin-top:3px;">${[e.createdByName ? `📝 Agendó: <strong>${escapeHtml(e.createdByName)}</strong>` : '', e.receivedByName ? `💵 Recibió apartado: <strong>${escapeHtml(e.receivedByName)}</strong>` : (e.withoutApartado ? '💵 Recibió apartado: <strong>Sin anticipo ($0.00)</strong>' : '')].filter(Boolean).join(' · ')}</div>` : ''}
             ${e.note ? `<div style="font-size:12px; color:#7d2552; margin-top:3px;">Nota: ${escapeHtml(e.note)}</div>` : ''}
             ${e.currentStateImage
               ? `<div class="cal-ref-thumb-row" data-ref-qr-uid="${escapeHtml(e.uid)}" title="Ver foto de estado actual">
@@ -1132,6 +1142,35 @@
     return `${pick(CLIENT_FOLIO_LETTERS)}${pick(CLIENT_FOLIO_DIGITS)}${Date.now().toString(36).toUpperCase().replace(/[^A-Z]/g, 'K').slice(-2)}${pick(CLIENT_FOLIO_DIGITS)}`;
   }
 
+  function ensureEntryClientFolio(entry) {
+    if (!entry) return '';
+    const existing = isValidRandomClientFolio(entry.clientFolio) ? entry.clientFolio : '';
+    if (existing) return existing;
+    const fVal = generateFiveCharClientFolio();
+    entry.clientFolio = fVal;
+    const raw = entry.rawRecord;
+    if (raw && typeof raw === 'object') {
+      raw.clientFolio = fVal;
+      const storeKey = entry.kind === 'apartado'
+        ? STORAGE_KEYS.apartados
+        : (entry.kind === 'retoque' ? STORAGE_KEYS.retoques : STORAGE_KEYS.events);
+      const list = entry.kind === 'apartado'
+        ? state.apartados
+        : (entry.kind === 'retoque' ? state.retoques : state.events);
+      const recIdx = Array.isArray(list)
+        ? list.findIndex((x) => x && (String(x.id) === String(entry.sourceId || raw.id) || (entry.folio != null && x.folio === entry.folio)))
+        : -1;
+      if (recIdx !== -1) {
+        list[recIdx] = { ...list[recIdx], clientFolio: fVal };
+        saveCollectionLocal(storeKey, list);
+        pushDocToFirestore(storeKey, list[recIdx], recIdx);
+      } else {
+        pushDocToFirestore(storeKey, raw, 0);
+      }
+    }
+    return fVal;
+  }
+
   function buildReferenceUploadUrl(entry) {
     if (!entry) return '';
     const shortCol = entry.kind === 'apartado' ? 'a' : (entry.kind === 'retoque' ? 'r' : 'e');
@@ -1144,7 +1183,7 @@
       d: docId,
       i: String(itemIdx),
     });
-    const fVal = isValidRandomClientFolio(entry.clientFolio) ? entry.clientFolio : generateFiveCharClientFolio();
+    const fVal = ensureEntryClientFolio(entry);
     if (fVal) qs.set('f', fVal);
     return `${baseUrl}?${qs.toString()}`;
   }
@@ -2907,12 +2946,24 @@
     const folio = Math.max(1, Number(state.nextApartadoFolio) || 1, maxFolio + 1);
     const stationName = getStationNameById(service.stationId);
 
+    let activeCalUser = null;
+    try {
+      const rawU = sessionStorage.getItem('tb_active_user');
+      activeCalUser = rawU ? JSON.parse(rawU) : null;
+    } catch { activeCalUser = null; }
+    const calStaffName = String((activeCalUser && (activeCalUser.name || activeCalUser.username)) || 'Agenda').trim();
+    const calStaffUser = String((activeCalUser && activeCalUser.username) || '').trim();
+
     const newApartado = {
       id: `apt_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
       folio,
       clientFolio: generateFiveCharClientFolio(state.apartados),
       createdAt: now.toISOString(),
       createdDateKey: todayKey,
+      createdByName: calStaffName,
+      createdByUsername: calStaffUser,
+      cashierName: calStaffName,
+      depositReceivedByName: !isNoApartado && depositVal > 0 ? calStaffName : '',
       client,
       phone: rawPhone,
       items: [
@@ -2946,6 +2997,9 @@
               dateKey: todayKey,
               timestamp: now.toISOString(),
               giftCardCode: giftCardCodeUsed,
+              receivedByName: calStaffName,
+              receivedByUsername: calStaffUser,
+              cashierName: calStaffName,
             },
           ]
         : [],

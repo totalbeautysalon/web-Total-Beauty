@@ -59,6 +59,8 @@
     'tb_pv_cash_register',
     'tb_prod_cash_register',
     'tb_cash_ledger',
+    'tb_cash_audits',
+    'tb_cash_deposits',
     'tb_pv_apartados',
   ]);
   const KEY_PULL_COOLDOWN_MS = 3 * 60 * 1000;
@@ -236,19 +238,83 @@
     return `item_${fallbackIdx}`;
   }
 
+  function estimateOpPayloadBytes(op) {
+    if (!op || op.type !== 'set' || !op.data) return 256;
+    try {
+      return JSON.stringify(op.data).length;
+    } catch {
+      return 8192;
+    }
+  }
+
   async function commitOpsInChunks(ops) {
-    const CHUNK_SIZE = 400;
-    for (let i = 0; i < ops.length; i += CHUNK_SIZE) {
-      const slice = ops.slice(i, i + CHUNK_SIZE);
-      const batch = db.batch();
-      slice.forEach((op) => {
-        if (op.type === 'set') {
-          batch.set(op.ref, op.data);
-        } else if (op.type === 'delete') {
-          batch.delete(op.ref);
+    const MAX_CHUNK_OPS = 150;
+    const MAX_CHUNK_BYTES = 3500000;
+    const chunks = [];
+    let curChunk = [];
+    let curBytes = 0;
+
+    for (let i = 0; i < ops.length; i += 1) {
+      const op = ops[i];
+      const opBytes = estimateOpPayloadBytes(op);
+      if (curChunk.length > 0 && (curChunk.length >= MAX_CHUNK_OPS || curBytes + opBytes > MAX_CHUNK_BYTES)) {
+        chunks.push(curChunk);
+        curChunk = [];
+        curBytes = 0;
+      }
+      curChunk.push(op);
+      curBytes += opBytes;
+    }
+    if (curChunk.length > 0) chunks.push(curChunk);
+
+    for (const slice of chunks) {
+      try {
+        const batch = db.batch();
+        slice.forEach((op) => {
+          if (op.type === 'set') {
+            batch.set(op.ref, op.data);
+          } else if (op.type === 'delete') {
+            batch.delete(op.ref);
+          }
+        });
+        await batch.commit();
+      } catch (batchErr) {
+        console.warn('[Firebase Sync] Lote falló, guardando documento por documento:', batchErr);
+        for (const op of slice) {
+          try {
+            if (op.type === 'set') {
+              await op.ref.set(op.data);
+            } else if (op.type === 'delete') {
+              await op.ref.delete();
+            }
+          } catch (singleErr) {
+            console.warn('[Firebase Sync] Error en documento individual:', singleErr);
+          }
         }
+      }
+    }
+  }
+
+  async function upsertArrayItem(key, item, orderIndex = 0) {
+    if (!key || !item || typeof item !== 'object') return false;
+    await waitReadySoft(2500);
+    if (!db || !firebaseReady) return false;
+    try {
+      const docId = getItemDocId(item, orderIndex);
+      const colRef = db.collection('kubo_collections').doc(key).collection('items');
+      const serverTs = (typeof firebase !== 'undefined' && firebase.firestore && firebase.firestore.FieldValue)
+        ? firebase.firestore.FieldValue.serverTimestamp()
+        : new Date().toISOString();
+      await colRef.doc(docId).set({
+        payload: sanitizeForFirestore(item),
+        orderIndex: Number.isFinite(Number(orderIndex)) ? Number(orderIndex) : 0,
+        updatedBy: clientInstanceId,
+        updatedAt: serverTs,
       });
-      await batch.commit();
+      return true;
+    } catch (err) {
+      console.warn('[Firebase Sync] Error en upsertArrayItem', key, err);
+      return false;
     }
   }
 
@@ -617,6 +683,62 @@
       return { merged, shouldPushToCloud };
     }
 
+    if (key === 'tb_cash_audits') {
+      let shouldPushToCloud = false;
+      const localMap = new Map();
+      safeLocal.forEach((item, idx) => {
+        if (item && typeof item === 'object') {
+          localMap.set(getItemDocId(item, idx), item);
+        }
+      });
+
+      const mergedIds = new Set();
+      const merged = safeCloud.map((cloudItem, idx) => {
+        const docId = getItemDocId(cloudItem, idx);
+        mergedIds.add(docId);
+        const localItem = localMap.get(docId);
+        if (!localItem) return cloudItem;
+
+        const localResolved = localItem.status === 'resolved';
+        const cloudResolved = cloudItem.status === 'resolved';
+        if (localResolved && !cloudResolved) {
+          shouldPushToCloud = true;
+          return localItem;
+        }
+        if (localResolved && cloudResolved) {
+          const localResMs = parseTimestampMs(localItem.resolvedAt);
+          const cloudResMs = parseTimestampMs(cloudItem.resolvedAt);
+          if (localResMs > cloudResMs) {
+            shouldPushToCloud = true;
+            return localItem;
+          }
+          return cloudItem;
+        }
+        if (localProtected) {
+          const localCreatedMs = parseTimestampMs(localItem.createdAt);
+          const cloudCreatedMs = parseTimestampMs(cloudItem.createdAt);
+          if (localCreatedMs > cloudCreatedMs) {
+            shouldPushToCloud = true;
+            return localItem;
+          }
+        }
+        return cloudItem;
+      });
+
+      safeLocal.forEach((localItem, idx) => {
+        if (!localItem || typeof localItem !== 'object') return;
+        const docId = getItemDocId(localItem, idx);
+        if (!mergedIds.has(docId) && (localProtected || localItem.status === 'resolved' || pendingWrites.has(key))) {
+          mergedIds.add(docId);
+          merged.unshift(localItem);
+          shouldPushToCloud = true;
+        }
+      });
+
+      merged.sort((a, b) => parseTimestampMs(b && b.createdAt) - parseTimestampMs(a && a.createdAt));
+      return { merged, shouldPushToCloud };
+    }
+
     if (key === 'tb_pv_sales') {
       if (!localProtected) {
         return { merged: safeCloud, shouldPushToCloud: false };
@@ -786,6 +908,30 @@
                 await syncScalarKeyToFirestore(key, JSON.stringify(reconciled));
               }
               emitSyncUpdate(key);
+            } else if (key === 'tb_cash_ledger' && localRaw !== null) {
+              const localObj = safeJsonParse(localRaw, null);
+              const remoteObj = typeof remoteCandidate === 'string' ? safeJsonParse(remoteCandidate, null) : remoteCandidate;
+              const localUpd = parseTimestampMs(localObj && localObj.updatedAt);
+              const remoteUpd = parseTimestampMs(remoteObj && remoteObj.updatedAt);
+              if (isLocalWriteProtected(key) || (localObj && localUpd > remoteUpd)) {
+                await syncScalarKeyToFirestore(key, localRaw);
+                emitSyncUpdate(key);
+              } else {
+                isApplyingRemote = true;
+                try {
+                  if (data && data.cleared) {
+                    nativeRemoveItem.call(window.localStorage, key);
+                  } else if (data && data.raw !== undefined) {
+                    nativeSetItem.call(window.localStorage, key, String(data.raw));
+                  } else if (data && data.value !== undefined && data.value !== null) {
+                    const serialized = typeof data.value === 'object' ? JSON.stringify(data.value) : String(data.value);
+                    nativeSetItem.call(window.localStorage, key, serialized);
+                  }
+                } finally {
+                  isApplyingRemote = false;
+                }
+                emitSyncUpdate(key);
+              }
             } else {
               isApplyingRemote = true;
               try {
@@ -835,6 +981,19 @@
             }
             emitSyncUpdate(key);
             return;
+          }
+          if (key === 'tb_cash_ledger') {
+            const localObj = safeJsonParse(localStorage.getItem(key), null);
+            const remoteObj = typeof remoteCandidate === 'string' ? safeJsonParse(remoteCandidate, null) : remoteCandidate;
+            const localUpd = parseTimestampMs(localObj && localObj.updatedAt);
+            const remoteUpd = parseTimestampMs(remoteObj && remoteObj.updatedAt);
+            if (isLocalWriteProtected(key) || (localObj && localUpd > remoteUpd)) {
+              const localRawNow = localStorage.getItem(key);
+              if (localRawNow !== null) {
+                syncScalarKeyToFirestore(key, localRawNow).catch(() => {});
+              }
+              return;
+            }
           }
 
           isApplyingRemote = true;
@@ -1672,6 +1831,7 @@
     isConnected: () => firebaseReady,
     ready: readyPromise,
     flushNow: flushPendingWrites,
+    upsertArrayItem,
     markRegisterClosed: addClosedTombstone,
     getDeviceId: getOrCreateDeviceId,
     checkUserDeviceSessionAvailable,

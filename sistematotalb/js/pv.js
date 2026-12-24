@@ -3233,8 +3233,14 @@
     const assigned = generateFiveCharClientFolio(state.apartados);
     apartado.clientFolio = assigned;
     try {
-      if (Array.isArray(state.apartados) && state.apartados.some((a) => a && a.id === apartado.id)) {
-        saveCollectionLocal(STORAGE_KEYS.apartados, state.apartados);
+      if (Array.isArray(state.apartados)) {
+        const idx = state.apartados.findIndex((a) => a && a.id === apartado.id);
+        if (idx !== -1) {
+          saveCollectionLocal(STORAGE_KEYS.apartados, state.apartados);
+          if (window.TBFirebaseSync && typeof window.TBFirebaseSync.upsertArrayItem === 'function') {
+            window.TBFirebaseSync.upsertArrayItem(STORAGE_KEYS.apartados, apartado, idx).catch(() => {});
+          }
+        }
       }
     } catch {
       // Ignore storage persistence errors
@@ -3354,6 +3360,24 @@
     };
   }
 
+  function getApartadoCreatedByName(apartado) {
+    if (!apartado) return '';
+    return String(apartado.createdByName || apartado.createdBy || apartado.cashierName || apartado.createdByUsername || '').trim();
+  }
+
+  function getApartadoReceivedByName(apartado) {
+    if (!apartado) return '';
+    const payments = Array.isArray(apartado.payments) ? apartado.payments : [];
+    const firstPos = payments.find((p) => p && Number(p.amount || 0) > 0);
+    if (firstPos) {
+      const pName = String(firstPos.receivedByName || firstPos.cashierName || firstPos.receivedByUsername || '').trim();
+      if (pName) return pName;
+    }
+    const fallback = String(apartado.depositReceivedByName || apartado.cashierName || apartado.createdByName || '').trim();
+    if (Number(apartado.paidTotal || 0) > 0 && fallback) return fallback;
+    return '';
+  }
+
   function getApartadoPaymentsList(apartado) {
     const raw = apartado && Array.isArray(apartado.payments) ? apartado.payments : [];
     const rem = Math.max(0, Number((apartado && apartado.remaining) || 0));
@@ -3366,11 +3390,13 @@
         const typeLabel = idx === 0 ? 'Anticipo' : (isLiquidacion ? 'Liquidación' : `Abono #${idx}`);
         const dateLabel = p.dateKey ? formatDateDMYKey(p.dateKey) : '—';
         const methodLabel = String(p.method || 'Efectivo');
+        const receivedBy = String(p.receivedByName || p.cashierName || p.receivedByUsername || '').trim();
         return {
           typeLabel,
           dateLabel,
           methodLabel,
           amount: Number(p.amount || 0),
+          receivedBy,
         };
       });
   }
@@ -3533,7 +3559,7 @@
               .map(
                 (p) => `
                   <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; font-size:12px; padding:4px 0; border-bottom:1px dashed #e2e8f0;">
-                    <span style="color:#334155;"><strong>${escapeHtml(p.typeLabel)}</strong> · ${escapeHtml(p.dateLabel)} (${escapeHtml(p.methodLabel)})</span>
+                    <span style="color:#334155;"><strong>${escapeHtml(p.typeLabel)}</strong> · ${escapeHtml(p.dateLabel)} (${escapeHtml(p.methodLabel)})${p.receivedBy ? ` · Recibió: ${escapeHtml(p.receivedBy)}` : ''}</span>
                     <strong class="tabular" style="color:#15803d;">${formatMoney(p.amount)}</strong>
                   </div>
                 `
@@ -3619,6 +3645,22 @@
             <span>Status Actual</span>
             <strong style="color: ${escapeHtml(statusMeta.colorHex)};">${escapeHtml(statusMeta.badgeLabel)}</strong>
           </div>
+          ${
+            getApartadoCreatedByName(apartado)
+              ? `<div class="receipt-client-field">
+            <span>Agendó</span>
+            <strong>${escapeHtml(getApartadoCreatedByName(apartado))}</strong>
+          </div>`
+              : ''
+          }
+          ${
+            getApartadoReceivedByName(apartado)
+              ? `<div class="receipt-client-field">
+            <span>Recibió apartado</span>
+            <strong>${escapeHtml(getApartadoReceivedByName(apartado))}</strong>
+          </div>`
+              : ''
+          }
         </div>
 
         <div class="receipt-items-list">
@@ -3729,8 +3771,11 @@
     const loyalty = getApartadoLoyaltyContext(apartado);
 
     const itemsTotalH = itemLayouts.reduce((sum, l) => sum + l.rowHeight + 8, 0);
+    const createdByLabel = getApartadoCreatedByName(apartado);
+    const receivedByLabel = getApartadoReceivedByName(apartado);
+    const hasStaffRow = Boolean(createdByLabel || receivedByLabel);
     const heroH = 182;
-    const clientBoxH = 104;
+    const clientBoxH = hasStaffRow ? 142 : 104;
     const historyBoxH = paymentsList.length > 0 ? 34 + paymentsList.length * 22 + 10 : 0;
     const summaryBoxH = 62;
     const remainingBoxH = 56;
@@ -3799,6 +3844,12 @@
     if (apartado.specialistName) {
       ctx.fillText('ESPECIALISTA', padX + contentW / 2 + 6, y + 66);
     }
+    if (hasStaffRow) {
+      ctx.fillText('AGENDÓ', padX + 14, y + 108);
+      if (receivedByLabel) {
+        ctx.fillText('RECIBIÓ APARTADO', padX + contentW / 2 + 6, y + 108);
+      }
+    }
 
     ctx.fillStyle = '#1a161d';
     ctx.font = '600 13px "Plus Jakarta Sans", "Segoe UI", sans-serif';
@@ -3811,6 +3862,14 @@
       ctx.fillStyle = '#1a161d';
       ctx.font = '600 13px "Plus Jakarta Sans", "Segoe UI", sans-serif';
       ctx.fillText(String(apartado.specialistName).slice(0, 20), padX + contentW / 2 + 6, y + 84);
+    }
+    if (hasStaffRow) {
+      ctx.fillStyle = '#1a161d';
+      ctx.font = '600 12px "Plus Jakarta Sans", "Segoe UI", sans-serif';
+      ctx.fillText(String(createdByLabel || '—').slice(0, 22), padX + 14, y + 126);
+      if (receivedByLabel) {
+        ctx.fillText(String(receivedByLabel).slice(0, 22), padX + contentW / 2 + 6, y + 126);
+      }
     }
 
     y += clientBoxH + 18;
@@ -3864,7 +3923,7 @@
         ctx.textAlign = 'left';
         ctx.fillStyle = '#334155';
         ctx.font = '600 11px "Plus Jakarta Sans", "Segoe UI", sans-serif';
-        ctx.fillText(`${p.typeLabel} · ${p.dateLabel} (${p.methodLabel})`.slice(0, 40), padX + 14, py);
+        ctx.fillText(`${p.typeLabel} · ${p.dateLabel} (${p.methodLabel})${p.receivedBy ? ` · ${p.receivedBy}` : ''}`.slice(0, 46), padX + 14, py);
 
         ctx.textAlign = 'right';
         ctx.fillStyle = '#15803d';
@@ -4105,6 +4164,8 @@
       .slice()
       .sort((a, b) => String(a.name || a.username || '').localeCompare(String(b.name || b.username || ''), 'es', { sensitivity: 'base' }));
     const prevValue = String(selectEl.value || '').trim();
+    const dateInput = document.getElementById('apt-service-date');
+    const dateVal = (dateInput && dateInput.value) || getLocalDateKey(new Date());
 
     if (performers.length === 0) {
       selectEl.innerHTML = '<option value="">— Sin especialistas configuradas (configúralas en Administración) —</option>';
@@ -4117,8 +4178,19 @@
     selectEl.innerHTML = [
       '<option value="">— Seleccionar especialista —</option>',
       ...performers.map((u) => {
-        const label = escapeHtml(u.name || u.username);
-        return `<option value="${escapeHtml(u.id)}">${label}</option>`;
+        const baseName = u.name || u.username;
+        const daySched = getSpecialistDaySchedule(u, dateVal);
+        let extra = '';
+        if (daySched.hasMonthSchedule && !daySched.works) {
+          extra = ` — Descanso (${formatDateDMYKey(dateVal)})`;
+        } else if (daySched.hasMonthSchedule && daySched.appointmentOnly) {
+          extra = ` · Solo por citas (${formatTime12hAmPm(daySched.startStr)}–${formatTime12hAmPm(daySched.endStr)})`;
+        } else if (daySched.hasMonthSchedule) {
+          extra = ` (${formatTime12hAmPm(daySched.startStr)}–${formatTime12hAmPm(daySched.endStr)})`;
+        } else if (daySched.appointmentOnly) {
+          extra = ' · Solo por citas';
+        }
+        return `<option value="${escapeHtml(u.id)}">${escapeHtml(`${baseName}${extra}`)}</option>`;
       }),
     ].join('');
 
@@ -4317,22 +4389,118 @@
     );
   }
 
+  function isSpecialistAppointmentOnly(specObj, dateKey = '') {
+    if (!specObj) return false;
+    if (specObj.appointmentOnly === true) return true;
+    const ws = specObj.workSchedule && typeof specObj.workSchedule === 'object' ? specObj.workSchedule : null;
+    if (!ws) return false;
+    if (ws.appointmentOnly === true) return true;
+    const cleanDate = String(dateKey || '').slice(0, 10);
+    if (cleanDate && ws.months && typeof ws.months === 'object') {
+      const mKey = cleanDate.slice(0, 7);
+      const mCfg = ws.months[mKey];
+      if (mCfg && mCfg.enabled) {
+        if (mCfg.appointmentOnly) return true;
+        const dCfg = mCfg.days && mCfg.days[cleanDate];
+        if (dCfg && dCfg.appointmentOnly) return true;
+      }
+    }
+    return false;
+  }
+
+  function getSpecialistDaySchedule(specObj, dateKey) {
+    const cleanDate = String(dateKey || '').slice(0, 10);
+    const defaultApptOnly = Boolean(
+      specObj &&
+      (specObj.appointmentOnly === true || (specObj.workSchedule && specObj.workSchedule.appointmentOnly === true))
+    );
+    const ws = specObj && specObj.workSchedule && typeof specObj.workSchedule === 'object' ? specObj.workSchedule : null;
+    const monthKey = cleanDate.length >= 7 ? cleanDate.slice(0, 7) : '';
+    const monthCfg = ws && ws.months && monthKey && ws.months[monthKey] && ws.months[monthKey].enabled
+      ? ws.months[monthKey]
+      : null;
+
+    if (!specObj || !monthCfg) {
+      return {
+        hasMonthSchedule: false,
+        works: true,
+        startMin: SALON_START_MIN,
+        endMin: SALON_CLOSE_MAX_MIN,
+        startStr: formatMinutesToHHMM(SALON_START_MIN),
+        endStr: formatMinutesToHHMM(SALON_CLOSE_MAX_MIN),
+        appointmentOnly: defaultApptOnly,
+      };
+    }
+
+    const dayCfg = monthCfg.days && monthCfg.days[cleanDate] ? monthCfg.days[cleanDate] : null;
+    const apptOnly = Boolean(
+      defaultApptOnly ||
+      monthCfg.appointmentOnly === true ||
+      (dayCfg && dayCfg.appointmentOnly === true)
+    );
+    if (!dayCfg || dayCfg.works !== true) {
+      return {
+        hasMonthSchedule: true,
+        works: false,
+        startMin: null,
+        endMin: null,
+        startStr: '',
+        endStr: '',
+        appointmentOnly: apptOnly,
+      };
+    }
+
+    const startStr = String(dayCfg.start || '09:00').slice(0, 5);
+    const endStr = String(dayCfg.end || '19:00').slice(0, 5);
+    const parsedStart = parseHHMMToMinutes(startStr);
+    const parsedEnd = parseHHMMToMinutes(endStr);
+    const startMin = Number.isFinite(parsedStart) ? parsedStart : SALON_START_MIN;
+    const endMin = Number.isFinite(parsedEnd) && parsedEnd > startMin ? parsedEnd : Math.max(startMin + 60, SALON_CLOSE_MAX_MIN);
+
+    return {
+      hasMonthSchedule: true,
+      works: true,
+      startMin,
+      endMin,
+      startStr: formatMinutesToHHMM(startMin),
+      endStr: formatMinutesToHHMM(endMin),
+      appointmentOnly: apptOnly,
+    };
+  }
+
   function getAvailableStartSlotsForSpecialist(specObj, dateKey, durationMinutes = DEFAULT_SERVICE_DURATION_MIN, excludeDraftUid = '', options = {}) {
     const dur = Math.max(15, Math.round(Number(durationMinutes) || DEFAULT_SERVICE_DURATION_MIN));
     const allowDisplaceSinApartado = Boolean(options && options.allowDisplaceSinApartado);
+    const daySchedule = getSpecialistDaySchedule(specObj, dateKey);
     const busyIntervals = getSpecialistBusyIntervals(specObj, dateKey, excludeDraftUid, {
       allowDisplaceSinApartado,
       excludeApartadoIds: options && options.excludeApartadoIds,
     });
+
+    if (specObj && daySchedule.hasMonthSchedule && !daySchedule.works) {
+      return {
+        slots: [],
+        busyIntervals,
+        hiddenCount: 0,
+        durationMinutes: dur,
+        notWorkingDay: true,
+        daySchedule,
+      };
+    }
+
     const replaceable = allowDisplaceSinApartado && specObj
       ? getReplaceableSinApartadoIntervals(specObj, dateKey)
       : [];
     const slots = [];
     let hiddenCount = 0;
 
-    for (let m = SALON_START_MIN; m <= SALON_LAST_START_MIN; m += SALON_SLOT_STEP_MIN) {
+    const loopStartMin = specObj && daySchedule.hasMonthSchedule ? daySchedule.startMin : SALON_START_MIN;
+    const loopLastStartMin = specObj && daySchedule.hasMonthSchedule ? (daySchedule.endMin - dur) : SALON_LAST_START_MIN;
+    const loopCloseMaxMin = specObj && daySchedule.hasMonthSchedule ? daySchedule.endMin : SALON_CLOSE_MAX_MIN;
+
+    for (let m = loopStartMin; m <= loopLastStartMin; m += SALON_SLOT_STEP_MIN) {
       const endM = m + dur;
-      if (endM > SALON_CLOSE_MAX_MIN) continue;
+      if (endM > loopCloseMaxMin) continue;
       if (hasIntervalOverlap(m, endM, busyIntervals)) {
         hiddenCount += 1;
         continue;
@@ -4351,7 +4519,7 @@
       });
     }
 
-    return { slots, busyIntervals, hiddenCount, durationMinutes: dur };
+    return { slots, busyIntervals, hiddenCount, durationMinutes: dur, notWorkingDay: false, daySchedule };
   }
 
   function getActiveAptSelectedSpecialist() {
@@ -4360,6 +4528,18 @@
     if (!specId) return null;
     const performers = getSalonServicePerformers();
     return performers.find((u) => String(u.id) === specId || String(u.username || '') === specId) || null;
+  }
+
+  function findNextWorkingDayForSpecialist(specObj, fromDateKey, maxDaysAhead = 35) {
+    if (!specObj || !fromDateKey) return null;
+    for (let offset = 1; offset <= maxDaysAhead; offset += 1) {
+      const candidate = addDaysToDateKey(fromDateKey, offset);
+      const sched = getSpecialistDaySchedule(specObj, candidate);
+      if (sched && sched.works) {
+        return { dateKey: candidate, schedule: sched };
+      }
+    }
+    return null;
   }
 
   function renderApartadosTimeOptions() {
@@ -4375,11 +4555,25 @@
     if (dateInput && !dateInput.value) dateInput.value = dateVal;
     const service = state.services.find((s) => s.id === (serviceSelect && serviceSelect.value)) || state.services[0] || null;
     const durationMin = getServiceDurationMinutes(service);
+    const performers = getSalonServicePerformers();
     const specObj = getActiveAptSelectedSpecialist();
     const allowDisplace = state.apartadoSubView !== 'sin_apartado';
 
+    if (performers.length > 0 && !specObj) {
+      timeSelect.innerHTML = '<option value="">Selecciona especialista primero</option>';
+      timeSelect.value = '';
+      timeSelect.disabled = true;
+      if (addBtn) addBtn.disabled = true;
+      if (pillsWrap) pillsWrap.innerHTML = '';
+      if (hintBox) {
+        hintBox.classList.add('is-empty');
+        hintBox.textContent = `⏱️ Duración estimada: ${durationMin} min · Selecciona una especialista arriba para mostrar únicamente sus horas disponibles el ${formatDateDMYKey(dateVal)}.`;
+      }
+      return;
+    }
+
     const prevTime = String(timeSelect.value || '').trim();
-    const { slots, busyIntervals, hiddenCount } = getAvailableStartSlotsForSpecialist(
+    const { slots, busyIntervals, hiddenCount, notWorkingDay, daySchedule } = getAvailableStartSlotsForSpecialist(
       specObj,
       dateVal,
       durationMin,
@@ -4388,16 +4582,26 @@
     );
 
     if (slots.length === 0) {
-      timeSelect.innerHTML = '<option value="">Sin horarios disponibles</option>';
+      timeSelect.innerHTML = `<option value="">${notWorkingDay ? 'No trabaja este día' : 'Sin horarios disponibles'}</option>`;
       timeSelect.value = '';
       timeSelect.disabled = true;
       if (addBtn) addBtn.disabled = true;
       if (pillsWrap) pillsWrap.innerHTML = '';
       if (hintBox) {
         hintBox.classList.add('is-empty');
-        hintBox.textContent = specObj
-          ? `⚠️ ${specObj.name || specObj.username} no tiene horarios libres para ${durationMin} min el ${formatDateDMYKey(dateVal)}.`
-          : `⚠️ Sin horarios disponibles para duración de ${durationMin} min.`;
+        if (specObj && notWorkingDay) {
+          const nextDay = findNextWorkingDayForSpecialist(specObj, dateVal, 35);
+          const nextNote = nextDay
+            ? ` Próximo día laboral: ${formatDateDMYKey(nextDay.dateKey)} (${formatTime12hAmPm(nextDay.schedule.startStr)}–${formatTime12hAmPm(nextDay.schedule.endStr)}).`
+            : '';
+          hintBox.textContent = `🚫 ${specObj.name || specObj.username} no trabaja el ${formatDateDMYKey(dateVal)} según su horario mensual.${nextNote}`;
+        } else if (specObj && daySchedule && daySchedule.hasMonthSchedule) {
+          hintBox.textContent = `⚠️ ${specObj.name || specObj.username} no tiene horarios libres dentro de su jornada (${formatTime12hAmPm(daySchedule.startStr)} a ${formatTime12hAmPm(daySchedule.endStr)}) para ${durationMin} min el ${formatDateDMYKey(dateVal)}.`;
+        } else {
+          hintBox.textContent = specObj
+            ? `⚠️ ${specObj.name || specObj.username} no tiene horarios libres para ${durationMin} min el ${formatDateDMYKey(dateVal)}.`
+            : `⚠️ Sin horarios disponibles para duración de ${durationMin} min.`;
+        }
       }
       return;
     }
@@ -4432,7 +4636,13 @@
         const displaceNote = displaceSlotsCount > 0
           ? ' · Horarios con * sustituyen probable asistencia sin apartado'
           : '';
-        hintBox.textContent = `⏱️ Duración: ${durationMin} min · ${specName}${hiddenText}${busyNote}${displaceNote}.`;
+        const schedBadge = daySchedule && daySchedule.hasMonthSchedule
+          ? ` · Jornada ${formatTime12hAmPm(daySchedule.startStr)}–${formatTime12hAmPm(daySchedule.endStr)}`
+          : '';
+        const apptOnlyNote = daySchedule && daySchedule.appointmentOnly
+          ? ' · 📌 Solo por citas'
+          : '';
+        hintBox.textContent = `⏱️ Duración: ${durationMin} min · ${specName}${schedBadge}${apptOnlyNote}${hiddenText}${busyNote}${displaceNote}.`;
       } else {
         hintBox.textContent = `⏱️ Duración estimada: ${durationMin} min · Selecciona una especialista arriba para filtrar sus horarios ocupados.`;
       }
@@ -4656,6 +4866,20 @@
     const allowDisplace = state.apartadoSubView !== 'sin_apartado';
     if (specObj) {
       const startMin = parseHHMMToMinutes(timeVal);
+      const daySched = getSpecialistDaySchedule(specObj, dateVal);
+      if (daySched.hasMonthSchedule && !daySched.works) {
+        showToast(`${specObj.name || specObj.username} no trabaja el ${formatDateDMYKey(dateVal)} según su horario del mes.`, 'error');
+        renderApartadosTimeOptions();
+        return;
+      }
+      if (daySched.hasMonthSchedule && Number.isFinite(startMin) && (startMin < daySched.startMin || startMin + durationMinutes > daySched.endMin)) {
+        showToast(
+          `${specObj.name || specObj.username} trabaja de ${formatTime12hAmPm(daySched.startStr)} a ${formatTime12hAmPm(daySched.endStr)} el ${formatDateDMYKey(dateVal)}.`,
+          'error'
+        );
+        renderApartadosTimeOptions();
+        return;
+      }
       const busy = getSpecialistBusyIntervals(specObj, dateVal, '', { allowDisplaceSinApartado: allowDisplace });
       if (Number.isFinite(startMin) && hasIntervalOverlap(startMin, startMin + durationMinutes, busy)) {
         showToast(
@@ -4768,7 +4992,7 @@
           (u) => String(u.id) === String(item.performedByUserId || '') ||
             (item.performedByName && String(u.name || u.username || '') === String(item.performedByName))
         ) || null;
-        const { slots } = getAvailableStartSlotsForSpecialist(
+        const { slots, notWorkingDay } = getAvailableStartSlotsForSpecialist(
           itemSpec,
           item.date,
           durMin,
@@ -4777,15 +5001,17 @@
         );
         const currentTime = String(item.time || '').slice(0, 5);
         const hasCurrentInSlots = slots.some((s) => s.value === currentTime);
-        const timeOptions = [
-          ...(!hasCurrentInSlots && currentTime
-            ? [`<option value="${escapeHtml(currentTime)}" selected>${escapeHtml(formatTime12hAmPm(currentTime))} (actual)</option>`]
-            : []),
-          ...slots.map(
-            (s) =>
-              `<option value="${escapeHtml(s.value)}" ${s.value === currentTime ? 'selected' : ''}>${escapeHtml(s.label)}</option>`
-          ),
-        ].join('');
+        const timeOptions = slots.length === 0
+          ? `<option value="">${itemSpec && notWorkingDay ? 'No trabaja este día' : 'Sin horario disponible'}</option>`
+          : [
+              ...(!hasCurrentInSlots && currentTime && !itemSpec
+                ? [`<option value="${escapeHtml(currentTime)}" selected>${escapeHtml(formatTime12hAmPm(currentTime))} (actual)</option>`]
+                : []),
+              ...slots.map(
+                (s, idx) =>
+                  `<option value="${escapeHtml(s.value)}" ${s.value === currentTime || (!hasCurrentInSlots && idx === 0 && itemSpec) ? 'selected' : ''}>${escapeHtml(s.label)}</option>`
+              ),
+            ].join('');
 
         return `
           <div class="apt-draft-item">
@@ -5125,6 +5351,18 @@
       const specObj = performers.find((u) => String(u.id) === String(it.performedByUserId));
       const startMin = parseHHMMToMinutes(it.time);
       if (!specObj || !Number.isFinite(startMin)) continue;
+      const daySched = getSpecialistDaySchedule(specObj, it.date);
+      if (daySched.hasMonthSchedule && !daySched.works) {
+        showToast(`${it.performedByName || specObj.name} no trabaja el ${formatDateDMYKey(it.date)} según su horario mensual.`, 'error');
+        return;
+      }
+      if (daySched.hasMonthSchedule && (startMin < daySched.startMin || startMin + it.durationMinutes > daySched.endMin)) {
+        showToast(
+          `El horario de "${it.name}" está fuera de la jornada de ${it.performedByName || specObj.name} (${formatTime12hAmPm(daySched.startStr)} a ${formatTime12hAmPm(daySched.endStr)}).`,
+          'error'
+        );
+        return;
+      }
       const endMin = startMin + it.durationMinutes;
       const busySaved = getSpecialistBusyIntervals(specObj, it.date, '__ignore_all_drafts__')
         .filter(() => true);
@@ -5211,12 +5449,19 @@
       }
     }
 
+    const staffNameNow = String((activeUser && (activeUser.name || activeUser.username)) || '').trim();
+    const staffUsernameNow = String((activeUser && activeUser.username) || '').trim();
+
     const newApartado = {
       id: generateId('apt'),
       folio: state.nextApartadoFolio,
       clientFolio: generateFiveCharClientFolio(state.apartados),
       createdAt: now.toISOString(),
       createdDateKey: dateKey,
+      createdByName: staffNameNow,
+      createdByUsername: staffUsernameNow,
+      cashierName: staffNameNow,
+      depositReceivedByName: depositVal > 0 ? staffNameNow : '',
       client: clientName,
       phone: rawPhone,
       specialistUserId: primarySpecId,
@@ -5236,6 +5481,9 @@
             dateKey,
             timestamp: now.toISOString(),
             giftCardCode: aptGcRedeemRes ? aptGcRedeemRes.card.code : null,
+            receivedByName: staffNameNow,
+            receivedByUsername: staffUsernameNow,
+            cashierName: staffNameNow,
           }]
         : [],
       arrived: false,
@@ -5293,7 +5541,7 @@
     }));
 
     saveState();
-    flushApartadoSyncNow();
+    await flushApartadoSyncNow(newApartado);
     if (window.TBPageState) window.TBPageState.saveAllInputs();
 
     updateSidebarStats();
@@ -5574,6 +5822,15 @@
         const directWaUrl = buildApartadoDirectChatWaUrl(apt);
         const canRescheduleOrCancel = apt.status !== 'completed' && !isArrivedApt;
 
+        const createdByApt = getApartadoCreatedByName(apt);
+        const receivedByApt = getApartadoReceivedByName(apt);
+        const staffMetaHtml = [
+          createdByApt ? `📝 Agendó: <strong>${escapeHtml(createdByApt)}</strong>` : '',
+          receivedByApt
+            ? `💵 Recibió apartado: <strong>${escapeHtml(receivedByApt)}</strong>`
+            : (isApartadoWithoutDeposit(apt) ? '💵 Recibió apartado: <strong>Sin anticipo ($0.00)</strong>' : ''),
+        ].filter(Boolean).join(' · ');
+
         return `${groupHeaderHtml}
           <tr data-apt-row-date="${escapeHtml(primaryDt.dateKey)}">
             <td><strong class="tabular">${formatApartadoFolio(apt.folio)}</strong></td>
@@ -5581,6 +5838,7 @@
               <div><strong>${escapeHtml(apt.client)}</strong></div>
               <div class="tabular" style="font-size:11px; color:var(--text-secondary);">${escapeHtml(apt.phone)}</div>
               ${apt.specialistName ? `<div style="font-size:11px; color:var(--accent-primary-hover); font-weight:600; margin-top:2px;">👩‍🎨 ${escapeHtml(apt.specialistName)}</div>` : ''}
+              ${staffMetaHtml ? `<div style="font-size:10.5px; color:var(--text-secondary); margin-top:3px; line-height:1.35;">${staffMetaHtml}</div>` : ''}
             </td>
             <td>${servicesList}</td>
             <td class="text-right tabular">${formatMoney(apt.totalSale)}</td>
@@ -5697,10 +5955,11 @@
                 <input type="date" class="form-control tabular" id="edit-apt-item-date-${idx}" value="${escapeHtml(item.date || '')}" />
               </div>
               <div class="form-group" style="margin-bottom:0;">
-                <label class="form-label" for="edit-apt-item-time-${idx}">Hora</label>
-                <input type="time" class="form-control tabular" id="edit-apt-item-time-${idx}" value="${escapeHtml(item.time || '')}" />
+                <label class="form-label" for="edit-apt-item-time-${idx}">Hora disponible</label>
+                <select class="form-control tabular" id="edit-apt-item-time-${idx}" data-orig-time="${escapeHtml(item.time || '')}"></select>
               </div>
             </div>
+            <div class="field-hint" id="edit-apt-item-hint-${idx}" style="margin-top:6px;"></div>
           </div>
         `
       )
@@ -5772,12 +6031,31 @@
             }
 
             const updatedItems = [];
+            const editSpecCheckEl = document.getElementById('edit-apt-specialist');
+            const editSpecCheckId = editSpecCheckEl ? String(editSpecCheckEl.value || '').trim() : '';
+            const editSpecCheckUser = editSpecCheckId ? performers.find((u) => String(u.id) === editSpecCheckId) || null : null;
             for (let idx = 0; idx < (apt.items || []).length; idx += 1) {
               const dVal = document.getElementById(`edit-apt-item-date-${idx}`).value;
               const tVal = document.getElementById(`edit-apt-item-time-${idx}`).value;
               if (!dVal || !tVal) {
-                showToast('Todos los servicios deben tener día y hora.', 'error');
+                showToast('Todos los servicios deben tener día y hora disponible asignados.', 'error');
                 return;
+              }
+              const itemSpecUser = editSpecCheckUser || performers.find((u) => String(u.id) === String((apt.items[idx] && apt.items[idx].performedByUserId) || '')) || null;
+              if (itemSpecUser) {
+                const durMin = Number(apt.items[idx].durationMinutes) > 0
+                  ? Number(apt.items[idx].durationMinutes)
+                  : getServiceDurationByIdOrName(apt.items[idx].serviceId, apt.items[idx].name);
+                const daySched = getSpecialistDaySchedule(itemSpecUser, dVal);
+                const startMin = parseHHMMToMinutes(tVal);
+                if (daySched.hasMonthSchedule && !daySched.works) {
+                  showToast(`${itemSpecUser.name || itemSpecUser.username} no trabaja el ${formatDateDMYKey(dVal)}.`, 'error');
+                  return;
+                }
+                if (daySched.hasMonthSchedule && Number.isFinite(startMin) && (startMin < daySched.startMin || startMin + durMin > daySched.endMin)) {
+                  showToast(`La hora de "${apt.items[idx].name}" queda fuera de la jornada de ${itemSpecUser.name || itemSpecUser.username}.`, 'error');
+                  return;
+                }
               }
               updatedItems.push({ ...apt.items[idx], date: dVal, time: tVal });
             }
@@ -5822,6 +6100,74 @@
           },
         },
       ],
+    });
+
+    const editSpecInitEl = document.getElementById('edit-apt-specialist');
+    if (editSpecInitEl && currentSpecId) {
+      editSpecInitEl.value = currentSpecId;
+    }
+
+    const refreshEditItemTimeOptions = (idx, keepPrev = true) => {
+      const item = (apt.items || [])[idx];
+      if (!item) return;
+      const dEl = document.getElementById(`edit-apt-item-date-${idx}`);
+      const tEl = document.getElementById(`edit-apt-item-time-${idx}`);
+      const hintEl = document.getElementById(`edit-apt-item-hint-${idx}`);
+      const specEl = document.getElementById('edit-apt-specialist');
+      if (!dEl || !tEl) return;
+
+      const dVal = dEl.value || item.date || getLocalDateKey(new Date());
+      const specId = specEl ? String(specEl.value || '').trim() : String(item.performedByUserId || apt.specialistUserId || '').trim();
+      const specUser = performers.find((u) => String(u.id) === specId) || null;
+      const durMin = Number(item.durationMinutes) > 0
+        ? Number(item.durationMinutes)
+        : getServiceDurationByIdOrName(item.serviceId, item.name);
+
+      const { slots, notWorkingDay, daySchedule } = getAvailableStartSlotsForSpecialist(
+        specUser,
+        dVal,
+        durMin,
+        '__ignore_all_drafts__',
+        {
+          excludeApartadoIds: [apt.id],
+          allowDisplaceSinApartado: !apt.withoutApartado,
+        }
+      );
+
+      const desiredTime = keepPrev ? (tEl.value || (tEl.dataset && tEl.dataset.origTime) || item.time || '') : (tEl.value || '');
+      if (slots.length === 0) {
+        tEl.innerHTML = `<option value="">${specUser && notWorkingDay ? 'No trabaja este día' : 'Sin horas disponibles'}</option>`;
+        tEl.value = '';
+        tEl.disabled = true;
+      } else {
+        tEl.disabled = false;
+        const picked = slots.some((s) => s.value === desiredTime) ? desiredTime : slots[0].value;
+        tEl.innerHTML = slots
+          .map((s) => `<option value="${escapeHtml(s.value)}" ${s.value === picked ? 'selected' : ''}>${escapeHtml(s.label)} (fin ${escapeHtml(s.endTime)})</option>`)
+          .join('');
+        tEl.value = picked;
+      }
+
+      if (hintEl) {
+        if (specUser && notWorkingDay) {
+          hintEl.style.color = '#b91c1c';
+          hintEl.textContent = `🚫 ${specUser.name || specUser.username} no trabaja el ${formatDateDMYKey(dVal)}.`;
+        } else if (specUser && daySchedule && daySchedule.hasMonthSchedule) {
+          hintEl.style.color = '#6b7280';
+          hintEl.textContent = `Solo horas libres dentro de su jornada (${formatTime12hAmPm(daySchedule.startStr)}–${formatTime12hAmPm(daySchedule.endStr)}).`;
+        } else {
+          hintEl.style.color = '#6b7280';
+          hintEl.textContent = slots.length > 0 ? `${slots.length} horario(s) disponible(s).` : 'Sin horarios disponibles.';
+        }
+      }
+    };
+
+    (apt.items || []).forEach((_item, idx) => {
+      refreshEditItemTimeOptions(idx, true);
+      document.getElementById(`edit-apt-item-date-${idx}`)?.addEventListener('change', () => refreshEditItemTimeOptions(idx, true));
+    });
+    document.getElementById('edit-apt-specialist')?.addEventListener('change', () => {
+      (apt.items || []).forEach((_item, idx) => refreshEditItemTimeOptions(idx, true));
     });
   }
 
@@ -5881,13 +6227,16 @@
     const isLiquidarMode = mode === 'liquidar';
     const defaultPayVal = isLiquidarMode ? Number(apt.remaining || 0).toFixed(2) : '0.00';
 
+    const createdByApt = getApartadoCreatedByName(apt);
+    const receivedByApt = getApartadoReceivedByName(apt);
+
     const paymentsHistoryHtml =
       apt.payments.length > 0
         ? apt.payments
-            .map(
-              (p) =>
-                `<div class="confirm-row"><span>${escapeHtml(p.dateKey)} (${escapeHtml(p.method)})</span><strong class="tabular">${formatMoney(p.amount)}</strong></div>`
-            )
+            .map((p) => {
+              const recBy = String((p && (p.receivedByName || p.cashierName || p.receivedByUsername)) || '').trim();
+              return `<div class="confirm-row"><span>${escapeHtml(p.dateKey)} (${escapeHtml(p.method)})${recBy ? ` · Recibió: ${escapeHtml(recBy)}` : ''}</span><strong class="tabular">${formatMoney(p.amount)}</strong></div>`;
+            })
             .join('')
         : '<div style="font-size:11.5px; color:var(--text-muted);">Sin abonos previos registrados.</div>';
 
@@ -5913,6 +6262,14 @@
           <div class="confirm-row">
             <span>Resta por pagar</span>
             <strong class="tabular" style="color:var(--accent-primary-hover);">${formatMoney(apt.remaining)}</strong>
+          </div>
+          <div class="confirm-row">
+            <span>Agendó el apartado</span>
+            <strong>${escapeHtml(createdByApt || '—')}</strong>
+          </div>
+          <div class="confirm-row">
+            <span>Recibió el apartado</span>
+            <strong>${escapeHtml(receivedByApt || (isApartadoWithoutDeposit(apt) ? 'Sin anticipo ($0.00)' : '—'))}</strong>
           </div>
           <div class="confirm-items-list">${paymentsHistoryHtml}</div>
         </div>
@@ -5999,13 +6356,24 @@
             const dateKey = getLocalDateKey(now);
 
             if (payAmount > 0) {
+              const recvName = String((activeUser && (activeUser.name || activeUser.username)) || '').trim();
+              const recvUser = String((activeUser && activeUser.username) || '').trim();
               apt.payments.push({
                 amount: payAmount,
                 method: payMethod,
                 dateKey,
                 timestamp: now.toISOString(),
                 giftCardCode: modalGcRedeem ? modalGcRedeem.card.code : null,
+                receivedByName: recvName,
+                receivedByUsername: recvUser,
+                cashierName: recvName,
               });
+              if (!apt.depositReceivedByName && recvName) {
+                apt.depositReceivedByName = recvName;
+              }
+              if (recvName) {
+                apt.lastReceivedByName = recvName;
+              }
               apt.paidTotal += payAmount;
               apt.remaining = Math.max(0, apt.totalSale - apt.paidTotal);
               if (isApartadoWithoutDeposit(apt)) {
@@ -6236,10 +6604,7 @@
     });
   }
 
-  function flushApartadoSyncNow() {
-    if (window.TBFirebaseSync && typeof window.TBFirebaseSync.flushNow === 'function') {
-      window.TBFirebaseSync.flushNow().catch(() => {});
-    }
+  async function flushApartadoSyncNow(priorityApt = null) {
     if (typeof BroadcastChannel !== 'undefined') {
       try {
         const bc = new BroadcastChannel('tb_kubo_live');
@@ -6247,6 +6612,27 @@
         bc.postMessage({ type: 'sync', key: STORAGE_KEYS.sales });
         bc.close();
       } catch { /* ignore */ }
+    }
+    if (!window.TBFirebaseSync) return false;
+    try {
+      const ops = [];
+      if (priorityApt && typeof window.TBFirebaseSync.upsertArrayItem === 'function') {
+        const idx = Array.isArray(state.apartados)
+          ? Math.max(0, state.apartados.findIndex((a) => a && a.id === priorityApt.id))
+          : 0;
+        ops.push(window.TBFirebaseSync.upsertArrayItem(STORAGE_KEYS.apartados, priorityApt, idx).catch(() => false));
+      }
+      if (typeof window.TBFirebaseSync.flushNow === 'function') {
+        ops.push(window.TBFirebaseSync.flushNow().catch(() => false));
+      }
+      if (ops.length === 0) return false;
+      await Promise.race([
+        Promise.all(ops),
+        new Promise((resolve) => setTimeout(resolve, 3500)),
+      ]);
+      return true;
+    } catch {
+      return false;
     }
   }
 
@@ -6675,9 +7061,10 @@
           </div>
           <div class="form-group">
             <label class="form-label" for="pv-resched-time">Nueva Hora *</label>
-            <input type="time" class="form-control tabular" id="pv-resched-time" value="${escapeHtml(ev.timeStr)}" required />
+            <select class="form-control tabular" id="pv-resched-time" required></select>
           </div>
         </div>
+        <div id="pv-resched-schedule-hint" class="field-hint" style="display:block; margin:-6px 0 10px;"></div>
         <div class="form-group">
           <label class="form-label" for="pv-resched-note">Nota o motivo (opcional)</label>
           <input type="text" class="form-control" id="pv-resched-note" value="${options.fromLateOver15 ? `Reagenda por retraso de ${ev.delayMinutes} min` : ''}" placeholder="Ej. Cambio solicitado por la clienta" autocomplete="off" />
@@ -6716,6 +7103,10 @@
 
             if (!newDate) {
               showToast('Selecciona una nueva fecha.', 'error');
+              return;
+            }
+            if (!document.getElementById('pv-resched-time').value) {
+              showToast('No hay un horario laboral disponible para la especialista en esa fecha.', 'error');
               return;
             }
             if (!Number.isFinite(penAmount) || penAmount < effectiveMinPenalty - 0.009 || (effectiveMinPenalty > 0 && penAmount <= 0)) {
@@ -6786,6 +7177,74 @@
         },
       ],
     });
+
+    const updateReschedScheduleOptionsAndHint = (preserveCurrentTime = true) => {
+      const hintEl = document.getElementById('pv-resched-schedule-hint');
+      const dEl = document.getElementById('pv-resched-date');
+      const tEl = document.getElementById('pv-resched-time');
+      if (!hintEl || !dEl || !tEl) return;
+      const performers = getSalonServicePerformers();
+      const firstItem = Array.isArray(apt.items) && apt.items[0] ? apt.items[0] : null;
+      const specId = String((firstItem && firstItem.performedByUserId) || apt.specialistUserId || '').trim();
+      const specName = String((firstItem && firstItem.performedByName) || apt.specialistName || '').trim().toLowerCase();
+      const specObj = performers.find((u) =>
+        (specId && String(u.id) === specId) ||
+        (specName && String(u.name || u.username || '').trim().toLowerCase() === specName)
+      ) || null;
+      const dKey = dEl.value || ev.dateKey;
+      const durMin = firstItem
+        ? (Number(firstItem.durationMinutes) > 0 ? Number(firstItem.durationMinutes) : getServiceDurationByIdOrName(firstItem.serviceId, firstItem.name))
+        : DEFAULT_SERVICE_DURATION_MIN;
+
+      const { slots, notWorkingDay, daySchedule } = getAvailableStartSlotsForSpecialist(
+        specObj,
+        dKey,
+        durMin,
+        '__ignore_all_drafts__',
+        {
+          excludeApartadoIds: [apt.id],
+          allowDisplaceSinApartado: !apt.withoutApartado,
+        }
+      );
+
+      const prevT = preserveCurrentTime ? (tEl.value || ev.timeStr) : tEl.value;
+      if (slots.length === 0) {
+        tEl.innerHTML = `<option value="">${notWorkingDay ? 'No trabaja este día' : 'Sin horario disponible'}</option>`;
+        tEl.value = '';
+        tEl.disabled = true;
+      } else {
+        tEl.disabled = false;
+        const picked = slots.some((s) => s.value === prevT) ? prevT : slots[0].value;
+        tEl.innerHTML = slots
+          .map((s) => `<option value="${escapeHtml(s.value)}" ${s.value === picked ? 'selected' : ''}>${escapeHtml(s.label)} (fin ${escapeHtml(s.endTime)})</option>`)
+          .join('');
+        tEl.value = picked;
+      }
+
+      if (!specObj) {
+        hintEl.textContent = '';
+        return;
+      }
+      const labelName = specObj.name || specObj.username;
+      if (daySchedule.hasMonthSchedule && !daySchedule.works) {
+        const nextDay = findNextWorkingDayForSpecialist(specObj, dKey, 35);
+        const nextNote = nextDay
+          ? ` Próximo día laboral: ${formatDateDMYKey(nextDay.dateKey)} (${formatTime12hAmPm(nextDay.schedule.startStr)}–${formatTime12hAmPm(nextDay.schedule.endStr)}).`
+          : '';
+        hintEl.style.color = '#b91c1c';
+        hintEl.textContent = `🚫 ${labelName} no trabaja el ${formatDateDMYKey(dKey)} según su horario mensual.${nextNote}`;
+      } else if (daySchedule.hasMonthSchedule) {
+        hintEl.style.color = '#6b7280';
+        hintEl.textContent = `Horario de ${labelName}: ${formatTime12hAmPm(daySchedule.startStr)} a ${formatTime12hAmPm(daySchedule.endStr)}${daySchedule.appointmentOnly ? ' · Solo por citas' : ''}.`;
+      } else if (daySchedule.appointmentOnly) {
+        hintEl.style.color = '#92400e';
+        hintEl.textContent = `📌 ${labelName} atiende Solo por citas.`;
+      } else {
+        hintEl.textContent = '';
+      }
+    };
+    updateReschedScheduleOptionsAndHint(true);
+    document.getElementById('pv-resched-date')?.addEventListener('change', () => updateReschedScheduleOptionsAndHint(true));
   }
 
   function openApartadoCancelModal(apartadoId) {
@@ -9119,7 +9578,12 @@
     const aptSrvSelEl = document.getElementById('apt-service-select');
     if (aptSrvSelEl) aptSrvSelEl.addEventListener('change', renderApartadosTimeOptions);
     const aptDateEl = document.getElementById('apt-service-date');
-    if (aptDateEl) aptDateEl.addEventListener('change', renderApartadosTimeOptions);
+    if (aptDateEl) {
+      aptDateEl.addEventListener('change', () => {
+        renderApartadosSpecialistSelect();
+        renderApartadosTimeOptions();
+      });
+    }
     const aptTimeEl = document.getElementById('apt-service-time');
     if (aptTimeEl) {
       aptTimeEl.addEventListener('change', () => {
@@ -9177,7 +9641,9 @@
               target.uid,
               { allowDisplaceSinApartado: state.apartadoSubView !== 'sin_apartado' }
             );
-            if (slots.length > 0 && !slots.some((s) => s.value === target.time)) {
+            if (slots.length === 0) {
+              target.time = '';
+            } else if (!slots.some((s) => s.value === target.time)) {
               target.time = slots[0].value;
             }
           }
@@ -9202,7 +9668,9 @@
               target.uid,
               { allowDisplaceSinApartado: state.apartadoSubView !== 'sin_apartado' }
             );
-            if (slots.length > 0 && !slots.some((s) => s.value === target.time)) {
+            if (slots.length === 0) {
+              target.time = '';
+            } else if (!slots.some((s) => s.value === target.time)) {
               target.time = slots[0].value;
             }
           }
@@ -9994,6 +10462,9 @@
         Ledger.saveCashAudits(audits);
         ledger.pendingShortage = shortage;
         Ledger.writeCashLedger(ledger);
+        if (window.TBFirebaseSync && typeof window.TBFirebaseSync.flushNow === 'function') {
+          window.TBFirebaseSync.flushNow().catch(() => {});
+        }
       }
 
       saveCashState();
@@ -10501,6 +10972,8 @@
       renderApartadoReceiptHtml,
       openApartadoManageModal,
       getServiceDurationMinutes,
+      getSpecialistDaySchedule,
+      isSpecialistAppointmentOnly,
       getAvailableStartSlotsForSpecialist,
       renderApartadosTimeOptions,
       setApartadosSubView,
@@ -10508,6 +10981,7 @@
       getApartadoPrimaryDateTime,
       openApartadoCheckinModal,
       openApartadoImageModal,
+      openEditRegisteredApartadoModal,
       openApartadoRescheduleModal,
       openApartadoCancelModal,
       buildApartadoDirectChatWaUrl,
@@ -10515,6 +10989,8 @@
       findNextAvailableSlotsForDisplacedApt,
       buildDisplacedSinApartadoWaMessage,
       openDisplacedSinApartadoNoticeModal,
+      getApartadoCreatedByName,
+      getApartadoReceivedByName,
       getPendingDisplacedNoticesCount: () => pendingDisplacedNotices.length,
     };
   }

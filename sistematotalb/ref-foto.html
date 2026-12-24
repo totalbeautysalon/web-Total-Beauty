@@ -664,7 +664,11 @@
       }
 
       function normalizeFolioInput(val) {
-        return String(val || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 5);
+        const str = String(val || '').trim();
+        if (/[?&]f=([a-zA-Z0-9]{5})/i.test(str)) {
+          return str.match(/[?&]f=([a-zA-Z0-9]{5})/i)[1].toUpperCase();
+        }
+        return str.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 5);
       }
 
       function isValidRandomClientFolio(val) {
@@ -674,7 +678,7 @@
 
       function getRecordClientFolio(rec) {
         if (!rec) return '';
-        const raw = normalizeFolioInput(rec.clientFolio || rec.folio5 || '');
+        const raw = normalizeFolioInput(rec.clientFolio || rec.folio5 || rec.refPhotoFolio || '');
         return isValidRandomClientFolio(raw) ? raw : '';
       }
 
@@ -935,16 +939,34 @@
       }
 
       async function findRecordAcrossCollections({ targetId = '', targetFolio = '', preferredCol = colKey }) {
-        const searchCols = hasColParam && targetId
-          ? [preferredCol]
-          : ['tb_pv_apartados', 'tb_calendar_events', 'tb_retoques'];
+        const allCols = ['tb_pv_apartados', 'tb_calendar_events', 'tb_retoques'];
+        const searchCols = preferredCol && allCols.includes(preferredCol)
+          ? [preferredCol, ...allCols.filter((c) => c !== preferredCol)]
+          : allCols;
+        const cleanTargetFolio = normalizeFolioInput(targetFolio);
+        let hadRemoteError = false;
+        let lastErrorMsg = '';
+
+        const matchSnapDoc = (d, key) => {
+          if (!d || (d.exists === false)) return null;
+          const raw = typeof d.data === 'function' ? (d.data() || {}) : {};
+          const rec = raw.payload && typeof raw.payload === 'object' ? raw.payload : raw;
+          const recId = String((rec && rec.id) || d.id || '');
+          const matchesId = Boolean(targetId && (recId === targetId || d.id === targetId));
+          const matchesFolio = Boolean(cleanTargetFolio && doesRecordMatchFolio(rec, cleanTargetFolio));
+          if (matchesId || matchesFolio) {
+            return { colKey: key, docId: d.id, rawDoc: raw, record: rec };
+          }
+          return null;
+        };
 
         initDb();
         if (db) {
+          // 1) Búsqueda directa por ID o índice rápido por folio (evita descargar fotos pesadas en móvil)
           for (const key of searchCols) {
-            try {
-              const colRef = db.collection('kubo_collections').doc(key).collection('items');
-              if (targetId) {
+            const colRef = db.collection('kubo_collections').doc(key).collection('items');
+            if (targetId && (!hasColParam || key === preferredCol || !cleanTargetFolio)) {
+              try {
                 let snap;
                 try {
                   snap = await colRef.doc(targetId).get({ source: 'server' });
@@ -956,37 +978,63 @@
                   const rec = raw.payload && typeof raw.payload === 'object' ? raw.payload : raw;
                   return { colKey: key, docId: snap.id, rawDoc: raw, record: rec };
                 }
+              } catch (err) {
+                hadRemoteError = true;
+                lastErrorMsg = (err && (err.code || err.message)) || 'error';
               }
+            }
 
-              const allSnap = await colRef.get();
-              let foundMatch = null;
-              (allSnap.docs || []).some((d) => {
-                const raw = d.data() || {};
-                const rec = raw.payload && typeof raw.payload === 'object' ? raw.payload : raw;
-                const recId = String((rec && rec.id) || d.id || '');
-                const matchesId = targetId && (recId === targetId || d.id === targetId);
-                const matchesFolio = targetFolio && doesRecordMatchFolio(rec, targetFolio);
-                if (matchesId || matchesFolio) {
-                  foundMatch = { colKey: key, docId: d.id, rawDoc: raw, record: rec };
-                  return true;
+            if (cleanTargetFolio && typeof colRef.where === 'function') {
+              for (const fieldPath of ['payload.clientFolio', 'clientFolio', 'payload.folio5']) {
+                try {
+                  let qSnap;
+                  try {
+                    qSnap = await colRef.where(fieldPath, '==', cleanTargetFolio).limit(3).get({ source: 'server' });
+                  } catch {
+                    qSnap = await colRef.where(fieldPath, '==', cleanTargetFolio).limit(3).get();
+                  }
+                  const docs = (qSnap && qSnap.docs) || [];
+                  for (const d of docs) {
+                    const hit = matchSnapDoc(d, key);
+                    if (hit) return hit;
+                  }
+                } catch {
+                  // Query field fallback handled below
                 }
-                return false;
-              });
-              if (foundMatch) return foundMatch;
-            } catch {
-              // Try next collection or localStorage fallback
+              }
+            }
+          }
+
+          // 2) Escaneo completo en servidor como respaldo (legacy / sin índice)
+          for (const key of searchCols) {
+            try {
+              const colRef = db.collection('kubo_collections').doc(key).collection('items');
+              let allSnap;
+              try {
+                allSnap = await colRef.get({ source: 'server' });
+              } catch {
+                allSnap = await colRef.get();
+              }
+              for (const d of (allSnap && allSnap.docs) || []) {
+                const hit = matchSnapDoc(d, key);
+                if (hit) return hit;
+              }
+            } catch (err) {
+              hadRemoteError = true;
+              lastErrorMsg = (err && (err.code || err.message)) || 'error';
             }
           }
         }
 
+        // 3) Respaldo en localStorage si se abrió en el mismo equipo
         for (const key of searchCols) {
           try {
             const arr = JSON.parse(localStorage.getItem(key) || '[]');
             if (!Array.isArray(arr)) continue;
             const hit = arr.find((x) => {
               if (!x) return false;
-              const matchesId = targetId && (String(x.id) === targetId || String(x._docId) === targetId);
-              const matchesFolio = targetFolio && doesRecordMatchFolio(x, targetFolio);
+              const matchesId = Boolean(targetId && (String(x.id) === targetId || String(x._docId) === targetId));
+              const matchesFolio = Boolean(cleanTargetFolio && doesRecordMatchFolio(x, cleanTargetFolio));
               return matchesId || matchesFolio;
             });
             if (hit) {
@@ -995,6 +1043,10 @@
           } catch {
             // Ignore malformed local storage
           }
+        }
+
+        if (!db || hadRemoteError) {
+          return { error: true, reason: !db ? 'no_db' : lastErrorMsg };
         }
         return null;
       }
@@ -1013,8 +1065,15 @@
           targetFolio: folioParam,
           preferredCol: colKey,
         });
-        if (!match || !match.record) {
-          showSearchForm('No encontramos una cita con ese enlace o folio. Verifica tu folio de 5 caracteres.');
+        if (!match || match.error || !match.record) {
+          if (folioParam && searchInput && !searchInput.value) {
+            searchInput.value = normalizeFolioInput(folioParam);
+          }
+          showSearchForm(
+            match && match.error
+              ? 'No pudimos conectar con el servidor de citas. Revisa tu internet e intenta buscar con tu folio de 5 caracteres.'
+              : 'No encontramos una cita con ese enlace o folio. Verifica tu folio de 5 caracteres o solicita un enlace actualizado al salón.'
+          );
           return;
         }
         colKey = match.colKey;
@@ -1042,8 +1101,12 @@
 
         try {
           const match = await findRecordAcrossCollections({ targetFolio: code });
-          if (!match || !match.record) {
-            if (searchStatusEl) searchStatusEl.textContent = `No encontramos ninguna cita con el folio "${code}". Revisa los 5 caracteres e intenta de nuevo.`;
+          if (!match || match.error || !match.record) {
+            if (searchStatusEl) {
+              searchStatusEl.textContent = match && match.error
+                ? 'No pudimos conectar con el servidor para buscar tu cita. Revisa tu internet e intenta de nuevo.'
+                : `No encontramos ninguna cita con el folio "${code}". Revisa los 5 caracteres o pide al salón reenviar tu comprobante.`;
+            }
             return;
           }
           colKey = match.colKey;
@@ -1090,9 +1153,9 @@
               ctx.fillRect(0, 0, w, h);
               ctx.drawImage(img, 0, 0, w, h);
               // Keep each image compact so both Base64 photos fit well below Firestore 1 MB document limit
-              let base64Url = canvas.toDataURL('image/jpeg', 0.66);
-              if (base64Url.length > 360000) base64Url = canvas.toDataURL('image/jpeg', 0.50);
-              if (base64Url.length > 360000) base64Url = canvas.toDataURL('image/jpeg', 0.36);
+              let base64Url = canvas.toDataURL('image/jpeg', 0.62);
+              if (base64Url.length > 260000) base64Url = canvas.toDataURL('image/jpeg', 0.48);
+              if (base64Url.length > 260000) base64Url = canvas.toDataURL('image/jpeg', 0.34);
               resolve(base64Url);
             };
             img.src = String(reader.result || '');
@@ -1276,6 +1339,7 @@
         normalizeFolioInput,
         isValidRandomClientFolio,
         doesRecordMatchFolio,
+        findRecordAcrossCollections,
         handleFolioSearchSubmit,
         setTestImages(curUrl, refUrl) {
           currentStateDataUrl = curUrl || '';

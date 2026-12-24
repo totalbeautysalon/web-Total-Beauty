@@ -369,10 +369,11 @@
             payments.push({
               timestamp: p.timestamp,
               folio: apt.folio,
-              clientName: apt.clientName,
+              clientName: apt.client || apt.clientName || '—',
               method: p.method || 'Efectivo',
               amount: p.amount || 0,
-              cashierName: p.cashierName || apt.cashierName || '—',
+              createdByName: apt.createdByName || apt.createdBy || apt.cashierName || '—',
+              cashierName: p.receivedByName || p.cashierName || apt.depositReceivedByName || apt.createdByName || apt.cashierName || '—',
             });
           }
         });
@@ -392,7 +393,8 @@
               <th>Cliente</th>
               <th>Método</th>
               <th>Monto</th>
-              <th>Registró</th>
+              <th>Agendó</th>
+              <th>Recibió</th>
             </tr>
           </thead>
           <tbody>
@@ -403,6 +405,7 @@
                 <td>${escapeHtml(p.clientName || '—')}</td>
                 <td><span class="badge badge-neutral">${escapeHtml(p.method)}</span></td>
                 <td class="tabular"><strong>${formatCurrency(p.amount)}</strong></td>
+                <td>${escapeHtml(p.createdByName)}</td>
                 <td>${escapeHtml(p.cashierName)}</td>
               </tr>
             `).join('')}
@@ -474,8 +477,11 @@
     document.getElementById('modal-resolve-audit').style.display = 'none';
   }
 
-  function handleResolveSubmit(e) {
+  let isSavingAuditResolve = false;
+
+  async function handleResolveSubmit(e) {
     e.preventDefault();
+    if (isSavingAuditResolve) return;
     if (!state.resolvingAuditId) return;
     const action = document.getElementById('resolve-action').value;
     const note = document.getElementById('resolve-note').value.trim();
@@ -488,33 +494,60 @@
     const idx = audits.findIndex((a) => String(a.id) === String(state.resolvingAuditId));
     if (idx === -1) return;
 
-    const targetAudit = audits[idx];
-    const ledger = Ledger.readCashLedger();
-    const auditShortage = Ledger.roundMoney(targetAudit.shortage !== undefined ? targetAudit.shortage : -Number(targetAudit.discrepancy || 0));
-
-    if (action === 'repaid') {
-      ledger.pendingShortage = Ledger.roundMoney(Math.max(0, (ledger.pendingShortage || 0) - auditShortage));
-      Ledger.writeCashLedger(ledger);
-    } else if (action === 'adjust_expected') {
-      ledger.expectedDrawerCash = Ledger.roundMoney((ledger.expectedDrawerCash || 0) - auditShortage);
-      ledger.pendingShortage = Ledger.roundMoney(Math.max(0, (ledger.pendingShortage || 0) - auditShortage));
-      Ledger.writeCashLedger(ledger);
+    const submitBtn = document.querySelector('button[form="form-resolve-audit"]');
+    const prevBtnText = submitBtn ? submitBtn.textContent : '';
+    isSavingAuditResolve = true;
+    if (submitBtn) {
+      submitBtn.disabled = true;
+      submitBtn.textContent = 'Guardando...';
     }
 
-    audits[idx] = {
-      ...targetAudit,
-      status: 'resolved',
-      resolutionAction: action,
-      resolutionNote: note,
-      resolvedAt: new Date().toISOString(),
-      resolvedByName: activeUser.name || activeUser.username,
-      resolvedByUsername: activeUser.username,
-    };
-    Ledger.saveCashAudits(audits);
+    try {
+      const targetAudit = audits[idx];
+      const ledger = Ledger.readCashLedger();
+      const auditShortage = Ledger.roundMoney(targetAudit.shortage !== undefined ? targetAudit.shortage : -Number(targetAudit.discrepancy || 0));
 
-    closeResolveModal();
-    renderAll();
-    showToast('Auditoría dictaminada y registrada correctamente.', 'success');
+      if (action === 'repaid') {
+        ledger.pendingShortage = Ledger.roundMoney(Math.max(0, (ledger.pendingShortage || 0) - auditShortage));
+        Ledger.writeCashLedger(ledger);
+      } else if (action === 'adjust_expected') {
+        ledger.expectedDrawerCash = Ledger.roundMoney((ledger.expectedDrawerCash || 0) - auditShortage);
+        ledger.pendingShortage = Ledger.roundMoney(Math.max(0, (ledger.pendingShortage || 0) - auditShortage));
+        Ledger.writeCashLedger(ledger);
+      }
+
+      audits[idx] = {
+        ...targetAudit,
+        status: 'resolved',
+        resolutionAction: action,
+        resolutionNote: note,
+        resolvedAt: new Date().toISOString(),
+        resolvedByName: activeUser.name || activeUser.username,
+        resolvedByUsername: activeUser.username,
+      };
+      Ledger.saveCashAudits(audits);
+
+      if (window.TBFirebaseSync && typeof window.TBFirebaseSync.flushNow === 'function') {
+        try {
+          await Promise.race([
+            window.TBFirebaseSync.flushNow(),
+            new Promise((resolve) => setTimeout(resolve, 4500)),
+          ]);
+        } catch {
+          // Persisted locally; protected merge in firebase-sync will push on reconnect
+        }
+      }
+
+      closeResolveModal();
+      renderAll();
+      showToast('Auditoría dictaminada y guardada correctamente.', 'success');
+    } finally {
+      isSavingAuditResolve = false;
+      if (submitBtn) {
+        submitBtn.disabled = false;
+        if (prevBtnText) submitBtn.textContent = prevBtnText;
+      }
+    }
   }
 
   function renderAll() {
@@ -638,6 +671,12 @@
     document.getElementById('btn-close-aud-receipt-footer').addEventListener('click', closeRecModal);
 
     window.addEventListener('storage', () => renderAll());
+    window.addEventListener('tb:firebase-sync', () => renderAll());
+    window.TBAuditoria = {
+      openResolveModal,
+      handleResolveSubmit,
+      renderAll,
+    };
   }
 
   function startClock() {

@@ -623,10 +623,12 @@
   const modalBodyEl = document.getElementById('modal-body');
   const modalFooterEl = document.getElementById('modal-footer');
 
-  function openModal({ title, bodyHtml, buttons = [] }) {
+  function openModal({ title, bodyHtml, buttons = [], wide = false }) {
     modalTitleEl.textContent = title;
     modalBodyEl.innerHTML = bodyHtml;
     modalFooterEl.innerHTML = '';
+    const cardEl = modalEl && typeof modalEl.querySelector === 'function' ? modalEl.querySelector('.modal-card') : null;
+    if (cardEl && cardEl.classList) cardEl.classList.toggle('modal-card-wide', Boolean(wide));
 
     buttons.forEach((btnConfig) => {
       const btn = document.createElement('button');
@@ -645,6 +647,8 @@
 
   function closeModal() {
     modalEl.classList.remove('open');
+    const cardEl = modalEl && typeof modalEl.querySelector === 'function' ? modalEl.querySelector('.modal-card') : null;
+    if (cardEl && cardEl.classList) cardEl.classList.remove('modal-card-wide');
   }
 
   document.getElementById('modal-close-x').addEventListener('click', closeModal);
@@ -1007,6 +1011,103 @@
     showToast(`Usuario "${username}" configurado${mustChangePassword ? ' con clave inicial TotalB26' : ''}.`, 'success');
   }
 
+  function isStylistScheduleEligible(user) {
+    if (!user) return false;
+    return user.role === 'Estilista' || user.performsServices === true;
+  }
+
+  function isUserAppointmentOnly(user) {
+    if (!user) return false;
+    return Boolean(user.appointmentOnly === true || (user.workSchedule && user.workSchedule.appointmentOnly === true));
+  }
+
+  function getMonthKeyFromDate(date) {
+    const d = date instanceof Date ? date : new Date();
+    const y = d.getFullYear();
+    const m = String(d.getMonth() + 1).padStart(2, '0');
+    return `${y}-${m}`;
+  }
+
+  function getDaysInMonthKey(monthKey) {
+    const parts = String(monthKey || '').split('-');
+    const year = parseInt(parts[0], 10);
+    const month = parseInt(parts[1], 10);
+    if (!Number.isFinite(year) || !Number.isFinite(month) || month < 1 || month > 12) return 30;
+    return new Date(year, month, 0).getDate();
+  }
+
+  function shiftMonthKey(monthKey, delta) {
+    const parts = String(monthKey || '').split('-');
+    const year = parseInt(parts[0], 10) || new Date().getFullYear();
+    const month = (parseInt(parts[1], 10) || new Date().getMonth() + 1) - 1;
+    const d = new Date(year, month + Number(delta || 0), 1);
+    return getMonthKeyFromDate(d);
+  }
+
+  function formatMonthTitleEs(monthKey) {
+    const parts = String(monthKey || '').split('-');
+    const year = parseInt(parts[0], 10);
+    const month = parseInt(parts[1], 10);
+    if (!Number.isFinite(year) || !Number.isFinite(month)) return String(monthKey || '');
+    const d = new Date(year, month - 1, 1);
+    const raw = d.toLocaleDateString('es-MX', { month: 'long', year: 'numeric' });
+    return raw.charAt(0).toUpperCase() + raw.slice(1);
+  }
+
+  function cloneUserWorkSchedule(user) {
+    const base = user && user.workSchedule && typeof user.workSchedule === 'object' ? user.workSchedule : {};
+    const monthsSrc = base.months && typeof base.months === 'object' ? base.months : {};
+    const months = {};
+    Object.keys(monthsSrc).forEach((mKey) => {
+      const mVal = monthsSrc[mKey];
+      if (!mVal || typeof mVal !== 'object') return;
+      const daysSrc = mVal.days && typeof mVal.days === 'object' ? mVal.days : {};
+      const days = {};
+      Object.keys(daysSrc).forEach((dKey) => {
+        const dVal = daysSrc[dKey];
+        if (!dVal || typeof dVal !== 'object') return;
+        days[dKey] = {
+          works: Boolean(dVal.works),
+          start: String(dVal.start || '09:00').slice(0, 5),
+          end: String(dVal.end || '19:00').slice(0, 5),
+          appointmentOnly: Boolean(dVal.appointmentOnly),
+        };
+      });
+      months[mKey] = {
+        enabled: Boolean(mVal.enabled),
+        appointmentOnly: Boolean(mVal.appointmentOnly),
+        days,
+      };
+    });
+    return {
+      appointmentOnly: isUserAppointmentOnly(user),
+      updatedAt: base.updatedAt || '',
+      months,
+    };
+  }
+
+  function getCurrentMonthWorkingSummary(user, monthKey = getMonthKeyFromDate(new Date())) {
+    const appointmentOnly = isUserAppointmentOnly(user);
+    const sched = user && user.workSchedule && typeof user.workSchedule === 'object' ? user.workSchedule : null;
+    const monthCfg = sched && sched.months && sched.months[monthKey] ? sched.months[monthKey] : null;
+    if (!monthCfg || !monthCfg.enabled) {
+      return { configured: false, workingDays: 0, totalDays: getDaysInMonthKey(monthKey), appointmentOnly };
+    }
+    const totalDays = getDaysInMonthKey(monthKey);
+    const daysObj = monthCfg.days && typeof monthCfg.days === 'object' ? monthCfg.days : {};
+    let workingDays = 0;
+    for (let day = 1; day <= totalDays; day += 1) {
+      const dk = `${monthKey}-${String(day).padStart(2, '0')}`;
+      if (daysObj[dk] && daysObj[dk].works === true) workingDays += 1;
+    }
+    return {
+      configured: true,
+      workingDays,
+      totalDays,
+      appointmentOnly: appointmentOnly || Boolean(monthCfg.appointmentOnly),
+    };
+  }
+
   function renderUsersTable() {
     const query = state.userSearch.trim().toLowerCase();
     const filtered = state.users.filter((u) => {
@@ -1100,6 +1201,20 @@
                     <span class="badge ${u.performsServices ? 'badge-success' : 'badge-neutral'}">
                       ${u.performsServices ? 'Sí realiza' : 'No'}
                     </span>
+                    ${
+                      (() => {
+                        if (!isStylistScheduleEligible(u)) return '';
+                        const summary = getCurrentMonthWorkingSummary(u);
+                        const parts = [];
+                        if (summary.appointmentOnly) {
+                          parts.push('<div style="margin-top:3px;"><span class="badge badge-appt-only">Solo por citas</span></div>');
+                        }
+                        if (summary.configured) {
+                          parts.push(`<div style="font-size:10.5px; color:var(--text-secondary); margin-top:3px;">Mes actual: <strong>${summary.workingDays}/${summary.totalDays} días</strong></div>`);
+                        }
+                        return parts.join('');
+                      })()
+                    }
                   </td>
                   <td>
                     <span class="badge ${u.active ? 'badge-success' : 'badge-danger'}">
@@ -1107,6 +1222,7 @@
                     </span>
                   </td>
                   <td class="text-right">
+                    ${isStylistScheduleEligible(u) ? `<button type="button" class="btn-edit-ghost" data-schedule-user="${escapeHtml(u.id)}">📅 Horarios</button>` : ''}
                     <button type="button" class="btn-edit-ghost" data-edit-user="${escapeHtml(u.id)}">Editar</button>
                     ${isNoLogin ? '' : `<button type="button" class="btn-edit-ghost" data-change-pass="${escapeHtml(u.id)}">Cambiar clave</button>`}
                     <button type="button" class="btn-edit-ghost" data-toggle-user="${escapeHtml(u.id)}">${u.active ? 'Desactivar' : 'Activar'}</button>
@@ -1185,6 +1301,15 @@
               <div>
                 <strong>Realiza servicios de salón</strong>
                 <span>Permite seleccionarla en el Paso 2 del Ticket Actual y contar sus servicios del mes.</span>
+              </div>
+            </label>
+          </div>
+          <div class="form-group">
+            <label class="admin-check-tile" for="modal-edit-appointment-only">
+              <input type="checkbox" id="modal-edit-appointment-only" ${isUserAppointmentOnly(user) ? 'checked' : ''} />
+              <div>
+                <strong>Trabaja solo por citas</strong>
+                <span>Indica que atiende únicamente con cita previa (puede combinarse con su horario mensual).</span>
               </div>
             </label>
           </div>
@@ -1278,6 +1403,7 @@
             const newUsername = document.getElementById('modal-edit-username').value.trim();
             const newGreeting = document.getElementById('modal-edit-greeting').value === 'o' ? 'o' : 'a';
             const newPerformsServices = Boolean(document.getElementById('modal-edit-performs-services').checked);
+            const newAppointmentOnly = Boolean(document.getElementById('modal-edit-appointment-only')?.checked);
             const newAllowedSections = readSectionsFromContainer(document.getElementById('modal-edit-sections-grid'));
             const newPass = document.getElementById('modal-edit-pass').value;
 
@@ -1311,6 +1437,10 @@
             user.role = newRole;
             user.greetingGender = newGreeting;
             user.performsServices = newPerformsServices;
+            user.appointmentOnly = newAppointmentOnly;
+            if (user.workSchedule && typeof user.workSchedule === 'object') {
+              user.workSchedule.appointmentOnly = newAppointmentOnly;
+            }
             user.allowedSections = newAllowedSections;
             user.assignedCourses = [];
             user.assignedCourseId = '';
@@ -1396,6 +1526,386 @@
         }
       });
     }
+  }
+
+  function openStylistScheduleModal(userId) {
+    const user = state.users.find((u) => u.id === userId);
+    if (!user) return;
+
+    const draft = cloneUserWorkSchedule(user);
+    let currentMonthKey = getMonthKeyFromDate(new Date());
+    const WEEKDAY_NAMES_SHORT = ['Dom', 'Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb'];
+    const WEEKDAY_NAMES_FULL = ['Domingo', 'Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado'];
+    const QUICK_WEEKDAYS = [
+      { dow: 1, label: 'Lun', checked: true },
+      { dow: 2, label: 'Mar', checked: true },
+      { dow: 3, label: 'Mié', checked: true },
+      { dow: 4, label: 'Jue', checked: true },
+      { dow: 5, label: 'Vie', checked: true },
+      { dow: 6, label: 'Sáb', checked: true },
+      { dow: 0, label: 'Dom', checked: false },
+    ];
+
+    const ensureDraftMonth = (mKey) => {
+      if (!draft.months[mKey] || typeof draft.months[mKey] !== 'object') {
+        draft.months[mKey] = { enabled: false, appointmentOnly: false, days: {} };
+      }
+      if (!draft.months[mKey].days || typeof draft.months[mKey].days !== 'object') {
+        draft.months[mKey].days = {};
+      }
+      return draft.months[mKey];
+    };
+
+    const syncVisibleMonthIntoDraft = () => {
+      const mCfg = ensureDraftMonth(currentMonthKey);
+      const enabledChk = document.getElementById('sched-month-enabled');
+      if (enabledChk) mCfg.enabled = Boolean(enabledChk.checked);
+
+      document.querySelectorAll('#sched-days-list [data-day-key]').forEach((row) => {
+        const dk = row.dataset.dayKey;
+        if (!dk) return;
+        const worksChk = row.querySelector('[data-day-works]');
+        const startInp = row.querySelector('[data-day-start]');
+        const endInp = row.querySelector('[data-day-end]');
+        const apptChk = row.querySelector('[data-day-appt-only]');
+        mCfg.days[dk] = {
+          works: Boolean(worksChk && worksChk.checked),
+          start: (startInp && startInp.value) || '09:00',
+          end: (endInp && endInp.value) || '19:00',
+          appointmentOnly: Boolean(apptChk && apptChk.checked),
+        };
+      });
+    };
+
+    const renderMonthDays = () => {
+      const mCfg = ensureDraftMonth(currentMonthKey);
+      const monthLabelEl = document.getElementById('sched-month-title-label');
+      const monthInputEl = document.getElementById('sched-month-picker');
+      const enabledChk = document.getElementById('sched-month-enabled');
+      const listEl = document.getElementById('sched-days-list');
+      const countBadgeEl = document.getElementById('sched-working-count-badge');
+      if (!listEl) return;
+
+      if (monthLabelEl) monthLabelEl.textContent = formatMonthTitleEs(currentMonthKey);
+      if (monthInputEl) monthInputEl.value = currentMonthKey;
+      if (enabledChk) enabledChk.checked = Boolean(mCfg.enabled);
+
+      const parts = currentMonthKey.split('-');
+      const year = parseInt(parts[0], 10);
+      const monthNum = parseInt(parts[1], 10);
+      const totalDays = getDaysInMonthKey(currentMonthKey);
+      let workingCount = 0;
+
+      const rowsHtml = [];
+      for (let d = 1; d <= totalDays; d += 1) {
+        const dk = `${currentMonthKey}-${String(d).padStart(2, '0')}`;
+        const dateObj = new Date(year, monthNum - 1, d);
+        const dow = dateObj.getDay();
+        const savedDay = mCfg.days[dk] || {};
+        const works = Boolean(savedDay.works);
+        if (works) workingCount += 1;
+        const startVal = String(savedDay.start || '09:00').slice(0, 5);
+        const endVal = String(savedDay.end || '19:00').slice(0, 5);
+        const apptOnlyDay = Boolean(savedDay.appointmentOnly);
+
+        rowsHtml.push(`
+          <div class="sched-day-row ${works ? 'is-working' : 'is-off'}" data-day-key="${escapeHtml(dk)}">
+            <label class="sched-day-toggle">
+              <input type="checkbox" data-day-works="${escapeHtml(dk)}" ${works ? 'checked' : ''} />
+              <div class="sched-day-label">
+                <strong>${escapeHtml(WEEKDAY_NAMES_SHORT[dow])} ${String(d).padStart(2, '0')}</strong>
+                <span>${escapeHtml(WEEKDAY_NAMES_FULL[dow])} · ${works ? 'Trabaja' : 'Descanso'}</span>
+              </div>
+            </label>
+            <div class="sched-day-hours">
+              <span>De</span>
+              <input type="time" class="form-control tabular" data-day-start="${escapeHtml(dk)}" value="${escapeHtml(startVal)}" />
+              <span>a</span>
+              <input type="time" class="form-control tabular" data-day-end="${escapeHtml(dk)}" value="${escapeHtml(endVal)}" />
+            </div>
+            <label class="sched-day-appt" title="Solo atiende con cita previa este día">
+              <input type="checkbox" data-day-appt-only="${escapeHtml(dk)}" ${apptOnlyDay ? 'checked' : ''} />
+              <span>Solo por citas</span>
+            </label>
+          </div>
+        `);
+      }
+
+      listEl.innerHTML = rowsHtml.join('');
+      if (countBadgeEl) {
+        countBadgeEl.textContent = mCfg.enabled
+          ? `${workingCount} de ${totalDays} días activos`
+          : `Horario general (sin restricción del mes)`;
+      }
+    };
+
+    const updateCountBadgeFromDom = () => {
+      const enabledChk = document.getElementById('sched-month-enabled');
+      const countBadgeEl = document.getElementById('sched-working-count-badge');
+      const totalDays = getDaysInMonthKey(currentMonthKey);
+      const workingCount = document.querySelectorAll('#sched-days-list [data-day-works]:checked').length;
+      if (countBadgeEl) {
+        countBadgeEl.textContent = enabledChk && enabledChk.checked
+          ? `${workingCount} de ${totalDays} días activos`
+          : `Horario general (sin restricción del mes)`;
+      }
+    };
+
+    openModal({
+      title: `📅 Horarios del Mes · ${user.name || user.username}`,
+      wide: true,
+      bodyHtml: `
+        <div class="sched-top-grid">
+          <label class="admin-check-tile" for="sched-appointment-only">
+            <input type="checkbox" id="sched-appointment-only" ${draft.appointmentOnly ? 'checked' : ''} />
+            <div>
+              <strong>Solo por citas (Modalidad general de la estilista)</strong>
+              <span>Actívalo si atiende únicamente bajo cita previa. Si además activas días abajo, solo se podrán agendar citas en esos días y horas.</span>
+            </div>
+          </label>
+
+          <div class="sched-month-bar">
+            <div class="sched-month-nav">
+              <button type="button" class="btn btn-secondary btn-sm" id="btn-sched-prev-month">◀</button>
+              <input type="month" class="form-control tabular" id="sched-month-picker" value="${escapeHtml(currentMonthKey)}" />
+              <button type="button" class="btn btn-secondary btn-sm" id="btn-sched-next-month">▶</button>
+            </div>
+            <label class="admin-section-pill" for="sched-month-enabled" style="padding:7px 11px;">
+              <input type="checkbox" id="sched-month-enabled" />
+              <span>Activar días y horas específicos en <strong id="sched-month-title-label">${escapeHtml(formatMonthTitleEs(currentMonthKey))}</strong></span>
+            </label>
+          </div>
+
+          <div class="sched-quick-panel">
+            <div class="sched-quick-title">
+              <span>⚡ Llenado rápido para este mes</span>
+              <span class="badge badge-neutral tabular" id="sched-working-count-badge">0 días</span>
+            </div>
+            <div class="sched-weekdays-row" id="sched-quick-weekdays">
+              ${QUICK_WEEKDAYS.map(
+                (w) => `
+                  <label class="sched-weekday-chip">
+                    <input type="checkbox" data-quick-dow="${w.dow}" ${w.checked ? 'checked' : ''} />
+                    <span>${w.label}</span>
+                  </label>
+                `
+              ).join('')}
+            </div>
+            <div class="sched-quick-controls">
+              <label class="sched-time-field">
+                <span>De (entrada)</span>
+                <input type="time" class="form-control tabular" id="sched-batch-start" value="09:00" />
+              </label>
+              <label class="sched-time-field">
+                <span>A (salida)</span>
+                <input type="time" class="form-control tabular" id="sched-batch-end" value="19:00" />
+              </label>
+              <label class="sched-day-appt" style="height:34px;" for="sched-batch-appt-only">
+                <input type="checkbox" id="sched-batch-appt-only" />
+                <span>Solo por citas</span>
+              </label>
+              <button type="button" class="btn btn-primary btn-sm" id="btn-sched-apply-batch">Aplicar al mes</button>
+              <button type="button" class="btn btn-secondary btn-sm" id="btn-sched-select-all">Todos</button>
+              <button type="button" class="btn btn-secondary btn-sm" id="btn-sched-clear-month">Limpiar días</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="sched-days-header">
+          <label class="form-label" style="margin:0;">Días del mes (marca los días que trabaja, horario y si es solo por citas)</label>
+        </div>
+        <div class="sched-days-list" id="sched-days-list"></div>
+      `,
+      buttons: [
+        { label: 'Cancelar', className: 'btn btn-secondary' },
+        {
+          label: 'Guardar Horario',
+          className: 'btn btn-primary',
+          closeOnClick: false,
+          onClick: () => {
+            syncVisibleMonthIntoDraft();
+            const globalApptOnly = Boolean(document.getElementById('sched-appointment-only')?.checked);
+            draft.appointmentOnly = globalApptOnly;
+
+            const cleanMonths = {};
+            const monthKeys = Object.keys(draft.months || {});
+            for (let i = 0; i < monthKeys.length; i += 1) {
+              const mKey = monthKeys[i];
+              const mCfg = draft.months[mKey];
+              if (!mCfg || !mCfg.enabled) continue;
+              const totalDays = getDaysInMonthKey(mKey);
+              const cleanDays = {};
+              for (let d = 1; d <= totalDays; d += 1) {
+                const dk = `${mKey}-${String(d).padStart(2, '0')}`;
+                const dayCfg = mCfg.days && mCfg.days[dk] ? mCfg.days[dk] : {};
+                const works = Boolean(dayCfg.works);
+                const start = String(dayCfg.start || '09:00').slice(0, 5);
+                const end = String(dayCfg.end || '19:00').slice(0, 5);
+                const appointmentOnly = Boolean(dayCfg.appointmentOnly);
+                if (works) {
+                  const [sh, sm] = start.split(':').map((n) => parseInt(n, 10));
+                  const [eh, em] = end.split(':').map((n) => parseInt(n, 10));
+                  const sMin = sh * 60 + sm;
+                  const eMin = eh * 60 + em;
+                  if (!Number.isFinite(sMin) || !Number.isFinite(eMin) || sMin >= eMin) {
+                    const [yy, mm, dd] = dk.split('-');
+                    showToast(`En el día ${dd}/${mm}/${yy} la hora de inicio (${start}) debe ser menor a la de salida (${end}).`, 'error');
+                    if (mKey !== currentMonthKey) {
+                      currentMonthKey = mKey;
+                      renderMonthDays();
+                    }
+                    return;
+                  }
+                }
+                cleanDays[dk] = { works, start, end, appointmentOnly };
+              }
+              cleanMonths[mKey] = {
+                enabled: true,
+                appointmentOnly: Boolean(mCfg.appointmentOnly),
+                days: cleanDays,
+              };
+            }
+
+            user.appointmentOnly = globalApptOnly;
+            user.workSchedule = {
+              appointmentOnly: globalApptOnly,
+              updatedAt: new Date().toISOString(),
+              months: cleanMonths,
+            };
+
+            saveUsers();
+            closeModal();
+            renderAll();
+            showToast(`Horario actualizado para ${user.name || user.username}.`, 'success');
+          },
+        },
+      ],
+    });
+
+    renderMonthDays();
+
+    const switchMonth = (targetMonthKey) => {
+      if (!/^\d{4}-\d{2}$/.test(String(targetMonthKey || ''))) return;
+      syncVisibleMonthIntoDraft();
+      currentMonthKey = targetMonthKey;
+      renderMonthDays();
+    };
+
+    document.getElementById('btn-sched-prev-month')?.addEventListener('click', () => {
+      switchMonth(shiftMonthKey(currentMonthKey, -1));
+    });
+    document.getElementById('btn-sched-next-month')?.addEventListener('click', () => {
+      switchMonth(shiftMonthKey(currentMonthKey, 1));
+    });
+    document.getElementById('sched-month-picker')?.addEventListener('change', (ev) => {
+      if (ev.target.value) switchMonth(ev.target.value);
+    });
+    document.getElementById('sched-month-enabled')?.addEventListener('change', () => {
+      const mCfg = ensureDraftMonth(currentMonthKey);
+      mCfg.enabled = Boolean(document.getElementById('sched-month-enabled').checked);
+      updateCountBadgeFromDom();
+    });
+
+    document.getElementById('btn-sched-apply-batch')?.addEventListener('click', () => {
+      const start = document.getElementById('sched-batch-start')?.value || '09:00';
+      const end = document.getElementById('sched-batch-end')?.value || '19:00';
+      const [sh, sm] = start.split(':').map((n) => parseInt(n, 10));
+      const [eh, em] = end.split(':').map((n) => parseInt(n, 10));
+      if (!Number.isFinite(sh * 60 + sm) || !Number.isFinite(eh * 60 + em) || sh * 60 + sm >= eh * 60 + em) {
+        showToast('La hora de entrada debe ser menor a la hora de salida.', 'error');
+        return;
+      }
+      const apptOnlyBatch = Boolean(document.getElementById('sched-batch-appt-only')?.checked);
+      const selectedDows = new Set(
+        Array.from(document.querySelectorAll('#sched-quick-weekdays [data-quick-dow]:checked')).map((el) => Number(el.dataset.quickDow))
+      );
+      const mCfg = ensureDraftMonth(currentMonthKey);
+      mCfg.enabled = true;
+      const parts = currentMonthKey.split('-');
+      const year = parseInt(parts[0], 10);
+      const monthNum = parseInt(parts[1], 10);
+      const totalDays = getDaysInMonthKey(currentMonthKey);
+      for (let d = 1; d <= totalDays; d += 1) {
+        const dk = `${currentMonthKey}-${String(d).padStart(2, '0')}`;
+        const dow = new Date(year, monthNum - 1, d).getDay();
+        const works = selectedDows.has(dow);
+        mCfg.days[dk] = {
+          works,
+          start,
+          end,
+          appointmentOnly: works ? apptOnlyBatch : false,
+        };
+      }
+      renderMonthDays();
+      showToast(`Aplicado a ${formatMonthTitleEs(currentMonthKey)}.`, 'info');
+    });
+
+    document.getElementById('btn-sched-select-all')?.addEventListener('click', () => {
+      const start = document.getElementById('sched-batch-start')?.value || '09:00';
+      const end = document.getElementById('sched-batch-end')?.value || '19:00';
+      const apptOnlyBatch = Boolean(document.getElementById('sched-batch-appt-only')?.checked);
+      const mCfg = ensureDraftMonth(currentMonthKey);
+      mCfg.enabled = true;
+      const totalDays = getDaysInMonthKey(currentMonthKey);
+      for (let d = 1; d <= totalDays; d += 1) {
+        const dk = `${currentMonthKey}-${String(d).padStart(2, '0')}`;
+        mCfg.days[dk] = { works: true, start, end, appointmentOnly: apptOnlyBatch };
+      }
+      renderMonthDays();
+    });
+
+    document.getElementById('btn-sched-clear-month')?.addEventListener('click', () => {
+      const mCfg = ensureDraftMonth(currentMonthKey);
+      mCfg.enabled = true;
+      const totalDays = getDaysInMonthKey(currentMonthKey);
+      for (let d = 1; d <= totalDays; d += 1) {
+        const dk = `${currentMonthKey}-${String(d).padStart(2, '0')}`;
+        const prev = mCfg.days[dk] || {};
+        mCfg.days[dk] = {
+          works: false,
+          start: prev.start || '09:00',
+          end: prev.end || '19:00',
+          appointmentOnly: false,
+        };
+      }
+      renderMonthDays();
+    });
+
+    document.getElementById('sched-days-list')?.addEventListener('change', (ev) => {
+      const row = ev.target.closest('[data-day-key]');
+      if (!row) return;
+      const dk = row.dataset.dayKey;
+      const worksChk = row.querySelector('[data-day-works]');
+      const startInp = row.querySelector('[data-day-start]');
+      const endInp = row.querySelector('[data-day-end]');
+      const apptChk = row.querySelector('[data-day-appt-only]');
+      const enabledChk = document.getElementById('sched-month-enabled');
+      if (enabledChk && !enabledChk.checked) enabledChk.checked = true;
+
+      if (ev.target === startInp || ev.target === endInp || (ev.target === apptChk && apptChk.checked)) {
+        if (worksChk && !worksChk.checked) worksChk.checked = true;
+      }
+      const isWorking = Boolean(worksChk && worksChk.checked);
+      const mCfg = ensureDraftMonth(currentMonthKey);
+      mCfg.enabled = true;
+      if (dk) {
+        mCfg.days[dk] = {
+          works: isWorking,
+          start: (startInp && startInp.value) || '09:00',
+          end: (endInp && endInp.value) || '19:00',
+          appointmentOnly: Boolean(apptChk && apptChk.checked),
+        };
+      }
+      row.classList.toggle('is-working', isWorking);
+      row.classList.toggle('is-off', !isWorking);
+      const subSpan = row.querySelector('.sched-day-label span');
+      if (subSpan && dk) {
+        const [yy, mm, dd] = dk.split('-').map((n) => parseInt(n, 10));
+        const dowName = WEEKDAY_NAMES_FULL[new Date(yy, mm - 1, dd).getDay()];
+        subSpan.textContent = `${dowName} · ${isWorking ? 'Trabaja' : 'Descanso'}`;
+      }
+      updateCountBadgeFromDom();
+    });
   }
 
   function openChangePasswordModal(userId) {
@@ -1798,6 +2308,9 @@
     });
 
     document.getElementById('users-table-container').addEventListener('click', (e) => {
+      const schedBtn = e.target.closest('[data-schedule-user]');
+      if (schedBtn) return openStylistScheduleModal(schedBtn.dataset.scheduleUser);
+
       const editBtn = e.target.closest('[data-edit-user]');
       if (editBtn) return openEditUserModal(editBtn.dataset.editUser);
 

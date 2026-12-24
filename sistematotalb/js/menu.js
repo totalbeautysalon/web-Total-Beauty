@@ -480,7 +480,12 @@
 
     const isPriv = activeUser.role === 'Administrador' || activeUser.role === 'Gerente';
     const modal = document.getElementById('menu-audit-alert-modal');
-    if (!modal || !isPriv || pendingAudits.length === 0) return;
+    if (!modal || !isPriv || pendingAudits.length === 0) {
+      if (modal && pendingAudits.length === 0) {
+        modal.style.display = 'none';
+      }
+      return;
+    }
 
     const latest = pendingAudits[0];
     const dismissKey = `tb_audit_alert_dismissed_${pendingAudits.length}_${latest.id}`;
@@ -678,6 +683,19 @@
     }
     if (ev.key === 'tb_salon_entregas') {
       renderEntregarMenuWidget();
+    }
+  });
+
+  window.addEventListener('tb:firebase-sync', (ev) => {
+    const key = ev && ev.detail && ev.detail.key;
+    if (
+      key === 'tb_cash_ledger' ||
+      key === 'tb_cash_deposits' ||
+      key === 'tb_cash_audits' ||
+      key === 'tb_pv_cash_register' ||
+      key === 'tb_pv_cash_history'
+    ) {
+      renderDepositAndAuditWidgets(false);
     }
   });
 

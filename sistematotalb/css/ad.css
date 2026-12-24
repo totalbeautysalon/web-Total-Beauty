@@ -466,3 +466,241 @@
     grid-template-columns: 1fr;
   }
 }
+
+/* Modal amplio para Horario Mensual de Estilistas */
+.modal-card.modal-card-wide {
+  width: min(800px, 95vw);
+}
+
+.sched-top-grid {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.sched-month-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 10px 12px;
+  border-radius: var(--radius-md);
+  background: var(--bg-surface-alt);
+  border: 1px solid var(--border-subtle);
+}
+
+.sched-month-nav {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.sched-month-nav .form-control {
+  width: auto;
+  min-width: 155px;
+}
+
+.sched-quick-panel {
+  padding: 11px 12px;
+  border-radius: var(--radius-md);
+  background: #fdf9f3;
+  border: 1px solid rgba(184, 134, 75, 0.35);
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+
+.sched-quick-title {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--text-primary);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.sched-weekdays-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.sched-weekday-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 9px;
+  border-radius: 999px;
+  background: #ffffff;
+  border: 1px solid var(--border-subtle);
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--text-primary);
+  cursor: pointer;
+  user-select: none;
+}
+
+.sched-weekday-chip input {
+  width: 14px;
+  height: 14px;
+  accent-color: var(--accent-primary);
+}
+
+.sched-quick-controls {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.sched-quick-controls .sched-time-field {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
+.sched-quick-controls .form-control {
+  width: 116px;
+  padding: 6px 8px;
+  font-size: 12.5px;
+}
+
+.sched-days-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.sched-days-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 330px;
+  overflow-y: auto;
+  padding-right: 4px;
+}
+
+.sched-day-row {
+  display: grid;
+  grid-template-columns: 150px 1fr auto;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: #ffffff;
+  border: 1px solid var(--border-subtle);
+  transition: background var(--transition), border-color var(--transition), opacity var(--transition);
+}
+
+.sched-day-row.is-working {
+  border-color: rgba(184, 134, 75, 0.45);
+  background: #fffdf9;
+}
+
+.sched-day-row.is-off {
+  background: #f6f4f7;
+  opacity: 0.78;
+}
+
+.sched-day-toggle {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+  min-width: 0;
+}
+
+.sched-day-toggle input[type='checkbox'] {
+  width: 16px;
+  height: 16px;
+  accent-color: var(--accent-primary);
+  flex-shrink: 0;
+}
+
+.sched-day-label {
+  display: flex;
+  flex-direction: column;
+  line-height: 1.25;
+}
+
+.sched-day-label strong {
+  font-size: 12.5px;
+  color: var(--text-primary);
+}
+
+.sched-day-label span {
+  font-size: 10.5px;
+  color: var(--text-secondary);
+}
+
+.sched-day-hours {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.sched-day-hours span {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
+.sched-day-hours .form-control {
+  width: 110px;
+  padding: 5px 7px;
+  font-size: 12px;
+}
+
+.sched-day-appt {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 9px;
+  border-radius: 999px;
+  background: var(--bg-surface-alt);
+  border: 1px solid var(--border-subtle);
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-primary);
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.sched-day-appt input[type='checkbox'] {
+  width: 14px;
+  height: 14px;
+  accent-color: var(--accent-primary);
+}
+
+.badge-appt-only {
+  background: #fef3c7;
+  color: #92400e;
+  border: 1px solid #f59e0b;
+}
+
+@media (max-width: 720px) {
+  .sched-day-row {
+    grid-template-columns: 1fr;
+    gap: 7px;
+  }
+
+  .sched-days-list {
+    max-height: none;
+  }
+
+  .sched-day-hours .form-control,
+  .sched-quick-controls .form-control {
+    width: 100%;
+    min-width: 105px;
+    flex: 1;
+  }
+}
