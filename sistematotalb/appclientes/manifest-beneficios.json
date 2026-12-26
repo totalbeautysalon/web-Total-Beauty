@@ -2,12 +2,12 @@
   "name": "Total Beauty Beneficios",
   "short_name": "Total Beauty",
   "description": "App exclusiva para clientas de Total Beauty Salon: consulta tus visitas, cupones, citas y beneficios.",
-  "start_url": "./beneficios.html",
+  "start_url": "./index.html",
   "scope": "./",
   "display": "standalone",
   "orientation": "portrait",
-  "background_color": "#fff7fa",
-  "theme_color": "#7d2552",
+  "background_color": "#fff0f7",
+  "theme_color": "#9b225d",
   "lang": "es-MX",
   "icons": [
     {

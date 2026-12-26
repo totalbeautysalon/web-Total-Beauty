@@ -64,7 +64,41 @@
     'tb_cash_deposits',
     'tb_pv_apartados',
   ]);
-  const KEY_PULL_COOLDOWN_MS = 3 * 60 * 1000;
+  const KEY_PULL_COOLDOWN_DEFAULT_MS = 15 * 60 * 1000; // 15 min para colecciones operativas
+  const KEY_PULL_COOLDOWN_CRITICAL_MS = 10 * 60 * 1000; // 10 min para caja/usuarios/apartados
+  const KEY_PULL_COOLDOWN_STATIC_MS = 45 * 60 * 1000; // 45 min para catálogos/historiales
+  const CRITICAL_COOLDOWN_KEYS = new Set([
+    'tb_users',
+    'tb_security_policies',
+    'tb_pv_cash_register',
+    'tb_prod_cash_register',
+    'tb_cash_ledger',
+    'tb_cash_audits',
+    'tb_cash_deposits',
+    'tb_pv_apartados',
+    'tb_pv_next_folio',
+    'tb_pv_next_apartado_folio',
+  ]);
+  const STATIC_COOLDOWN_KEYS = new Set([
+    'tb_pv_stations',
+    'tb_pv_services',
+    'tb_pv_cash_history',
+    'tb_prod_cash_history',
+    'tb_salon_entregas',
+    'tb_checador_logs',
+    'tb_aca_courses',
+    'tb_aca_manual_recognitions',
+    'tb_public_recognitions',
+    'tb_apartados_weekly_transfers',
+    'tb_prod_items',
+    'tb_quotes',
+    'tb_paquetes',
+    'tb_pkg_extra_services',
+    'tb_pkg_quotes',
+    'tb_pkg_contracts',
+    'tb_pkg_cash_moves',
+  ]);
+  const knownCloudDocIdsByKey = new Map();
   const SYNC_TS_PREFIX = 'tb_sync_ts:';
   const LOCAL_WRITE_PREFIX = 'tb_local_write_ts:';
   const LOCAL_WRITE_GUARD_MS = 18000;
@@ -123,11 +157,95 @@
     return pendingWrites.has(key) || activeFlushKey === key || getLocalWriteAgeMs(key) < LOCAL_WRITE_GUARD_MS;
   }
 
+  function getPullCooldownMsForKey(key) {
+    if (CRITICAL_COOLDOWN_KEYS.has(key)) return KEY_PULL_COOLDOWN_CRITICAL_MS;
+    if (STATIC_COOLDOWN_KEYS.has(key)) return KEY_PULL_COOLDOWN_STATIC_MS;
+    return KEY_PULL_COOLDOWN_DEFAULT_MS;
+  }
+
+  function getCurrentSyncPageFile() {
+    try {
+      const p = String((window.location && window.location.pathname) || '').split('/').pop() || '';
+      return p.toLowerCase();
+    } catch {
+      return '';
+    }
+  }
+
+  function getPageScopedKeys(forceAll = false) {
+    if (forceAll) return [...ALL_SYNCED_KEYS];
+    const page = getCurrentSyncPageFile();
+    const core = ['tb_users', 'tb_security_policies', 'tb_cash_ledger'];
+    const mapByPage = {
+      'index.html': ['tb_users', 'tb_security_policies'],
+      'cupon.html': ['tb_users', 'tb_security_policies', 'tb_pv_coupons'],
+      'crm.html': [
+        'tb_users', 'tb_security_policies', 'tb_crm_clients', 'tb_pv_sales', 'tb_pv_apartados',
+        'tb_client_manual_visits', 'tb_retoques', 'tb_pv_coupons', 'tb_calendar_events',
+        'tb_quotes', 'tb_pkg_quotes', 'tb_pkg_contracts',
+      ],
+      'checador.html': ['tb_users', 'tb_security_policies', 'tb_checador_logs'],
+      'tdl.html': [...core, 'tb_gift_cards', 'tb_pv_cash_register'],
+      'cotizacion.html': ['tb_users', 'tb_security_policies', 'tb_quotes', 'tb_quote_next_folio', 'tb_pv_stations', 'tb_pv_services'],
+      'academia.html': [
+        'tb_users', 'tb_security_policies', 'tb_aca_courses', 'tb_aca_leads', 'tb_aca_students',
+        'tb_aca_manual_recognitions', 'tb_public_recognitions', 'tb_aca_next_matricula',
+      ],
+      'prod.html': [
+        ...core, 'tb_prod_items', 'tb_prod_sales', 'tb_prod_expenses', 'tb_prod_cash_moves',
+        'tb_prod_stock_moves', 'tb_prod_cash_history', 'tb_prod_cash_register', 'tb_prod_next_folio',
+      ],
+      'paquetestotalb.html': [
+        ...core, 'tb_paquetes', 'tb_pkg_extra_services', 'tb_pkg_quotes', 'tb_pkg_contracts',
+        'tb_pkg_cash_moves', 'tb_pv_cash_register', 'tb_prod_cash_register',
+      ],
+      'retoque.html': ['tb_users', 'tb_security_policies', 'tb_retoques', 'tb_pv_services', 'tb_pv_stations', 'tb_pv_apartados'],
+      'egresos.html': [...core, 'tb_egresos', 'tb_pv_cash_register'],
+      'depositos.html': [...core, 'tb_cash_deposits', 'tb_pv_cash_history', 'tb_pv_sales', 'tb_pv_apartados'],
+      'entregar.html': [...core, 'tb_salon_entregas', 'tb_pv_sales', 'tb_pv_cash_history'],
+      'auditoria.html': [...core, 'tb_cash_audits', 'tb_cash_deposits', 'tb_pv_cash_history', 'tb_pv_sales', 'tb_pv_apartados'],
+      'manual.html': ['tb_users', 'tb_security_policies'],
+      'menu.html': [
+        ...core, 'tb_pv_apartados', 'tb_pv_sales', 'tb_retoques', 'tb_calendar_events',
+        'tb_pv_stations', 'tb_pv_services', 'tb_client_manual_visits', 'tb_pv_coupons',
+        'tb_pv_cash_register', 'tb_cash_audits', 'tb_cash_deposits', 'tb_apartados_weekly_transfers',
+        'tb_quotes', 'tb_pv_next_apartado_folio',
+      ],
+      'pv.html': [
+        ...core, 'tb_pv_stations', 'tb_pv_services', 'tb_pv_sales', 'tb_pv_apartados',
+        'tb_pv_coupons', 'tb_pv_cash_history', 'tb_cash_deposits', 'tb_cash_audits',
+        'tb_salon_entregas', 'tb_egresos', 'tb_retoques', 'tb_client_manual_visits',
+        'tb_calendar_events', 'tb_apartados_weekly_transfers', 'tb_gift_cards',
+        'tb_pv_next_folio', 'tb_pv_next_apartado_folio', 'tb_pv_cash_register',
+      ],
+    };
+    return mapByPage[page] ? [...new Set(mapByPage[page])] : [...ALL_SYNCED_KEYS];
+  }
+
+  function shouldWatchKeyOnPage(key) {
+    if (!REALTIME_WATCH_KEYS.has(key)) return false;
+    const page = getCurrentSyncPageFile();
+    if (page === 'index.html' || page === 'manual.html' || page === 'cupon.html' || page === 'checador.html' || page === 'cotizacion.html' || page === 'academia.html') {
+      return false;
+    }
+    if (key === 'tb_pv_apartados') {
+      return page === '' || page === 'pv.html' || page === 'menu.html' || page === 'retoque.html';
+    }
+    if (key === 'tb_prod_cash_register') {
+      return page === '' || page === 'prod.html' || page === 'paquetestotalb.html' || page === 'resdia.html' || page === 'resgen.html' || page === 'ad.html';
+    }
+    if (key === 'tb_cash_audits' || key === 'tb_cash_deposits') {
+      return page === '' || page === 'pv.html' || page === 'menu.html' || page === 'auditoria.html' || page === 'depositos.html' || page === 'resdia.html' || page === 'ad.html';
+    }
+    return true;
+  }
+
   function isKeyRecentlyPulled(key) {
     try {
       if (key === 'tb_users' && localStorage.getItem(key) === null) return false;
       const ts = Number(localStorage.getItem(`${SYNC_TS_PREFIX}${key}`) || 0);
-      return Number.isFinite(ts) && ts > 0 && (Date.now() - ts) < KEY_PULL_COOLDOWN_MS;
+      const cooldownMs = getPullCooldownMsForKey(key);
+      return Number.isFinite(ts) && ts > 0 && (Date.now() - ts) < cooldownMs;
     } catch {
       return false;
     }
@@ -368,6 +486,9 @@
     try {
       const colRef = db.collection('kubo_collections').doc(key).collection('items');
       const docRef = colRef.doc(String(docId));
+      const knownSet = knownCloudDocIdsByKey.get(key) || new Set();
+      knownSet.add(String(docId));
+      knownCloudDocIdsByKey.set(key, knownSet);
       const serverTs = (typeof firebase !== 'undefined' && firebase.firestore && firebase.firestore.FieldValue)
         ? firebase.firestore.FieldValue.serverTimestamp()
         : new Date().toISOString();
@@ -482,7 +603,14 @@
     if (!Array.isArray(arr)) return;
 
     const colRef = db.collection('kubo_collections').doc(key).collection('items');
-    const existingSnap = await colRef.get();
+    let knownIds = knownCloudDocIdsByKey.get(key);
+    if (!knownIds) {
+      const existingSnap = await colRef.get();
+      knownIds = new Set();
+      existingSnap.forEach((doc) => {
+        if (doc && doc.id) knownIds.add(doc.id);
+      });
+    }
     const incomingIds = new Set();
     const ops = [];
 
@@ -502,15 +630,16 @@
       });
     });
 
-    existingSnap.forEach((doc) => {
-      if (!incomingIds.has(doc.id)) {
-        ops.push({ type: 'delete', ref: doc.ref });
+    knownIds.forEach((docId) => {
+      if (!incomingIds.has(docId)) {
+        ops.push({ type: 'delete', ref: colRef.doc(docId) });
       }
     });
 
     if (ops.length > 0) {
       await commitOpsInChunks(ops);
     }
+    knownCloudDocIdsByKey.set(key, incomingIds);
     if (key === 'tb_users') {
       try {
         nativeRemoveItem.call(window.localStorage, USERS_DIRTY_KEY);
@@ -980,6 +1109,7 @@
         if (!skipInitialGet) {
           const snap = await colRef.get();
           const cloudDocs = snap.docs.map((d) => ({ id: d.id, data: d.data() }));
+          knownCloudDocIdsByKey.set(key, new Set(cloudDocs.map((d) => d.id)));
           const localArr = safeJsonParse(localStorage.getItem(key), []);
           const { merged, shouldPushToCloud } = mergeArrayRecords(localArr, cloudDocs, key);
 
@@ -1006,7 +1136,7 @@
           markKeyPulled(key);
         }
 
-        if (!REALTIME_WATCH_KEYS.has(key)) return;
+        if (!shouldWatchKeyOnPage(key)) return;
 
         colRef.onSnapshot((liveSnap) => {
           const remoteChangedFromOther = liveSnap.docChanges().some((chg) => {
@@ -1118,7 +1248,7 @@
           markKeyPulled(key);
         }
 
-        if (!REALTIME_WATCH_KEYS.has(key)) return;
+        if (!shouldWatchKeyOnPage(key)) return;
 
         docRef.onSnapshot((liveDoc) => {
           if (!liveDoc.exists) return;
@@ -1216,15 +1346,21 @@
 
       await applyRemoteWipeEpochIfPresent();
 
-      // Prioritize users & security policies, then array histories before scalar registers
+      // Prioritize users & security policies, then load only collections needed on current page
+      const scopedSet = new Set(getPageScopedKeys(false));
+      const needsPolInit = scopedSet.has('tb_security_policies');
+      const needsUsersInit = scopedSet.has('tb_users');
       await Promise.all([
-        initArrayCollection('tb_users'),
-        initArrayCollection('tb_security_policies'),
+        needsUsersInit ? initArrayCollection('tb_users') : Promise.resolve(),
+        needsPolInit ? initArrayCollection('tb_security_policies') : Promise.resolve(),
       ]);
       lastSecurityBootstrapAt = Date.now();
-      const otherArrays = ARRAY_COLLECTIONS.filter((k) => k !== 'tb_users' && k !== 'tb_security_policies');
+      const otherArrays = ARRAY_COLLECTIONS.filter(
+        (k) => k !== 'tb_users' && k !== 'tb_security_policies' && scopedSet.has(k)
+      );
+      const scopedScalars = SCALAR_KEYS.filter((k) => scopedSet.has(k));
       await Promise.all(otherArrays.map((k) => initArrayCollection(k)));
-      await Promise.all(SCALAR_KEYS.map((k) => initScalarKey(k)));
+      await Promise.all(scopedScalars.map((k) => initScalarKey(k)));
 
       return { connected: true };
     } catch (err) {
@@ -1266,7 +1402,7 @@
 
     const alreadyHydratedRecently =
       lastSecurityBootstrapAt > 0 &&
-      (Date.now() - lastSecurityBootstrapAt) < 60000 &&
+      (Date.now() - lastSecurityBootstrapAt) < 5 * 60 * 1000 &&
       localStorage.getItem('tb_users') !== null;
 
     if (firebaseReady && db && !alreadyHydratedRecently) {
@@ -2035,6 +2171,8 @@
     updateUserCredentialsInCloud,
     pushAllLocalToCloud,
     forcePullAll: forcePullAllFromCloud,
+    getPullCooldownMsForKey,
+    getPageScopedKeys,
     syncedKeys: [...ALL_SYNCED_KEYS],
   };
 })();

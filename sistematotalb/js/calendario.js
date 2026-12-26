@@ -8,6 +8,7 @@
     stations: 'tb_pv_stations',
     services: 'tb_pv_services',
     sales: 'tb_pv_sales',
+    users: 'tb_users',
     nextFolio: 'tb_pv_next_folio',
     nextApartadoFolio: 'tb_pv_next_apartado_folio',
     giftCards: 'tb_gift_cards',
@@ -24,6 +25,9 @@
     stations: [],
     services: [],
     giftCards: [],
+    users: [],
+    newEventDraftItems: [],
+    pendingDisplacedNotices: [],
     nextApartadoFolio: 1,
     selectedServiceId: '',
     selectedDateKey: getLocalDateKey(),
@@ -61,6 +65,7 @@
     state.stations = safeParse(localStorage.getItem(STORAGE_KEYS.stations), []);
     state.services = safeParse(localStorage.getItem(STORAGE_KEYS.services), []);
     state.giftCards = safeParse(localStorage.getItem(STORAGE_KEYS.giftCards), []);
+    state.users = safeParse(localStorage.getItem(STORAGE_KEYS.users), []);
     state.nextApartadoFolio = Math.max(1, Number(localStorage.getItem(STORAGE_KEYS.nextApartadoFolio) || 1) || 1);
   }
 
@@ -371,14 +376,19 @@
       state.db = db;
       state.firebaseConnected = true;
 
-      const trackedCols = [
+      const dynamicCols = [
         [STORAGE_KEYS.apartados, 'apartados', (a, b) => Number(b.folio || 0) - Number(a.folio || 0)],
         [STORAGE_KEYS.retoques, 'retoques', null],
         [STORAGE_KEYS.events, 'events', (a, b) => `${a.date || ''} ${a.time || ''}`.localeCompare(`${b.date || ''} ${b.time || ''}`)],
+      ];
+      const catalogCols = [
         [STORAGE_KEYS.stations, 'stations', null],
         [STORAGE_KEYS.services, 'services', null],
         [STORAGE_KEYS.giftCards, 'giftCards', null],
+        [STORAGE_KEYS.users, 'users', null],
       ];
+      const CAL_CATALOG_SYNC_KEY = 'tb_cal_catalog_sync_at';
+      const CAL_CATALOG_TTL_MS = 30 * 60 * 1000;
 
       let syncRefreshInFlight = false;
       const syncCalendarFromCloud = async ({ manual = false } = {}) => {
@@ -391,11 +401,27 @@
         }
         setSyncPill(true, 'Sincronizando...');
         try {
-          await Promise.all(trackedCols.map(async ([colKey, targetProp, sortFn]) => {
+          let lastCatSync = 0;
+          try {
+            lastCatSync = Number(localStorage.getItem(CAL_CATALOG_SYNC_KEY) || 0);
+          } catch { lastCatSync = 0; }
+          const hasLocalCatalog = Boolean(
+            localStorage.getItem(STORAGE_KEYS.stations) &&
+            localStorage.getItem(STORAGE_KEYS.services)
+          );
+          const needCatalogPull = manual || !hasLocalCatalog || !lastCatSync || (Date.now() - lastCatSync) >= CAL_CATALOG_TTL_MS;
+          const colsToFetch = needCatalogPull ? [...dynamicCols, ...catalogCols] : dynamicCols;
+
+          await Promise.all(colsToFetch.map(async ([colKey, targetProp, sortFn]) => {
             const colRef = db.collection('kubo_collections').doc(colKey).collection('items');
             const snap = await colRef.get();
             applyFirestoreSnapshot(colKey, targetProp, snap, sortFn);
           }));
+          if (needCatalogPull) {
+            try {
+              localStorage.setItem(CAL_CATALOG_SYNC_KEY, String(Date.now()));
+            } catch { /* ignore */ }
+          }
 
           try {
             const folioMetaRef = db.collection('kubo_meta').doc(STORAGE_KEYS.nextApartadoFolio);
@@ -2464,6 +2490,414 @@
     );
   }
 
+  const DEFAULT_SERVICE_DURATION_MIN = 60;
+  const SALON_SLOT_STEP_MIN = 30;
+  const SALON_START_MIN = 9 * 60;
+  const SALON_LAST_START_MIN = 20 * 60 + 30;
+  const SALON_CLOSE_MAX_MIN = 22 * 60;
+
+  function parseHHMMToMinutes(hhmm) {
+    const m = /^(\d{1,2}):(\d{2})/.exec(String(hhmm || '').trim());
+    if (!m) return NaN;
+    const h = Number(m[1]);
+    const min = Number(m[2]);
+    if (!Number.isFinite(h) || !Number.isFinite(min) || h < 0 || h > 23 || min < 0 || min > 59) return NaN;
+    return h * 60 + min;
+  }
+
+  function formatMinutesToHHMM(totalMin) {
+    const clamped = Math.max(0, Math.min(23 * 60 + 59, Math.round(Number(totalMin) || 0)));
+    return `${String(Math.floor(clamped / 60)).padStart(2, '0')}:${String(clamped % 60).padStart(2, '0')}`;
+  }
+
+  function hasIntervalOverlap(aStart, aEnd, intervals) {
+    return (Array.isArray(intervals) ? intervals : []).some((iv) => aStart < iv.endMin && iv.startMin < aEnd);
+  }
+
+  function getServiceDurationMinutes(srv) {
+    const raw = srv && Number(srv.durationMinutes || srv.duration || 0);
+    return Number.isFinite(raw) && raw >= 15 ? Math.round(raw) : DEFAULT_SERVICE_DURATION_MIN;
+  }
+
+  function getSalonServicePerformers() {
+    const users = Array.isArray(state.users) && state.users.length > 0
+      ? state.users
+      : safeParse(localStorage.getItem(STORAGE_KEYS.users), []);
+    return users.filter((u) => u && u.active !== false && u.performsServices === true);
+  }
+
+  function getSpecialistIdentityKeys(specObj) {
+    const keys = new Set();
+    if (!specObj) return keys;
+    if (specObj.id != null && specObj.id !== '') keys.add(String(specObj.id).trim().toLowerCase());
+    if (specObj.username) keys.add(String(specObj.username).trim().toLowerCase());
+    if (specObj.name) keys.add(String(specObj.name).trim().toLowerCase());
+    return keys;
+  }
+
+  function doesItemMatchSpecialist(item, apt, keysSet) {
+    if (!keysSet || keysSet.size === 0) return false;
+    const candidates = [
+      item && item.performedByUserId,
+      item && item.performedByUsername,
+      item && item.performedByName,
+      apt && apt.specialistUserId,
+      apt && apt.specialistUsername,
+      apt && apt.specialistName,
+    ];
+    return candidates.some((c) => c && keysSet.has(String(c).trim().toLowerCase()));
+  }
+
+  function isDisplaceableSinApartado(apt) {
+    if (!apt) return false;
+    const st = String(apt.status || 'scheduled').toLowerCase();
+    if (st === 'cancelled' || st === 'canceled' || st === 'rescheduled' || st === 'completed' || apt.arrived) {
+      return false;
+    }
+    const paid = Number(apt.paidTotal || 0);
+    return Boolean(apt.withoutApartado || paid <= 0);
+  }
+
+  function getSpecialistDaySchedule(specObj, dateKey) {
+    const cleanDate = String(dateKey || '').slice(0, 10);
+    const defaultApptOnly = Boolean(specObj && specObj.soloPorCitas);
+    if (!specObj || !cleanDate || cleanDate.length < 7) {
+      return { hasMonthSchedule: false, works: true, startMin: SALON_START_MIN, endMin: SALON_CLOSE_MAX_MIN, startStr: '09:00', endStr: '22:00', appointmentOnly: defaultApptOnly };
+    }
+    const monthKey = cleanDate.slice(0, 7);
+    const schedules = specObj.stylistMonthlySchedules && typeof specObj.stylistMonthlySchedules === 'object' ? specObj.stylistMonthlySchedules : null;
+    const monthCfg = schedules && schedules[monthKey] ? schedules[monthKey] : null;
+    if (!monthCfg || typeof monthCfg !== 'object') {
+      return { hasMonthSchedule: false, works: true, startMin: SALON_START_MIN, endMin: SALON_CLOSE_MAX_MIN, startStr: '09:00', endStr: '22:00', appointmentOnly: defaultApptOnly };
+    }
+    const dayCfg = monthCfg.days && monthCfg.days[cleanDate] ? monthCfg.days[cleanDate] : null;
+    const apptOnly = Boolean(defaultApptOnly || monthCfg.appointmentOnly === true || (dayCfg && dayCfg.appointmentOnly === true));
+    if (!dayCfg || dayCfg.works !== true) {
+      return { hasMonthSchedule: true, works: false, startMin: null, endMin: null, startStr: '', endStr: '', appointmentOnly: apptOnly };
+    }
+    const startStr = String(dayCfg.start || '09:00').slice(0, 5);
+    const endStr = String(dayCfg.end || '19:00').slice(0, 5);
+    const parsedStart = parseHHMMToMinutes(startStr);
+    const parsedEnd = parseHHMMToMinutes(endStr);
+    const startMin = Number.isFinite(parsedStart) ? parsedStart : SALON_START_MIN;
+    const endMin = Number.isFinite(parsedEnd) && parsedEnd > startMin ? parsedEnd : Math.max(startMin + 60, SALON_CLOSE_MAX_MIN);
+    return { hasMonthSchedule: true, works: true, startMin, endMin, startStr: formatMinutesToHHMM(startMin), endStr: formatMinutesToHHMM(endMin), appointmentOnly: apptOnly };
+  }
+
+  function getSpecialistBusyIntervals(specObj, dateKey, options = {}) {
+    const cleanDate = String(dateKey || '').slice(0, 10);
+    if (!specObj || !cleanDate) return [];
+    const keysSet = getSpecialistIdentityKeys(specObj);
+    const allowDisplaceSinApartado = Boolean(options && options.allowDisplaceSinApartado);
+    const intervals = [];
+
+    (Array.isArray(state.apartados) ? state.apartados : []).forEach((apt) => {
+      if (!apt) return;
+      const st = String(apt.status || 'scheduled').toLowerCase();
+      if (st === 'cancelled' || st === 'canceled' || st === 'rescheduled') return;
+      if (allowDisplaceSinApartado && isDisplaceableSinApartado(apt)) return;
+      (Array.isArray(apt.items) ? apt.items : []).forEach((it) => {
+        if (!it || it.rescheduled || String(it.date || '').slice(0, 10) !== cleanDate) return;
+        if (!doesItemMatchSpecialist(it, apt, keysSet)) return;
+        const startMin = parseHHMMToMinutes(it.time);
+        if (!Number.isFinite(startMin)) return;
+        const srvObj = (state.services || []).find((s) => s && String(s.id) === String(it.serviceId));
+        const dur = Number(it.durationMinutes) > 0 ? Number(it.durationMinutes) : getServiceDurationMinutes(srvObj);
+        intervals.push({ startMin, endMin: startMin + dur });
+      });
+    });
+
+    (Array.isArray(state.newEventDraftItems) ? state.newEventDraftItems : []).forEach((it) => {
+      if (!it || String(it.date || '').slice(0, 10) !== cleanDate) return;
+      if (!doesItemMatchSpecialist(it, null, keysSet)) return;
+      const startMin = parseHHMMToMinutes(it.time);
+      if (!Number.isFinite(startMin)) return;
+      const dur = Number(it.durationMinutes) > 0 ? Number(it.durationMinutes) : DEFAULT_SERVICE_DURATION_MIN;
+      intervals.push({ startMin, endMin: startMin + dur });
+    });
+
+    return intervals;
+  }
+
+  function getReplaceableSinApartadoIntervals(specObj, dateKey) {
+    const cleanDate = String(dateKey || '').slice(0, 10);
+    if (!specObj || !cleanDate) return [];
+    const keysSet = getSpecialistIdentityKeys(specObj);
+    const list = [];
+    (Array.isArray(state.apartados) ? state.apartados : []).forEach((apt) => {
+      if (!isDisplaceableSinApartado(apt)) return;
+      (Array.isArray(apt.items) ? apt.items : []).forEach((it) => {
+        if (!it || it.rescheduled || String(it.date || '').slice(0, 10) !== cleanDate) return;
+        if (!doesItemMatchSpecialist(it, apt, keysSet)) return;
+        const startMin = parseHHMMToMinutes(it.time);
+        if (!Number.isFinite(startMin)) return;
+        const srvObj = (state.services || []).find((s) => s && String(s.id) === String(it.serviceId));
+        const dur = Number(it.durationMinutes) > 0 ? Number(it.durationMinutes) : getServiceDurationMinutes(srvObj);
+        list.push({ startMin, endMin: startMin + dur, clientName: String(apt.client || apt.clientName || 'Clienta').trim() });
+      });
+    });
+    return list;
+  }
+
+  function getAvailableStartSlotsForSpecialist(specObj, dateKey, durationMinutes = DEFAULT_SERVICE_DURATION_MIN, options = {}) {
+    const dur = Math.max(15, Math.round(Number(durationMinutes) || DEFAULT_SERVICE_DURATION_MIN));
+    const allowDisplaceSinApartado = Boolean(options && options.allowDisplaceSinApartado);
+    const daySchedule = getSpecialistDaySchedule(specObj, dateKey);
+    const busyIntervals = getSpecialistBusyIntervals(specObj, dateKey, { allowDisplaceSinApartado });
+
+    if (specObj && daySchedule.hasMonthSchedule && !daySchedule.works) {
+      return { slots: [], busyIntervals, hiddenCount: 0, durationMinutes: dur, notWorkingDay: true, daySchedule };
+    }
+
+    const replaceable = allowDisplaceSinApartado && specObj ? getReplaceableSinApartadoIntervals(specObj, dateKey) : [];
+    const slots = [];
+    let hiddenCount = 0;
+    const loopStartMin = specObj && daySchedule.hasMonthSchedule ? daySchedule.startMin : SALON_START_MIN;
+    const loopLastStartMin = specObj && daySchedule.hasMonthSchedule ? (daySchedule.endMin - dur) : SALON_LAST_START_MIN;
+    const loopCloseMaxMin = specObj && daySchedule.hasMonthSchedule ? daySchedule.endMin : SALON_CLOSE_MAX_MIN;
+
+    for (let m = loopStartMin; m <= loopLastStartMin; m += SALON_SLOT_STEP_MIN) {
+      const endM = m + dur;
+      if (endM > loopCloseMaxMin) continue;
+      if (hasIntervalOverlap(m, endM, busyIntervals)) {
+        hiddenCount += 1;
+        continue;
+      }
+      const hhmm = formatMinutesToHHMM(m);
+      const endHhmm = formatMinutesToHHMM(endM);
+      const overlappingDisplaced = replaceable.filter((r) => m < r.endMin && r.startMin < endM).map((r) => r.clientName).filter(Boolean);
+      slots.push({
+        value: hhmm,
+        label: formatTime12hStr(hhmm),
+        endTime: formatTime12hStr(endHhmm),
+        displacesClient: [...new Set(overlappingDisplaced)].join(', '),
+      });
+    }
+    return { slots, busyIntervals, hiddenCount, durationMinutes: dur, notWorkingDay: false, daySchedule };
+  }
+
+  function getSelectedEvtSpecialist() {
+    const sel = document.getElementById('evt-specialist-select');
+    const id = sel ? String(sel.value || '').trim() : '';
+    if (!id) return null;
+    return getSalonServicePerformers().find((u) => String(u.id) === id || String(u.username || '') === id) || null;
+  }
+
+  function renderNewEventSpecialistSelect() {
+    const sel = document.getElementById('evt-specialist-select');
+    if (!sel) return;
+    const performers = getSalonServicePerformers();
+    const prev = String(sel.value || '').trim();
+    if (performers.length === 0) {
+      sel.innerHTML = '<option value="">Cualquier especialista / Salón</option>';
+      sel.value = '';
+      return;
+    }
+    const chosen = performers.some((u) => String(u.id) === prev) ? prev : (performers.length === 1 ? String(performers[0].id) : '');
+    sel.innerHTML = [
+      '<option value="">— Seleccionar especialista —</option>',
+      ...performers.map((u) => `<option value="${escapeHtml(u.id)}" ${String(u.id) === chosen ? 'selected' : ''}>${escapeHtml(u.name || u.username)}</option>`),
+    ].join('');
+    sel.value = chosen;
+  }
+
+  function renderNewEventTimeOptions() {
+    const timeEl = document.getElementById('evt-time');
+    const pillsEl = document.getElementById('evt-time-slots-pills');
+    const hintEl = document.getElementById('evt-schedule-hint');
+    const dateEl = document.getElementById('evt-date');
+    const timeLbl = document.getElementById('evt-time-12h');
+    const noAptEl = document.getElementById('evt-no-apartado');
+    if (!timeEl) return;
+
+    const performers = getSalonServicePerformers();
+    const specObj = getSelectedEvtSpecialist();
+    const dateKey = (dateEl && dateEl.value) || state.selectedDateKey || getLocalDateKey();
+    const srv = getSelectedServiceRecord();
+    const durMin = getServiceDurationMinutes(srv);
+    const allowDisplace = !Boolean(noAptEl && noAptEl.checked);
+    const prevVal = String(timeEl.value || '').trim();
+
+    if (performers.length > 0 && !specObj) {
+      timeEl.innerHTML = '<option value="">Primero elige una especialista arriba...</option>';
+      timeEl.disabled = true;
+      if (pillsEl) pillsEl.innerHTML = '';
+      if (hintEl) hintEl.textContent = 'Selecciona especialista y servicio para ver horarios disponibles reales.';
+      if (timeLbl) timeLbl.textContent = '—';
+      return;
+    }
+
+    const res = getAvailableStartSlotsForSpecialist(specObj, dateKey, durMin, { allowDisplaceSinApartado: allowDisplace });
+    if (res.notWorkingDay) {
+      timeEl.innerHTML = '<option value="">No trabaja este día</option>';
+      timeEl.disabled = true;
+      if (pillsEl) pillsEl.innerHTML = '';
+      if (hintEl) hintEl.textContent = `${specObj ? (specObj.name || specObj.username) : 'La especialista'} no trabaja el ${formatDateDMYFromKey(dateKey)}. Elige otra fecha.`;
+      if (timeLbl) timeLbl.textContent = 'Descanso';
+      return;
+    }
+
+    if (res.slots.length === 0) {
+      timeEl.innerHTML = '<option value="">Sin horarios disponibles</option>';
+      timeEl.disabled = true;
+      if (pillsEl) pillsEl.innerHTML = '';
+      if (hintEl) hintEl.textContent = 'No hay espacios libres para esa duración en esta fecha.';
+      if (timeLbl) timeLbl.textContent = 'Lleno';
+      return;
+    }
+
+    timeEl.disabled = false;
+    const chosen = res.slots.some((s) => s.value === prevVal) ? prevVal : res.slots[0].value;
+    timeEl.innerHTML = res.slots
+      .map((s) => `<option value="${escapeHtml(s.value)}" ${s.value === chosen ? 'selected' : ''}>${escapeHtml(s.label)} (${durMin} min)${s.displacesClient ? ` · Sustituye a ${escapeHtml(s.displacesClient)}` : ''}</option>`)
+      .join('');
+    timeEl.value = chosen;
+    if (timeLbl) timeLbl.textContent = formatTime12hStr(chosen);
+
+    if (hintEl) {
+      hintEl.textContent = res.daySchedule && res.daySchedule.hasMonthSchedule
+        ? `Jornada: ${formatTime12hStr(res.daySchedule.startStr)} a ${formatTime12hStr(res.daySchedule.endStr)} · ${res.slots.length} horarios disponibles (${durMin} min).`
+        : `${res.slots.length} horarios disponibles (${durMin} min).`;
+    }
+    if (pillsEl) {
+      pillsEl.innerHTML = res.slots
+        .map((s) => `<button type="button" class="cal-time-pill${s.value === chosen ? ' active' : ''}${s.displacesClient ? ' is-displace' : ''}" data-evt-pick-time="${escapeHtml(s.value)}" title="${s.displacesClient ? `Sustituye cita sin apartado de ${escapeHtml(s.displacesClient)}` : ''}">${escapeHtml(s.label)}${s.displacesClient ? ' ⚡' : ''}</button>`)
+        .join('');
+    }
+  }
+
+  function renderNewEventDraftList() {
+    const listEl = document.getElementById('evt-draft-items-list');
+    if (!listEl) return;
+    if (!Array.isArray(state.newEventDraftItems) || state.newEventDraftItems.length === 0) {
+      listEl.innerHTML = '';
+      updateNewEventSummary();
+      return;
+    }
+    listEl.innerHTML = state.newEventDraftItems
+      .map((it) => `
+        <div class="cal-draft-item">
+          <div>
+            <strong>${escapeHtml(it.name)} (${escapeHtml(formatMoney(it.salePrice))})</strong>
+            <span>${escapeHtml(formatDateDMYFromKey(it.date))} · ${escapeHtml(formatTime12hStr(it.time))} · ${it.durationMinutes} min${it.performedByName ? ` · ${escapeHtml(it.performedByName)}` : ''}</span>
+          </div>
+          <button type="button" class="cal-btn" data-evt-remove-draft="${escapeHtml(it.uid)}" style="height:28px; padding:0 9px; font-size:11px;">Quitar</button>
+        </div>
+      `)
+      .join('');
+    updateNewEventSummary();
+  }
+
+  function addServiceToNewEventDraft() {
+    const srv = getSelectedServiceRecord();
+    const specObj = getSelectedEvtSpecialist();
+    const performers = getSalonServicePerformers();
+    const dateVal = (document.getElementById('evt-date') && document.getElementById('evt-date').value) || '';
+    const timeVal = (document.getElementById('evt-time') && document.getElementById('evt-time').value) || '';
+    const isNoApt = Boolean(document.getElementById('evt-no-apartado') && document.getElementById('evt-no-apartado').checked);
+
+    if (!srv) {
+      showToast('Selecciona un servicio de la lista.');
+      toggleServiceDropdown(true);
+      return false;
+    }
+    if (performers.length > 0 && !specObj) {
+      showToast('Selecciona primero la especialista asignada.');
+      return false;
+    }
+    if (!dateVal || !timeVal) {
+      showToast('Elige fecha y un horario disponible.');
+      return false;
+    }
+
+    const durMin = getServiceDurationMinutes(srv);
+    if (specObj) {
+      const startMin = parseHHMMToMinutes(timeVal);
+      const daySched = getSpecialistDaySchedule(specObj, dateVal);
+      if (daySched.hasMonthSchedule && !daySched.works) {
+        showToast(`${specObj.name || specObj.username} no trabaja este día.`);
+        return false;
+      }
+      const busy = getSpecialistBusyIntervals(specObj, dateVal, { allowDisplaceSinApartado: !isNoApt });
+      if (Number.isFinite(startMin) && hasIntervalOverlap(startMin, startMin + durMin, busy)) {
+        showToast(`Ese horario choca con otra cita de ${specObj.name || specObj.username}.`);
+        renderNewEventTimeOptions();
+        return false;
+      }
+    }
+
+    const totalSale = roundMoney(Number(srv.salePrice || 0));
+    const totalSalon = roundMoney(srv.salonPrice != null ? Number(srv.salonPrice) : totalSale);
+    state.newEventDraftItems.push({
+      uid: `aptitem_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
+      serviceId: srv.id,
+      name: srv.name,
+      stationId: srv.stationId || '',
+      stationName: getStationNameById(srv.stationId),
+      durationMinutes: durMin,
+      originalSalePrice: totalSale,
+      originalSalonPrice: totalSalon,
+      salePrice: totalSale,
+      salonPrice: totalSalon,
+      priceModified: false,
+      discountReason: '',
+      date: dateVal,
+      time: timeVal,
+      performedByUserId: specObj ? specObj.id : '',
+      performedByUsername: specObj ? specObj.username : '',
+      performedByName: specObj ? String(specObj.name || specObj.username || '').trim() : '',
+    });
+    renderNewEventDraftList();
+    renderNewEventTimeOptions();
+    showToast(`Servicio "${srv.name}" agregado (${formatTime12hStr(timeVal)}).`);
+    return true;
+  }
+
+  function findDisplacedSinApartadoBookings(resolvedItems) {
+    const matched = [];
+    const seen = new Set();
+    (Array.isArray(resolvedItems) ? resolvedItems : []).forEach((it) => {
+      const startMin = parseHHMMToMinutes(it.time);
+      if (!Number.isFinite(startMin)) return;
+      const dur = Number(it.durationMinutes) > 0 ? Number(it.durationMinutes) : DEFAULT_SERVICE_DURATION_MIN;
+      const endMin = startMin + dur;
+      const specKeys = new Set(
+        [it.performedByUserId, it.performedByUsername, it.performedByName].filter(Boolean).map((x) => String(x).trim().toLowerCase())
+      );
+      (Array.isArray(state.apartados) ? state.apartados : []).forEach((apt) => {
+        if (!apt || seen.has(String(apt.id)) || !isDisplaceableSinApartado(apt)) return;
+        const overlaps = (Array.isArray(apt.items) ? apt.items : []).some((sIt) => {
+          if (!sIt || sIt.rescheduled || String(sIt.date || '').slice(0, 10) !== String(it.date || '').slice(0, 10)) return false;
+          if (specKeys.size > 0 && !doesItemMatchSpecialist(sIt, apt, specKeys)) return false;
+          const sM = parseHHMMToMinutes(sIt.time);
+          if (!Number.isFinite(sM)) return false;
+          const srvObj = (state.services || []).find((s) => s && String(s.id) === String(sIt.serviceId));
+          const sD = Number(sIt.durationMinutes) > 0 ? Number(sIt.durationMinutes) : getServiceDurationMinutes(srvObj);
+          return startMin < (sM + sD) && sM < endMin;
+        });
+        if (overlaps) {
+          seen.add(String(apt.id));
+          matched.push(apt);
+        }
+      });
+    });
+    return matched;
+  }
+
+  function buildDisplacedWaNoticeUrl(dispApt, replacingApartado) {
+    const digits = normalizeWhatsappNumber(dispApt.phone);
+    if (!digits) return '';
+    const first = Array.isArray(dispApt.items) && dispApt.items[0] ? dispApt.items[0] : {};
+    const msg = [
+      `Hola ${dispApt.client || ''}, te escribimos de *Total Beauty*.`,
+      `Como tu cita del *${formatDateDMYFromKey(first.date)}* a las *${formatTime12hStr(first.time)}* estaba agendada *sin apartado*, otra clienta realizó su anticipo y tomó ese horario.`,
+      `Por favor escríbenos para reacomodar tu espacio o apartar tu lugar.`,
+    ].join('\n');
+    void replacingApartado;
+    const waUrl = `https://wa.me/${digits}?text=${encodeURIComponent(msg)}`;
+    return waUrl;
+  }
+
   function getStationNameById(stationId) {
     const match = (Array.isArray(state.stations) ? state.stations : []).find(
       (s) => s && String(s.id) === String(stationId)
@@ -2647,11 +3081,27 @@
     const previewEl = document.getElementById('cal-ticket-preview');
     const subtitleEl = document.getElementById('cal-ticket-subtitle');
     const waEl = document.getElementById('btn-cal-ticket-wa');
+    const dispBox = document.getElementById('cal-ticket-displaced-box');
+    const nextBtn = document.getElementById('btn-cal-ticket-next');
     const modalEl = document.getElementById('modal-cal-ticket');
 
     const folioLabel = apt.folio != null ? `APT-${String(apt.folio).padStart(4, '0')}` : 'Cita';
     if (subtitleEl) subtitleEl.textContent = `${folioLabel} · ${apt.client || 'Clienta'}`;
     if (previewEl) previewEl.innerHTML = renderCalendarTicketHtml(apt);
+
+    const displacedQueue = Array.isArray(state.pendingDisplacedNotices) ? state.pendingDisplacedNotices : [];
+    if (dispBox && nextBtn) {
+      if (displacedQueue.length > 0) {
+        const firstDisp = displacedQueue[0].displacedApt;
+        dispBox.hidden = false;
+        dispBox.innerHTML = `<strong>⚠️ Se sustituyó ${displacedQueue.length} cita(s) sin apartado:</strong> ${escapeHtml(firstDisp.client || 'Clienta')}. Envía el ticket actual y presiona <strong>Siguiente</strong> para avisarle por WhatsApp.`;
+        nextBtn.hidden = false;
+      } else {
+        dispBox.hidden = true;
+        dispBox.innerHTML = '';
+        nextBtn.hidden = true;
+      }
+    }
 
     if (waEl) {
       const digits = normalizeWhatsappNumber(apt.phone);
@@ -2675,8 +3125,10 @@
     const depositEl = document.getElementById('evt-deposit');
     const methodEl = document.getElementById('evt-deposit-method');
     const gcBox = document.getElementById('evt-giftcard-box');
+    const titleEl = document.getElementById('new-evt-title');
 
     const isNoApartado = Boolean(toggleEl && toggleEl.checked);
+    if (titleEl) titleEl.textContent = isNoApartado ? 'Agendar sin Apartado' : 'Nuevo Apartado';
     if (warnEl) warnEl.hidden = !isNoApartado;
     if (rowEl) rowEl.hidden = isNoApartado;
 
@@ -2699,12 +3151,16 @@
     } else {
       syncNewEventGiftCardBox();
     }
+    renderNewEventTimeOptions();
     updateNewEventSummary();
   }
 
   function updateNewEventSummary() {
     const srv = getSelectedServiceRecord();
-    const totalSale = srv ? roundMoney(srv.salePrice || 0) : 0;
+    const draftSum = Array.isArray(state.newEventDraftItems) && state.newEventDraftItems.length > 0
+      ? state.newEventDraftItems.reduce((acc, it) => acc + Number(it.salePrice || 0), 0)
+      : (srv ? Number(srv.salePrice || 0) : 0);
+    const totalSale = roundMoney(draftSum);
     const noApartadoEl = document.getElementById('evt-no-apartado');
     const isNoApartado = Boolean(noApartadoEl && noApartadoEl.checked);
     const depositEl = document.getElementById('evt-deposit');
@@ -2810,35 +3266,53 @@
     const idEl = document.getElementById('evt-service-id');
     if (idEl) idEl.value = idStr;
     renderNewEventServiceList();
+    renderNewEventTimeOptions();
     toggleServiceDropdown(false);
     updateNewEventSummary();
   }
 
-  function openNewEventModal() {
+  function prepareNewEventForm(mode = 'apartado') {
     const setVal = (id, v) => {
       const el = document.getElementById(id);
       if (el) el.value = v;
     };
+    const isNoApt = mode === 'sin_apartado';
     state.selectedServiceId = '';
+    state.newEventDraftItems = [];
     setVal('evt-service-id', '');
     setVal('evt-service-search', '');
     setVal('evt-client', '');
     setVal('evt-phone', '');
     setVal('evt-date', state.selectedDateKey || getLocalDateKey());
-    setVal('evt-time', '10:00');
-    const timeLbl = document.getElementById('evt-time-12h');
-    if (timeLbl) timeLbl.textContent = '10:00 AM';
     const noApartadoEl = document.getElementById('evt-no-apartado');
-    if (noApartadoEl) noApartadoEl.checked = false;
-    setVal('evt-deposit', '');
+    if (noApartadoEl) noApartadoEl.checked = isNoApt;
+    setVal('evt-deposit', isNoApt ? '0' : '');
     setVal('evt-deposit-method', 'Efectivo');
     setVal('evt-giftcard-code', '');
     setVal('evt-notes', '');
 
     toggleServiceDropdown(false);
+    renderNewEventSpecialistSelect();
     renderNewEventServiceList();
+    renderNewEventDraftList();
     syncNewEventNoApartadoMode();
+  }
 
+  function openNewEventChoiceModal() {
+    prepareNewEventForm('apartado');
+    const choiceModal = document.getElementById('modal-new-event-choice');
+    if (choiceModal) {
+      choiceModal.classList.add('open');
+      return;
+    }
+    const modal = document.getElementById('modal-new-event');
+    if (modal) modal.classList.add('open');
+  }
+
+  function openNewEventModal(mode = 'apartado') {
+    const choiceModal = document.getElementById('modal-new-event-choice');
+    if (choiceModal) choiceModal.classList.remove('open');
+    prepareNewEventForm(mode);
     const modal = document.getElementById('modal-new-event');
     if (modal) modal.classList.add('open');
   }
@@ -2858,8 +3332,10 @@
     const rawPhone = phoneEl ? phoneEl.value.trim() : '';
     const normalizedPhone = normalizeWhatsappNumber(rawPhone);
     const service = getSelectedServiceRecord();
+    const specObj = getSelectedEvtSpecialist();
+    const performers = getSalonServicePerformers();
     const date = dateEl ? dateEl.value : '';
-    const time = (timeEl && timeEl.value) || '10:00';
+    const time = (timeEl && timeEl.value) || '';
     const isNoApartado = Boolean(noApartadoEl && noApartadoEl.checked);
     const depositVal = isNoApartado ? 0 : roundMoney(Number((depositEl && depositEl.value) || 0));
     const depositMethod = isNoApartado ? 'Sin apartado' : ((methodEl && methodEl.value) || 'Efectivo');
@@ -2875,23 +3351,95 @@
       if (phoneEl && typeof phoneEl.focus === 'function') phoneEl.focus();
       return;
     }
-    if (!service) {
-      showToast('Selecciona un servicio de la lista de servicios.');
-      toggleServiceDropdown(true);
-      return;
+
+    let resolvedItems = Array.isArray(state.newEventDraftItems) ? state.newEventDraftItems.map((x) => ({ ...x })) : [];
+    if (resolvedItems.length === 0) {
+      if (!service) {
+        showToast('Selecciona un servicio de la lista de servicios.');
+        toggleServiceDropdown(true);
+        return;
+      }
+      if (performers.length > 0 && !specObj) {
+        showToast('Selecciona la especialista asignada para el servicio.');
+        return;
+      }
+      if (!date || !time) {
+        showToast('Indica la fecha y un horario disponible.');
+        return;
+      }
+      const durMin = getServiceDurationMinutes(service);
+      const srvSale = roundMoney(Number(service.salePrice || 0));
+      const srvSalon = roundMoney(service.salonPrice != null ? Number(service.salonPrice) : srvSale);
+      resolvedItems.push({
+        uid: `aptitem_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
+        serviceId: service.id,
+        name: service.name,
+        stationId: service.stationId || '',
+        stationName: getStationNameById(service.stationId),
+        durationMinutes: durMin,
+        originalSalePrice: srvSale,
+        originalSalonPrice: srvSalon,
+        salePrice: srvSale,
+        salonPrice: srvSalon,
+        priceModified: false,
+        discountReason: '',
+        date,
+        time,
+        performedByUserId: specObj ? specObj.id : '',
+        performedByUsername: specObj ? specObj.username : '',
+        performedByName: specObj ? String(specObj.name || specObj.username || '').trim() : '',
+      });
     }
-    if (!date || !time) {
-      showToast('Indica la fecha y hora de la agenda.');
-      return;
+
+    // Validate working schedule & non-overlap for every service
+    for (let i = 0; i < resolvedItems.length; i += 1) {
+      const it = resolvedItems[i];
+      if (!it.performedByUserId) continue;
+      const itemSpec = performers.find((u) => String(u.id) === String(it.performedByUserId));
+      const startMin = parseHHMMToMinutes(it.time);
+      if (!itemSpec || !Number.isFinite(startMin)) continue;
+      const daySched = getSpecialistDaySchedule(itemSpec, it.date);
+      if (daySched.hasMonthSchedule && !daySched.works) {
+        showToast(`${it.performedByName || itemSpec.name} no trabaja el ${formatDateDMYFromKey(it.date)}.`);
+        return;
+      }
+      const dur = Number(it.durationMinutes) > 0 ? Number(it.durationMinutes) : DEFAULT_SERVICE_DURATION_MIN;
+      if (daySched.hasMonthSchedule && (startMin < daySched.startMin || startMin + dur > daySched.endMin)) {
+        showToast(`"${it.name}" está fuera del horario de ${it.performedByName || itemSpec.name}.`);
+        return;
+      }
+      const savedBusy = [];
+      (Array.isArray(state.apartados) ? state.apartados : []).forEach((apt) => {
+        if (!apt) return;
+        const st = String(apt.status || 'scheduled').toLowerCase();
+        if (st === 'cancelled' || st === 'canceled' || st === 'rescheduled') return;
+        if (!isNoApartado && isDisplaceableSinApartado(apt)) return;
+        const keysSet = getSpecialistIdentityKeys(itemSpec);
+        (Array.isArray(apt.items) ? apt.items : []).forEach((sIt) => {
+          if (!sIt || sIt.rescheduled || String(sIt.date || '').slice(0, 10) !== it.date) return;
+          if (!doesItemMatchSpecialist(sIt, apt, keysSet)) return;
+          const sM = parseHHMMToMinutes(sIt.time);
+          if (!Number.isFinite(sM)) return;
+          const sSrv = (state.services || []).find((s) => s && String(s.id) === String(sIt.serviceId));
+          const sD = Number(sIt.durationMinutes) > 0 ? Number(sIt.durationMinutes) : getServiceDurationMinutes(sSrv);
+          savedBusy.push({ startMin: sM, endMin: sM + sD });
+        });
+      });
+      if (hasIntervalOverlap(startMin, startMin + dur, savedBusy)) {
+        showToast(`El horario de "${it.name}" (${formatTime12hStr(it.time)}) ya está ocupado.`);
+        renderNewEventTimeOptions();
+        return;
+      }
     }
+
     if (!isNoApartado && (!Number.isFinite(depositVal) || depositVal < 50)) {
       showToast('El anticipo mínimo recibido debe ser de $50.00.');
       if (depositEl && typeof depositEl.focus === 'function') depositEl.focus();
       return;
     }
 
-    const totalSale = roundMoney(Number(service.salePrice || 0));
-    const totalSalon = roundMoney(service.salonPrice != null ? Number(service.salonPrice) : totalSale);
+    const totalSale = roundMoney(resolvedItems.reduce((sum, it) => sum + Number(it.salePrice || 0), 0));
+    const totalSalon = roundMoney(resolvedItems.reduce((sum, it) => sum + Number(it.salonPrice != null ? it.salonPrice : it.salePrice || 0), 0));
     if (!isNoApartado && totalSale > 0 && depositVal > totalSale) {
       showToast('El anticipo no puede ser mayor al total del servicio.');
       if (depositEl && typeof depositEl.focus === 'function') depositEl.focus();
@@ -2944,7 +3492,9 @@
       0
     );
     const folio = Math.max(1, Number(state.nextApartadoFolio) || 1, maxFolio + 1);
-    const stationName = getStationNameById(service.stationId);
+    const uniqueSpecIds = [...new Set(resolvedItems.map((it) => it.performedByUserId).filter(Boolean))];
+    const uniqueSpecUsers = [...new Set(resolvedItems.map((it) => it.performedByUsername).filter(Boolean))];
+    const uniqueSpecNames = [...new Set(resolvedItems.map((it) => it.performedByName).filter(Boolean))];
 
     let activeCalUser = null;
     try {
@@ -2966,23 +3516,10 @@
       depositReceivedByName: !isNoApartado && depositVal > 0 ? calStaffName : '',
       client,
       phone: rawPhone,
-      items: [
-        {
-          uid: `aptitem_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
-          serviceId: service.id,
-          name: service.name,
-          stationId: service.stationId || '',
-          stationName,
-          originalSalePrice: totalSale,
-          originalSalonPrice: totalSalon,
-          salePrice: totalSale,
-          salonPrice: totalSalon,
-          priceModified: false,
-          discountReason: '',
-          date,
-          time,
-        },
-      ],
+      specialistUserId: uniqueSpecIds[0] || '',
+      specialistUsername: uniqueSpecUsers[0] || '',
+      specialistName: uniqueSpecNames.join(', '),
+      items: resolvedItems,
       totalSale,
       totalSalon,
       deposit: depositVal,
@@ -3011,8 +3548,45 @@
       rescheduleNote: notes || '',
     };
 
+    const displacedList = !isNoApartado ? findDisplacedSinApartadoBookings(resolvedItems) : [];
+    if (displacedList.length > 0) {
+      const displacedIds = new Set(displacedList.map((d) => String(d.id)));
+      displacedList.forEach((dispApt) => {
+        const firstDisp = Array.isArray(dispApt.items) && dispApt.items[0] ? dispApt.items[0] : {};
+        const dispEv = {
+          id: `cal_displaced_${dispApt.id}_${Date.now()}`,
+          apartadoId: dispApt.id,
+          apartadoFolio: dispApt.folio,
+          date: firstDisp.date || todayKey,
+          time: firstDisp.time || '10:00',
+          clientName: String(dispApt.client || dispApt.clientName || 'Clienta').trim(),
+          clientPhone: String(dispApt.phone || dispApt.clientPhone || '').trim(),
+          service: (Array.isArray(dispApt.items) ? dispApt.items : []).map((i) => i.name).filter(Boolean).join(', ') || 'Cita sin apartado',
+          specialistName: dispApt.specialistName || '',
+          status: 'cancelled',
+          displacedFromSinApartado: true,
+          displacedByFolio: newApartado.folio,
+          retainedAmount: 0,
+          cancelReason: `Sustituida por apartado con anticipo (APT-${String(newApartado.folio).padStart(4, '0')}).`,
+          cancelledAt: now.toISOString(),
+        };
+        state.events.push(dispEv);
+        pushDocToFirestore(STORAGE_KEYS.events, dispEv, state.events.length - 1);
+      });
+      saveCollectionLocal(STORAGE_KEYS.events, state.events);
+      state.apartados = (Array.isArray(state.apartados) ? state.apartados : []).filter((a) => !displacedIds.has(String(a.id)));
+      displacedList.forEach((dispApt) => {
+        deleteDocFromFirestore(STORAGE_KEYS.apartados, dispApt._docId || dispApt.id);
+      });
+    }
+    state.pendingDisplacedNotices = displacedList.map((dispApt) => ({
+      displacedApt: dispApt,
+      replacingApartado: newApartado,
+    }));
+
     state.apartados.unshift(newApartado);
     state.nextApartadoFolio = folio + 1;
+    state.newEventDraftItems = [];
     saveCollectionLocal(STORAGE_KEYS.apartados, state.apartados);
     try {
       localStorage.setItem(STORAGE_KEYS.nextApartadoFolio, String(state.nextApartadoFolio));
@@ -3022,8 +3596,9 @@
     await pushDocToFirestore(STORAGE_KEYS.apartados, newApartado, 0);
     await pushScalarToFirestore(STORAGE_KEYS.nextApartadoFolio, state.nextApartadoFolio);
 
-    state.selectedDateKey = date;
-    const dObj = new Date(`${date}T12:00:00`);
+    const primaryDate = (resolvedItems[0] && resolvedItems[0].date) || date || todayKey;
+    state.selectedDateKey = primaryDate;
+    const dObj = new Date(`${primaryDate}T12:00:00`);
     if (!Number.isNaN(dObj.getTime())) {
       state.viewMonthDate = new Date(dObj.getFullYear(), dObj.getMonth(), 1);
     }
@@ -3285,13 +3860,69 @@
       });
     });
 
-    // Modals: Agendar Cita (Sistema Apartados y Citas)
+    // Modals: Agendar Cita (Pregunta Con Apartado / Sin Apartado + Mismo Proceso Apartados)
     ['btn-top-new-event', 'btn-mob-new-event'].forEach((id) => {
-      onEl(id, 'click', openNewEventModal);
+      onEl(id, 'click', openNewEventChoiceModal);
+    });
+    onEl('btn-cal-choice-close', 'click', () => {
+      const m = document.getElementById('modal-new-event-choice');
+      if (m) m.classList.remove('open');
+    });
+    onEl('btn-cal-choose-apartado', 'click', () => openNewEventModal('apartado'));
+    onEl('btn-cal-choose-sin-apartado', 'click', () => openNewEventModal('sin_apartado'));
+    onEl('btn-evt-switch-mode', 'click', () => {
+      const toggleEl = document.getElementById('evt-no-apartado');
+      if (toggleEl) {
+        toggleEl.checked = !toggleEl.checked;
+        syncNewEventNoApartadoMode();
+      }
+    });
+    onEl('evt-specialist-select', 'change', renderNewEventTimeOptions);
+    onEl('evt-date', 'change', renderNewEventTimeOptions);
+    onEl('evt-time', 'change', (e) => {
+      const lbl = document.getElementById('evt-time-12h');
+      if (lbl) lbl.textContent = formatTime12hStr(e.target.value);
+      renderNewEventTimeOptions();
     });
     onEl('evt-time', 'input', (e) => {
       const lbl = document.getElementById('evt-time-12h');
       if (lbl) lbl.textContent = formatTime12hStr(e.target.value);
+    });
+    onEl('evt-time-slots-pills', 'click', (e) => {
+      const pill = e && e.target && typeof e.target.closest === 'function' ? e.target.closest('[data-evt-pick-time]') : null;
+      if (!pill || !pill.dataset) return;
+      const tEl = document.getElementById('evt-time');
+      if (tEl) {
+        tEl.value = pill.dataset.evtPickTime;
+        const lbl = document.getElementById('evt-time-12h');
+        if (lbl) lbl.textContent = formatTime12hStr(tEl.value);
+        renderNewEventTimeOptions();
+      }
+    });
+    onEl('btn-evt-add-service', 'click', addServiceToNewEventDraft);
+    onEl('evt-draft-items-list', 'click', (e) => {
+      const btn = e && e.target && typeof e.target.closest === 'function' ? e.target.closest('[data-evt-remove-draft]') : null;
+      if (!btn || !btn.dataset) return;
+      state.newEventDraftItems = state.newEventDraftItems.filter((it) => it.uid !== btn.dataset.evtRemoveDraft);
+      renderNewEventDraftList();
+      renderNewEventTimeOptions();
+    });
+    onEl('btn-cal-ticket-next', 'click', () => {
+      const queue = Array.isArray(state.pendingDisplacedNotices) ? state.pendingDisplacedNotices : [];
+      if (queue.length === 0) return;
+      const item = queue.shift();
+      const waUrl = buildDisplacedWaNoticeUrl(item.displacedApt, item.replacingApartado);
+      if (waUrl && typeof window.open === 'function') {
+        window.open(waUrl, '_blank', 'noopener');
+      }
+      const nextBtn = document.getElementById('btn-cal-ticket-next');
+      const dispBox = document.getElementById('cal-ticket-displaced-box');
+      if (queue.length === 0) {
+        if (nextBtn) nextBtn.hidden = true;
+        if (dispBox) dispBox.hidden = true;
+      } else if (dispBox) {
+        dispBox.innerHTML = `<strong>⚠️ Falta avisar a ${queue.length} cita(s):</strong> ${escapeHtml(queue[0].displacedApt.client || 'Clienta')}. Presiona <strong>Siguiente</strong>.`;
+      }
     });
     onEl('evt-service-trigger', 'click', () => {
       toggleServiceDropdown();
@@ -3448,6 +4079,11 @@
       confirmCancelCita,
       openRescheduleModal,
       openRefImageModal,
+      openNewEventChoiceModal,
+      openNewEventModal,
+      getAvailableStartSlotsForSpecialist,
+      renderNewEventTimeOptions,
+      addServiceToNewEventDraft,
       openShareApartadoModal,
       buildReferenceUploadUrl,
       generateFiveCharClientFolio,

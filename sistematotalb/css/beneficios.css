@@ -1,19 +1,20 @@
 /* ============================================================================
-   BENEFICIOS.CSS — App Móvil Exclusiva para Clientas · Total Beauty Salon
+   BENEFICIOS.CSS — App Móvil Glam & Animada · Total Beauty Salon
    ============================================================================ */
 
 :root {
-  --ben-bg: #fff7fa;
+  --ben-bg: #fff2f8;
   --ben-card: rgba(255, 255, 255, 0.94);
-  --ben-primary: #7d2552;
-  --ben-primary-deep: #4e1432;
-  --ben-gold: #d4a34a;
-  --ben-gold-soft: #f7e3b5;
-  --ben-rose: #f8dce8;
-  --ben-text: #221620;
-  --ben-muted: #705b6a;
-  --ben-border: rgba(125, 37, 82, 0.14);
-  --ben-shadow: 0 18px 44px rgba(125, 37, 82, 0.12);
+  --ben-primary: #9b225d;
+  --ben-primary-bright: #c22f74;
+  --ben-primary-deep: #5a1237;
+  --ben-gold: #e0a744;
+  --ben-gold-soft: #ffebc2;
+  --ben-rose: #ffd9ea;
+  --ben-text: #281320;
+  --ben-muted: #765669;
+  --ben-border: rgba(155, 34, 93, 0.16);
+  --ben-shadow: 0 20px 46px rgba(155, 34, 93, 0.16);
 }
 
 * {
@@ -27,10 +28,8 @@ body {
   min-height: 100%;
   font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif;
   color: var(--ben-text);
-  background:
-    radial-gradient(circle at 12% 8%, rgba(244, 190, 214, 0.55) 0%, transparent 45%),
-    radial-gradient(circle at 88% 18%, rgba(244, 211, 139, 0.35) 0%, transparent 42%),
-    linear-gradient(180deg, #fff9fc 0%, #fdf2f7 100%);
+  background: linear-gradient(160deg, #fff5fa 0%, #ffe6f2 46%, #fff4e8 100%);
+  overflow-x: hidden;
   -webkit-font-smoothing: antialiased;
 }
 
@@ -43,10 +42,124 @@ body {
 }
 
 /* ============================================================================
+   ANIMACIONES GLOBALES & FONDO VIVO
+   ============================================================================ */
+
+@keyframes benBgFloat {
+  0%, 100% { transform: translate3d(0, 0, 0) scale(1); }
+  50% { transform: translate3d(14px, -18px, 0) scale(1.08); }
+}
+
+@keyframes benSparklePulse {
+  0%, 100% { opacity: 0.25; transform: translateY(0) scale(0.85) rotate(0deg); }
+  50% { opacity: 0.95; transform: translateY(-10px) scale(1.22) rotate(16deg); }
+}
+
+@keyframes benLogoFloat {
+  0%, 100% { transform: translateY(0px); }
+  50% { transform: translateY(-6px); }
+}
+
+@keyframes benHaloSpin {
+  0% { transform: rotate(0deg); }
+  100% { transform: rotate(360deg); }
+}
+
+@keyframes benShimmerSweep {
+  0% { background-position: -200% center; }
+  100% { background-position: 200% center; }
+}
+
+@keyframes benPopIn {
+  0% { opacity: 0; transform: translateY(14px) scale(0.95); }
+  100% { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+@keyframes benChipFloat {
+  0%, 100% { transform: translateY(0px); }
+  50% { transform: translateY(-4px); }
+}
+
+@keyframes benFormFadeSlide {
+  0% { opacity: 0; transform: translateY(10px) scale(0.985); }
+  100% { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+@keyframes benBtnSheen {
+  0% { transform: translateX(-140%) skewX(-22deg); }
+  45%, 100% { transform: translateX(260%) skewX(-22deg); }
+}
+
+@keyframes benCardHolo {
+  0% { transform: translateX(-120%) rotate(18deg); }
+  55%, 100% { transform: translateX(230%) rotate(18deg); }
+}
+
+@keyframes benProgressGlow {
+  0%, 100% { filter: brightness(1); }
+  50% { filter: brightness(1.22); }
+}
+
+.ben-ambient-bg {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 0;
+  overflow: hidden;
+}
+
+.ben-orb {
+  position: absolute;
+  border-radius: 50%;
+  filter: blur(46px);
+  animation: benBgFloat 8s ease-in-out infinite;
+}
+
+.ben-orb-1 {
+  width: 280px;
+  height: 280px;
+  top: -70px;
+  left: -60px;
+  background: rgba(235, 92, 160, 0.28);
+}
+
+.ben-orb-2 {
+  width: 250px;
+  height: 250px;
+  top: 28%;
+  right: -75px;
+  background: rgba(244, 195, 96, 0.34);
+  animation-delay: -3s;
+}
+
+.ben-orb-3 {
+  width: 260px;
+  height: 260px;
+  bottom: -80px;
+  left: 14%;
+  background: rgba(182, 46, 114, 0.2);
+  animation-delay: -5s;
+}
+
+.ben-sparkle {
+  position: absolute;
+  color: #d69630;
+  font-size: 16px;
+  animation: benSparklePulse 4.2s ease-in-out infinite;
+}
+
+.ben-sp-1 { top: 8%; left: 12%; animation-delay: 0s; }
+.ben-sp-2 { top: 14%; right: 14%; font-size: 19px; animation-delay: 1.1s; }
+.ben-sp-3 { top: 52%; left: 8%; color: #c22f74; animation-delay: 2.2s; }
+.ben-sp-4 { bottom: 14%; right: 12%; font-size: 18px; animation-delay: 0.7s; }
+
+/* ============================================================================
    BLOQUEO DE PC (Solo teléfonos Android / iOS)
    ============================================================================ */
 
 .ben-pc-block {
+  position: relative;
+  z-index: 1;
   min-height: 100vh;
   display: flex;
   align-items: center;
@@ -58,54 +171,69 @@ body {
 .ben-pc-card {
   width: min(460px, 100%);
   background: var(--ben-card);
-  border: 1.5px solid var(--ben-border);
-  border-radius: 26px;
-  padding: 32px 26px;
+  border: 2px solid rgba(194, 47, 116, 0.24);
+  border-radius: 28px;
+  padding: 34px 26px;
   box-shadow: var(--ben-shadow);
   display: flex;
   flex-direction: column;
   align-items: center;
   gap: 14px;
+  animation: benPopIn 500ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .ben-logo-circle {
-  width: 82px;
-  height: 82px;
+  position: relative;
+  width: 92px;
+  height: 92px;
   border-radius: 50%;
-  background: linear-gradient(145deg, #fff 0%, #fceaf2 100%);
-  border: 2px solid rgba(212, 163, 74, 0.55);
+  background: linear-gradient(145deg, #ffffff 0%, #ffeaf4 100%);
   display: flex;
   align-items: center;
   justify-content: center;
-  box-shadow: 0 10px 24px rgba(125, 37, 82, 0.14);
-  overflow: hidden;
+  box-shadow: 0 14px 30px rgba(155, 34, 93, 0.22);
+  animation: benLogoFloat 3.6s ease-in-out infinite;
+}
+
+.ben-logo-circle::before {
+  content: '';
+  position: absolute;
+  inset: -4px;
+  border-radius: 50%;
+  background: conic-gradient(from 0deg, #c22f74, #f5cb75, #ff8fc1, #9b225d, #c22f74);
+  z-index: -1;
+  animation: benHaloSpin 6s linear infinite;
 }
 
 .ben-logo-circle img {
-  width: 68px;
-  height: 68px;
+  width: 74px;
+  height: 74px;
   object-fit: contain;
+  border-radius: 50%;
 }
 
 .ben-pill-kicker {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  padding: 5px 12px;
+  padding: 6px 15px;
   border-radius: 999px;
-  background: rgba(125, 37, 82, 0.1);
-  color: var(--ben-primary);
+  background: linear-gradient(90deg, #9b225d, #d9822b, #c22f74, #9b225d);
+  background-size: 250% auto;
+  color: #ffffff;
   font-size: 11px;
   font-weight: 800;
-  letter-spacing: 0.08em;
+  letter-spacing: 0.09em;
   text-transform: uppercase;
+  box-shadow: 0 8px 18px rgba(155, 34, 93, 0.24);
+  animation: benShimmerSweep 4.5s linear infinite;
 }
 
 .ben-pc-card h1 {
   margin: 0;
   font-family: 'Cormorant Garamond', Georgia, serif;
-  font-size: 30px;
-  line-height: 1.1;
+  font-size: 32px;
+  line-height: 1.08;
   color: var(--ben-primary-deep);
 }
 
@@ -118,10 +246,11 @@ body {
 
 .ben-pc-qr-box {
   background: #fff;
-  border: 1.5px dashed rgba(125, 37, 82, 0.28);
-  border-radius: 18px;
-  padding: 14px;
+  border: 2px dashed rgba(194, 47, 116, 0.38);
+  border-radius: 20px;
+  padding: 15px;
   margin-top: 4px;
+  box-shadow: 0 10px 24px rgba(155, 34, 93, 0.1);
 }
 
 /* ============================================================================
@@ -129,24 +258,27 @@ body {
    ============================================================================ */
 
 .ben-mobile-shell {
+  position: relative;
+  z-index: 1;
   width: min(500px, 100%);
   margin: 0 auto;
   min-height: 100vh;
-  padding: max(14px, env(safe-area-inset-top)) 16px max(28px, env(safe-area-inset-bottom));
+  padding: max(14px, env(safe-area-inset-top)) 16px max(32px, env(safe-area-inset-bottom));
   display: flex;
   flex-direction: column;
   gap: 14px;
 }
 
 .ben-install-banner {
-  background: linear-gradient(135deg, #7d2552 0%, #521535 100%);
+  background: linear-gradient(135deg, #9b225d 0%, #63133b 65%, #b57728 100%);
   color: #fff;
-  border-radius: 18px;
-  padding: 13px 15px;
-  box-shadow: 0 12px 26px rgba(125, 37, 82, 0.24);
+  border-radius: 20px;
+  padding: 14px 16px;
+  box-shadow: 0 14px 28px rgba(155, 34, 93, 0.28);
   display: flex;
   flex-direction: column;
   gap: 10px;
+  animation: benPopIn 450ms ease-out;
 }
 
 .ben-install-banner-top {
@@ -164,7 +296,7 @@ body {
 .ben-install-banner span {
   display: block;
   font-size: 11.5px;
-  opacity: 0.9;
+  opacity: 0.92;
 }
 
 .ben-install-actions {
@@ -174,12 +306,14 @@ body {
 }
 
 .ben-btn {
+  position: relative;
+  overflow: hidden;
   border: none;
-  border-radius: 13px;
-  padding: 11px 16px;
+  border-radius: 14px;
+  padding: 12px 18px;
   font-family: inherit;
-  font-size: 13.5px;
-  font-weight: 700;
+  font-size: 14px;
+  font-weight: 800;
   cursor: pointer;
   display: inline-flex;
   align-items: center;
@@ -190,23 +324,35 @@ body {
 }
 
 .ben-btn:active {
-  transform: scale(0.98);
+  transform: scale(0.97);
 }
 
 .ben-btn-primary {
-  background: linear-gradient(135deg, #8e2c5f 0%, #5b183b 100%);
+  background: linear-gradient(135deg, #c22f74 0%, #8f1d55 55%, #c98531 100%);
   color: #fff;
-  box-shadow: 0 10px 22px rgba(125, 37, 82, 0.26);
+  box-shadow: 0 12px 26px rgba(155, 34, 93, 0.34);
+}
+
+.ben-btn-sheen::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 45%;
+  height: 100%;
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.38), transparent);
+  animation: benBtnSheen 3.2s ease-in-out infinite;
+  pointer-events: none;
 }
 
 .ben-btn-gold {
-  background: linear-gradient(135deg, #f3d286 0%, #d49f43 100%);
-  color: #241712;
-  box-shadow: 0 8px 18px rgba(212, 159, 67, 0.28);
+  background: linear-gradient(135deg, #ffe39b 0%, #d99b32 100%);
+  color: #24150f;
+  box-shadow: 0 8px 18px rgba(217, 155, 50, 0.34);
 }
 
 .ben-btn-soft {
-  background: rgba(125, 37, 82, 0.08);
+  background: rgba(155, 34, 93, 0.1);
   color: var(--ben-primary);
 }
 
@@ -216,18 +362,18 @@ body {
 }
 
 .ben-btn-ghost-light {
-  background: rgba(255, 255, 255, 0.16);
+  background: rgba(255, 255, 255, 0.18);
   color: #fff;
 }
 
 .ben-btn-sm {
   padding: 8px 12px;
   font-size: 12px;
-  border-radius: 10px;
+  border-radius: 11px;
 }
 
 /* ============================================================================
-   PANTALLA INICIAL: INICIO DE SESIÓN / REGISTRO
+   PANTALLA INICIAL: INICIO DE SESIÓN (PRIMERO) & CREAR CUENTA
    ============================================================================ */
 
 .ben-auth-hero {
@@ -236,69 +382,94 @@ body {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 8px;
+  gap: 9px;
+  animation: benPopIn 460ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .ben-auth-hero h1 {
   margin: 0;
   font-family: 'Cormorant Garamond', Georgia, serif;
-  font-size: 32px;
-  line-height: 1.05;
-  color: var(--ben-primary-deep);
+  font-size: 36px;
+  line-height: 1.02;
+  background: linear-gradient(120deg, #5a1237 0%, #c22f74 48%, #c98531 100%);
+  background-size: 200% auto;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  animation: benShimmerSweep 6s linear infinite;
 }
 
 .ben-auth-hero p {
   margin: 0;
-  font-size: 13px;
-  line-height: 1.45;
+  font-size: 13.5px;
+  line-height: 1.48;
   color: var(--ben-muted);
-  max-width: 340px;
+  max-width: 360px;
 }
 
 .ben-auth-perks {
   display: grid;
   grid-template-columns: repeat(3, 1fr);
-  gap: 8px;
+  gap: 9px;
+  margin-top: 2px;
 }
 
 .ben-perk-chip {
-  background: rgba(255, 255, 255, 0.85);
-  border: 1px solid var(--ben-border);
-  border-radius: 14px;
-  padding: 10px 8px;
+  background: linear-gradient(160deg, rgba(255, 255, 255, 0.96) 0%, rgba(255, 232, 243, 0.9) 100%);
+  border: 1.5px solid rgba(194, 47, 116, 0.22);
+  border-radius: 16px;
+  padding: 11px 8px;
   text-align: center;
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 3px;
+  box-shadow: 0 10px 22px rgba(155, 34, 93, 0.1);
+  animation: benChipFloat 3.4s ease-in-out infinite;
+}
+
+.ben-perk-2 {
+  animation-delay: -1.1s;
+  background: linear-gradient(160deg, rgba(255, 255, 255, 0.96) 0%, rgba(255, 243, 219, 0.92) 100%);
+  border-color: rgba(224, 167, 68, 0.36);
+}
+
+.ben-perk-3 {
+  animation-delay: -2.2s;
 }
 
 .ben-perk-chip span {
-  font-size: 18px;
+  font-size: 21px;
 }
 
 .ben-perk-chip strong {
-  font-size: 11px;
+  font-size: 11.5px;
   color: var(--ben-primary-deep);
 }
 
 .ben-card {
   background: var(--ben-card);
-  border: 1px solid var(--ben-border);
-  border-radius: 22px;
-  padding: 18px;
+  border: 1.5px solid rgba(194, 47, 116, 0.2);
+  border-radius: 24px;
+  padding: 19px;
   box-shadow: var(--ben-shadow);
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: 15px;
+  backdrop-filter: blur(10px);
+}
+
+.ben-auth-card {
+  animation: benPopIn 560ms cubic-bezier(0.22, 1, 0.36, 1);
+  border: 2px solid rgba(194, 47, 116, 0.22);
 }
 
 .ben-auth-tabs {
   display: grid;
   grid-template-columns: 1fr 1fr;
-  gap: 6px;
-  background: rgba(125, 37, 82, 0.08);
+  gap: 7px;
+  background: rgba(155, 34, 93, 0.09);
   padding: 5px;
-  border-radius: 14px;
+  border-radius: 16px;
 }
 
 .ben-auth-tab {
@@ -306,24 +477,29 @@ body {
   background: transparent;
   color: var(--ben-muted);
   font-family: inherit;
-  font-size: 13px;
-  font-weight: 700;
-  padding: 10px 8px;
-  border-radius: 10px;
+  font-size: 13.5px;
+  font-weight: 800;
+  padding: 11px 8px;
+  border-radius: 12px;
   cursor: pointer;
-  transition: all 160ms ease;
+  transition: all 200ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .ben-auth-tab.active {
-  background: #fff;
-  color: var(--ben-primary-deep);
-  box-shadow: 0 4px 12px rgba(125, 37, 82, 0.12);
+  background: linear-gradient(135deg, #c22f74 0%, #8b1c52 60%, #c88930 100%);
+  color: #ffffff;
+  box-shadow: 0 8px 18px rgba(155, 34, 93, 0.28);
+  transform: translateY(-1px);
 }
 
 .ben-form {
   display: flex;
   flex-direction: column;
   gap: 12px;
+}
+
+.ben-form-anim {
+  animation: benFormFadeSlide 280ms ease-out;
 }
 
 .ben-field {
@@ -340,20 +516,21 @@ body {
 
 .ben-input {
   width: 100%;
-  border: 1.5px solid rgba(125, 37, 82, 0.18);
+  border: 1.5px solid rgba(155, 34, 93, 0.22);
   background: #fff;
   color: var(--ben-text);
-  border-radius: 12px;
-  padding: 11px 13px;
+  border-radius: 13px;
+  padding: 11.5px 13px;
   font-family: inherit;
   font-size: 14.5px;
   outline: none;
-  transition: border-color 140ms ease, box-shadow 140ms ease;
+  transition: border-color 150ms ease, box-shadow 150ms ease, transform 150ms ease;
 }
 
 .ben-input:focus {
-  border-color: var(--ben-primary);
-  box-shadow: 0 0 0 3px rgba(125, 37, 82, 0.12);
+  border-color: var(--ben-primary-bright);
+  box-shadow: 0 0 0 4px rgba(194, 47, 116, 0.14);
+  transform: translateY(-1px);
 }
 
 .ben-hint {
@@ -368,6 +545,7 @@ body {
   font-size: 12.5px;
   font-weight: 600;
   line-height: 1.4;
+  animation: benFormFadeSlide 200ms ease-out;
 }
 
 .ben-inline-alert.error {
@@ -389,7 +567,7 @@ body {
 }
 
 /* ============================================================================
-   PANEL DE CLIENTA (TARJETA VIP, BENEFICIOS Y VISITAS)
+   PANEL DE CLIENTA (TARJETA VIP HOLOGRÁFICA, BENEFICIOS Y VISITAS)
    ============================================================================ */
 
 .ben-topbar {
@@ -406,39 +584,54 @@ body {
 }
 
 .ben-brand-mini img {
-  width: 38px;
-  height: 38px;
+  width: 40px;
+  height: 40px;
   border-radius: 50%;
   object-fit: contain;
   background: #fff;
-  border: 1.5px solid rgba(212, 163, 74, 0.55);
+  border: 2px solid rgba(224, 167, 68, 0.72);
+  box-shadow: 0 6px 14px rgba(155, 34, 93, 0.16);
 }
 
 .ben-brand-mini strong {
   display: block;
   font-family: 'Cormorant Garamond', Georgia, serif;
-  font-size: 20px;
+  font-size: 21px;
   line-height: 1;
   color: var(--ben-primary-deep);
 }
 
 .ben-brand-mini span {
   font-size: 11px;
-  color: var(--ben-muted);
+  font-weight: 700;
+  color: var(--ben-primary);
 }
 
 .ben-vip-card {
   position: relative;
   overflow: hidden;
-  border-radius: 22px;
-  padding: 20px;
+  border-radius: 24px;
+  padding: 21px;
   color: #fffaf2;
-  background: linear-gradient(135deg, #27121e 0%, #5e193d 55%, #8a5b2b 100%);
-  border: 1.5px solid rgba(244, 211, 139, 0.55);
-  box-shadow: 0 18px 36px rgba(94, 25, 61, 0.28);
+  background: linear-gradient(135deg, #431029 0%, #8e2157 48%, #c9883a 100%);
+  border: 1.5px solid rgba(255, 235, 194, 0.65);
+  box-shadow: 0 20px 40px rgba(142, 33, 87, 0.34);
   display: flex;
   flex-direction: column;
   gap: 14px;
+  animation: benPopIn 460ms ease-out;
+}
+
+.ben-vip-card::before {
+  content: '';
+  position: absolute;
+  top: -50%;
+  left: -40%;
+  width: 60%;
+  height: 220%;
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.22), transparent);
+  animation: benCardHolo 5.2s ease-in-out infinite;
+  pointer-events: none;
 }
 
 .ben-vip-card::after {
@@ -449,7 +642,7 @@ body {
   width: 220px;
   height: 220px;
   border-radius: 50%;
-  background: radial-gradient(circle, rgba(244, 211, 139, 0.28) 0%, transparent 70%);
+  background: radial-gradient(circle, rgba(255, 235, 194, 0.32) 0%, transparent 70%);
   pointer-events: none;
 }
 
@@ -461,7 +654,7 @@ body {
 }
 
 .ben-vip-kicker {
-  font-size: 10px;
+  font-size: 10.5px;
   font-weight: 800;
   letter-spacing: 0.16em;
   text-transform: uppercase;
@@ -469,20 +662,20 @@ body {
 }
 
 .ben-vip-badge {
-  background: rgba(244, 211, 139, 0.18);
-  border: 1px solid rgba(244, 211, 139, 0.45);
-  color: #ffe9b8;
+  background: rgba(255, 235, 194, 0.22);
+  border: 1px solid rgba(255, 235, 194, 0.55);
+  color: #fff2cf;
   border-radius: 999px;
-  padding: 3px 10px;
+  padding: 4px 11px;
   font-size: 11px;
-  font-weight: 700;
+  font-weight: 800;
 }
 
 .ben-vip-name {
   margin: 0;
   font-family: 'Cormorant Garamond', Georgia, serif;
-  font-size: 28px;
-  line-height: 1.1;
+  font-size: 29px;
+  line-height: 1.08;
   color: #fff;
 }
 
@@ -490,14 +683,14 @@ body {
   display: flex;
   gap: 14px;
   flex-wrap: wrap;
-  font-size: 12px;
-  color: rgba(255, 250, 242, 0.85);
+  font-size: 12.5px;
+  color: rgba(255, 250, 242, 0.9);
 }
 
 .ben-progress-wrap {
-  background: rgba(255, 255, 255, 0.1);
-  border-radius: 14px;
-  padding: 11px 13px;
+  background: rgba(255, 255, 255, 0.12);
+  border-radius: 15px;
+  padding: 12px 13px;
   display: flex;
   flex-direction: column;
   gap: 6px;
@@ -511,42 +704,45 @@ body {
 }
 
 .ben-progress-bar {
-  height: 8px;
+  height: 9px;
   border-radius: 999px;
-  background: rgba(255, 255, 255, 0.18);
+  background: rgba(255, 255, 255, 0.2);
   overflow: hidden;
 }
 
 .ben-progress-fill {
   height: 100%;
   border-radius: 999px;
-  background: linear-gradient(90deg, #f7e3b5 0%, #eab354 100%);
-  transition: width 350ms ease;
+  background: linear-gradient(90deg, #ffefc7 0%, #f5b947 100%);
+  transition: width 450ms cubic-bezier(0.22, 1, 0.36, 1);
+  animation: benProgressGlow 2.4s ease-in-out infinite;
 }
 
 .ben-nav-pills {
   display: grid;
   grid-template-columns: repeat(3, 1fr);
-  gap: 6px;
+  gap: 7px;
 }
 
 .ben-nav-pill {
-  border: 1px solid var(--ben-border);
-  background: rgba(255, 255, 255, 0.85);
+  border: 1.5px solid var(--ben-border);
+  background: rgba(255, 255, 255, 0.9);
   color: var(--ben-muted);
-  border-radius: 13px;
-  padding: 9px 6px;
+  border-radius: 14px;
+  padding: 10px 6px;
   font-family: inherit;
-  font-size: 12px;
-  font-weight: 700;
+  font-size: 12.5px;
+  font-weight: 800;
   cursor: pointer;
+  transition: all 180ms ease;
 }
 
 .ben-nav-pill.active {
-  background: var(--ben-primary);
-  border-color: var(--ben-primary);
+  background: linear-gradient(135deg, #c22f74 0%, #8f1d55 100%);
+  border-color: transparent;
   color: #fff;
-  box-shadow: 0 8px 18px rgba(125, 37, 82, 0.2);
+  box-shadow: 0 10px 20px rgba(155, 34, 93, 0.26);
+  transform: translateY(-1px);
 }
 
 .ben-section-title {
@@ -569,11 +765,12 @@ body {
 .ben-item-card {
   background: #fff;
   border: 1px solid var(--ben-border);
-  border-radius: 15px;
-  padding: 12px 13px;
+  border-radius: 16px;
+  padding: 13px 14px;
   display: flex;
   flex-direction: column;
   gap: 5px;
+  box-shadow: 0 6px 16px rgba(155, 34, 93, 0.05);
 }
 
 .ben-item-top {
@@ -591,47 +788,48 @@ body {
 .ben-tag {
   font-size: 10.5px;
   font-weight: 700;
-  padding: 3px 8px;
+  padding: 3px 9px;
   border-radius: 999px;
-  background: rgba(125, 37, 82, 0.1);
+  background: rgba(155, 34, 93, 0.12);
   color: var(--ben-primary);
 }
 
 .ben-tag.is-green {
-  background: rgba(22, 163, 74, 0.12);
+  background: rgba(22, 163, 74, 0.14);
   color: #15803d;
 }
 
 .ben-tag.is-gold {
-  background: rgba(217, 119, 6, 0.14);
+  background: rgba(217, 119, 6, 0.16);
   color: #b45309;
 }
 
 .ben-item-meta {
   font-size: 12px;
   color: var(--ben-muted);
-  line-height: 1.45;
+  line-height: 1.48;
 }
 
 .ben-milestones-grid {
   display: grid;
   grid-template-columns: 1fr 1fr;
-  gap: 8px;
+  gap: 9px;
 }
 
 .ben-milestone {
-  background: #fff;
-  border: 1px solid var(--ben-border);
-  border-radius: 14px;
-  padding: 10px;
+  background: linear-gradient(160deg, #fff 0%, #fff7fb 100%);
+  border: 1.5px solid var(--ben-border);
+  border-radius: 15px;
+  padding: 11px;
   display: flex;
   flex-direction: column;
   gap: 3px;
 }
 
 .ben-milestone.is-unlocked {
-  border-color: rgba(22, 163, 74, 0.45);
-  background: rgba(22, 163, 74, 0.05);
+  border-color: rgba(22, 163, 74, 0.5);
+  background: linear-gradient(160deg, #f0fdf4 0%, #fffbeb 100%);
+  box-shadow: 0 8px 18px rgba(22, 163, 74, 0.12);
 }
 
 .ben-milestone strong {
@@ -661,11 +859,12 @@ body {
   background: #23151e;
   color: #fff;
   padding: 11px 15px;
-  border-radius: 13px;
+  border-radius: 14px;
   font-size: 13px;
   font-weight: 600;
   box-shadow: 0 14px 30px rgba(0, 0, 0, 0.24);
   text-align: center;
+  animation: benPopIn 220ms ease-out;
 }
 
 .ben-toast.success {
@@ -692,12 +891,13 @@ body {
 .ben-modal-sheet {
   width: min(480px, 100%);
   background: #fff;
-  border-radius: 22px;
+  border-radius: 24px;
   padding: 20px;
   display: flex;
   flex-direction: column;
   gap: 12px;
   box-shadow: 0 24px 50px rgba(0, 0, 0, 0.28);
+  animation: benPopIn 240ms ease-out;
 }
 
 .ben-modal-sheet h3 {

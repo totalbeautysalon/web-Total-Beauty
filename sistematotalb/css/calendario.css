@@ -1182,3 +1182,116 @@ body {
   border-radius: 14px;
   box-shadow: 0 20px 60px rgba(0, 0, 0, 0.65);
 }
+
+.cal-choice-grid {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 10px;
+}
+
+.cal-choice-btn {
+  width: 100%;
+  text-align: left;
+  border: 1.5px solid var(--cal-border);
+  background: #ffffff;
+  border-radius: 16px;
+  padding: 14px 16px;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  transition: transform 140ms ease, border-color 140ms ease, box-shadow 140ms ease;
+}
+
+.cal-choice-btn:hover {
+  transform: translateY(-1px);
+  border-color: var(--cal-wine);
+  box-shadow: 0 10px 22px rgba(125, 37, 82, 0.1);
+}
+
+.cal-choice-btn.is-apartado {
+  background: linear-gradient(135deg, #fff9fc 0%, #fdf2f7 100%);
+  border-color: rgba(125, 37, 82, 0.35);
+}
+
+.cal-choice-btn.is-sin-apartado {
+  background: linear-gradient(135deg, #fffbeb 0%, #fef3c7 100%);
+  border-color: rgba(217, 119, 6, 0.42);
+}
+
+.cal-choice-btn strong {
+  display: block;
+  font-size: 15px;
+  color: var(--cal-text);
+}
+
+.cal-choice-btn span {
+  display: block;
+  font-size: 12px;
+  color: var(--cal-muted);
+  margin-top: 2px;
+  line-height: 1.4;
+}
+
+.cal-time-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 6px;
+  max-height: 112px;
+  overflow-y: auto;
+}
+
+.cal-time-pill {
+  border: 1px solid var(--cal-border);
+  background: #fbf9f6;
+  color: var(--cal-text);
+  border-radius: 999px;
+  padding: 5px 10px;
+  font-size: 11.5px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.cal-time-pill.active {
+  background: var(--cal-wine);
+  border-color: var(--cal-wine);
+  color: #ffffff;
+}
+
+.cal-time-pill.is-displace {
+  border-color: #d97706;
+  background: #fffbeb;
+  color: #92400e;
+}
+
+.cal-draft-list {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  margin-bottom: 12px;
+}
+
+.cal-draft-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 9px 11px;
+  border-radius: 12px;
+  background: #fbf9f6;
+  border: 1px solid var(--cal-border);
+  font-size: 12px;
+}
+
+.cal-draft-item strong {
+  display: block;
+  font-size: 12.5px;
+  color: var(--cal-text);
+}
+
+.cal-draft-item span {
+  color: var(--cal-muted);
+  font-size: 11.5px;
+}
