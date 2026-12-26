@@ -965,7 +965,7 @@
           // 1) Búsqueda directa por ID o índice rápido por folio (evita descargar fotos pesadas en móvil)
           for (const key of searchCols) {
             const colRef = db.collection('kubo_collections').doc(key).collection('items');
-            if (targetId && (!hasColParam || key === preferredCol || !cleanTargetFolio)) {
+            if (targetId) {
               try {
                 let snap;
                 try {

@@ -75,7 +75,7 @@
           </button>
           <div class="topbar-title-group">
             <h1>Generador de Cupones</h1>
-            <p>Crea códigos únicos de hasta 6 caracteres (mayúsculas y números) con vigencia de 90 días para canje en Punto de Venta.</p>
+            <p>Elige un cupón rápido o escríbelo manualmente, revisa su vista previa y compártelo al instante con la clienta.</p>
           </div>
         </div>
         <div class="topbar-meta">
@@ -91,56 +91,114 @@
 
       <main class="workspace-content cup-workspace">
         <div class="cup-top-grid">
-          <!-- Izquierda: Formulario de generación -->
+          <!-- Izquierda: Formulario intuitivo paso a paso -->
           <form class="card cup-form-card" id="form-generate-coupon" novalidate>
             <div class="ticket-header">
-              <h2>Nuevo Cupón Promocional</h2>
-              <span class="badge badge-station">Vigencia 90 días</span>
+              <h2>Crear Nuevo Cupón</h2>
+              <span class="badge badge-station" id="cup-validity-badge">Vigencia 90 días</span>
             </div>
 
             <div class="cup-form-body">
-              <div class="form-group">
-                <label class="form-label" for="cup-type">¿Para qué es el cupón? *</label>
+              <div>
+                <div class="cup-step-heading">
+                  <span class="cup-step-num">1</span>
+                  <label class="form-label" for="cup-type" style="margin:0;">¿Para qué es el cupón? *</label>
+                </div>
+
+                <div class="cup-preset-pills" id="cup-preset-pills" role="group" aria-label="Opciones rápidas de cupón">
+                  <button type="button" class="cup-preset-pill active" data-cup-preset="uso_imagen_pestanas">
+                    <strong>📸 Uso de imagen</strong>
+                    <span>10% OFF Pestañas · 90 días</span>
+                  </button>
+                  <button type="button" class="cup-preset-pill" data-cup-preset="comentario_google_maps">
+                    <strong>⭐ Google Maps</strong>
+                    <span>10% OFF · 15 días</span>
+                  </button>
+                  <button type="button" class="cup-preset-pill" data-cup-preset="manual">
+                    <strong>✏️ Manual</strong>
+                    <span>Escribir motivo</span>
+                  </button>
+                </div>
+
                 <select class="form-control" id="cup-type">
-                  <option value="uso_imagen_pestanas">Uso de imagen — 10% OFF en cualquier servicio de pestañas</option>
+                  <option value="uso_imagen_pestanas">Uso de imagen — 10% OFF en cualquier servicio de pestañas (90 días)</option>
+                  <option value="comentario_google_maps">Comentario Google Maps — 10% OFF en cualquier servicio (15 días)</option>
+                  <option value="manual">Escribir manualmente (personalizado)</option>
                 </select>
-                <span class="cup-field-help">Al aplicarlo en Punto de Venta descontará automáticamente el 10% en servicios de pestañas.</span>
+                <span class="cup-field-help" id="cup-type-help">Al aplicarlo en Punto de Venta descontará automáticamente el 10% en servicios de pestañas · Vigencia de 90 días.</span>
               </div>
 
-              <div class="form-group">
-                <label class="form-label" for="cup-client-name">Nombre completo de la clienta *</label>
-                <input type="text" class="form-control" id="cup-client-name" placeholder="Ej. Ana Sofía Martínez López" required autocomplete="off" />
+              <div class="cup-manual-box" id="cup-manual-box" hidden>
+                <div class="form-group" style="margin:0;">
+                  <label class="form-label" for="cup-custom-reason">Escribe el motivo del cupón *</label>
+                  <input type="text" class="form-control" id="cup-custom-reason" placeholder="Ej. Cumpleaños, Recomendación, Disculpa, Promoción especial..." autocomplete="off" />
+                </div>
+                <div class="cup-manual-grid">
+                  <div class="form-group" style="margin:0;">
+                    <label class="form-label" for="cup-custom-discount">% OFF *</label>
+                    <input type="number" class="form-control tabular" id="cup-custom-discount" min="1" max="100" value="10" />
+                  </div>
+                  <div class="form-group" style="margin:0;">
+                    <label class="form-label" for="cup-custom-scope">Aplica en *</label>
+                    <select class="form-control" id="cup-custom-scope">
+                      <option value="percent_all">Cualquier servicio</option>
+                      <option value="percent_lashes">Solo pestañas</option>
+                      <option value="percent_lifting">Solo lifting</option>
+                      <option value="percent_acrylic">Solo uñas acrílicas</option>
+                    </select>
+                  </div>
+                  <div class="form-group" style="margin:0;">
+                    <label class="form-label" for="cup-custom-days">Días *</label>
+                    <input type="number" class="form-control tabular" id="cup-custom-days" min="1" max="365" value="30" />
+                  </div>
+                </div>
               </div>
 
-              <div class="cup-dates-row">
-                <div class="form-group">
-                  <label class="form-label" for="cup-issue-date">Fecha de emisión *</label>
-                  <input type="date" class="form-control tabular" id="cup-issue-date" required />
+              <div>
+                <div class="cup-step-heading">
+                  <span class="cup-step-num">2</span>
+                  <span>Datos de la clienta</span>
                 </div>
                 <div class="form-group">
-                  <label class="form-label" for="cup-expiry-date">Fecha de vigencia (90 días)</label>
-                  <input type="date" class="form-control tabular" id="cup-expiry-date" readonly />
+                  <label class="form-label" for="cup-client-name">Nombre completo de la clienta *</label>
+                  <input type="text" class="form-control" id="cup-client-name" placeholder="Ej. Ana Sofía Martínez López" required autocomplete="off" />
+                </div>
+                <div class="form-group" style="margin-bottom:0;">
+                  <label class="form-label" for="cup-client-phone">WhatsApp de la clienta (opcional)</label>
+                  <input type="tel" class="form-control tabular" id="cup-client-phone" placeholder="Ej. 3312345678 (para envío directo)" autocomplete="off" />
+                </div>
+              </div>
+
+              <div>
+                <div class="cup-step-heading">
+                  <span class="cup-step-num">3</span>
+                  <span>Emisión y vigencia</span>
+                </div>
+                <div class="cup-dates-row">
+                  <div class="form-group" style="margin:0;">
+                    <label class="form-label" for="cup-issue-date">Fecha de emisión *</label>
+                    <input type="date" class="form-control tabular" id="cup-issue-date" required />
+                  </div>
+                  <div class="form-group" style="margin:0;">
+                    <label class="form-label" for="cup-expiry-date" id="cup-expiry-label">Fecha de vigencia (90 días)</label>
+                    <input type="date" class="form-control tabular" id="cup-expiry-date" readonly />
+                  </div>
                 </div>
               </div>
 
               <button type="submit" class="btn btn-primary" id="btn-generate-coupon" style="width: 100%; padding: 12px;">
-                Generar Cupón
+                🎟️ Generar Cupón
               </button>
             </div>
           </form>
 
-          <!-- Derecha: Tarjeta / Voucher del cupón recién generado -->
-          <section class="card cup-preview-card" aria-label="Cupón generado">
+          <!-- Derecha: Vista previa en vivo y cupón generado -->
+          <section class="card cup-preview-card" aria-label="Vista previa del cupón">
             <div class="ticket-header">
-              <h2>Código de Canje Generado</h2>
-              <span class="badge badge-neutral">6 caracteres máx.</span>
+              <h2>Vista Previa para la Clienta</h2>
+              <span class="badge badge-neutral" id="cup-preview-status-badge">Borrador en vivo</span>
             </div>
-            <div class="cup-preview-body" id="cup-result-container">
-              <div class="cup-empty-voucher">
-                <strong>Aquí aparecerá tu cupón</strong>
-                <p>Llena los datos a la izquierda y presiona <strong>Generar Cupón</strong> para crear un código único irrepetible de letras mayúsculas y números.</p>
-              </div>
-            </div>
+            <div class="cup-preview-body" id="cup-result-container"></div>
           </section>
         </div>
 

@@ -1375,34 +1375,50 @@
 
   function getCouponRuleMeta(coupon) {
     if (!coupon) return null;
-    if (coupon.discountType === 'percent_lashes' || coupon.couponType === 'uso_imagen_pestanas') {
+    if (coupon.discountType === 'percent_all' || coupon.couponType === 'comentario_google_maps') {
+      const pct = Number(coupon.discountPercent || 10);
+      const reasonTitle = coupon.reasonTitle || coupon.shortTitle || (coupon.couponType === 'comentario_google_maps' ? 'Comentario Google Maps' : 'Cupón promocional');
       return {
         isPercentDiscount: true,
-        pct: Number(coupon.discountPercent || 10),
-        label: `${Number(coupon.discountPercent || 10)}% OFF Pestañas`,
-        sub: 'Uso de imagen · Descuento aplicado',
-        emptyHint: `El cupón ${coupon.code} aplica ${Number(coupon.discountPercent || 10)}% OFF en servicios de pestañas. Agrega un servicio de pestañas al ticket.`,
+        pct,
+        label: `${pct}% OFF · ${reasonTitle}`,
+        sub: `${reasonTitle} · Descuento aplicado`,
+        emptyHint: `El cupón ${coupon.code} aplica ${pct}% OFF en cualquier servicio. Agrega al menos un servicio al ticket.`,
+        matcher: () => true,
+      };
+    }
+    if (coupon.discountType === 'percent_lashes' || coupon.couponType === 'uso_imagen_pestanas') {
+      const pct = Number(coupon.discountPercent || 10);
+      const reasonTitle = coupon.reasonTitle || coupon.shortTitle || 'Uso de imagen';
+      return {
+        isPercentDiscount: true,
+        pct,
+        label: `${pct}% OFF Pestañas`,
+        sub: `${reasonTitle} · Descuento aplicado`,
+        emptyHint: `El cupón ${coupon.code} aplica ${pct}% OFF en servicios de pestañas. Agrega un servicio de pestañas al ticket.`,
         matcher: isLashesServiceItem,
       };
     }
-    if (coupon.couponType === 'milestone_28_lifting80' || coupon.targetKind === 'lifting') {
+    if (coupon.couponType === 'milestone_28_lifting80' || coupon.discountType === 'percent_lifting' || coupon.targetKind === 'lifting') {
       const pct = Number(coupon.discountPercent || 80);
+      const isManualLifting = coupon.discountType === 'percent_lifting' && coupon.couponType !== 'milestone_28_lifting80';
       return {
         isPercentDiscount: true,
         pct,
         label: `Lifting de Pestañas · ${pct}% OFF`,
-        sub: 'Recompensa por 28 visitas · Descuento aplicado',
+        sub: isManualLifting ? `${coupon.reasonTitle || 'Cupón promocional'} · Descuento aplicado` : 'Recompensa por 28 visitas · Descuento aplicado',
         emptyHint: `El cupón ${coupon.code} aplica ${pct}% OFF en Lifting de pestañas. Agrega el servicio de Lifting al ticket.`,
         matcher: isLiftingServiceItem,
       };
     }
-    if (coupon.couponType === 'milestone_35_acrilicas80' || coupon.targetKind === 'acrylic_nails') {
+    if (coupon.couponType === 'milestone_35_acrilicas80' || coupon.discountType === 'percent_acrylic' || coupon.targetKind === 'acrylic_nails') {
       const pct = Number(coupon.discountPercent || 80);
+      const isManualAcrylic = coupon.discountType === 'percent_acrylic' && coupon.couponType !== 'milestone_35_acrilicas80';
       return {
         isPercentDiscount: true,
         pct,
         label: `Uñas Acrílicas · ${pct}% OFF`,
-        sub: 'Recompensa por 35 visitas · Descuento aplicado',
+        sub: isManualAcrylic ? `${coupon.reasonTitle || 'Cupón promocional'} · Descuento aplicado` : 'Recompensa por 35 visitas · Descuento aplicado',
         emptyHint: `El cupón ${coupon.code} aplica ${pct}% OFF en Uñas acrílicas. Agrega un servicio de Uñas acrílicas al ticket.`,
         matcher: isAcrylicNailsServiceItem,
       };
@@ -1731,9 +1747,10 @@
     const todayKey = getLocalDateKey(new Date());
     if (coupon.expiryDateKey && todayKey > coupon.expiryDateKey) {
       state.appliedCoupon = null;
+      const daysTxt = coupon.validityDays ? ` de ${escapeHtml(String(coupon.validityDays))} días` : '';
       renderCouponFeedback(
         'invalid',
-        `<span>Cupón vencido: la vigencia de 90 días terminó el <strong>${escapeHtml(coupon.expiryDateKey)}</strong>.</span>`
+        `<span>Cupón vencido: la vigencia${daysTxt} terminó el <strong>${escapeHtml(coupon.expiryDateKey)}</strong>.</span>`
       );
       renderTicket();
       return;
@@ -3265,7 +3282,7 @@
 
   function buildClientRefPhotoUrl(apartado, itemIdx = 0) {
     if (!apartado) return `${resolvePublicPageRootUrl()}ref-foto.html`;
-    const docId = String(apartado._docId || apartado.id || '');
+    const docId = String(apartado.id || apartado._docId || '');
     const clientFolio = getApartadoClientFolio(apartado);
     const qs = new URLSearchParams({
       c: 'a',
@@ -5541,18 +5558,19 @@
     }));
 
     saveState();
-    await flushApartadoSyncNow(newApartado);
+    const aptSyncedOk = await flushApartadoSyncNow(newApartado, { maxAttempts: 8 });
     if (window.TBPageState) window.TBPageState.saveAllInputs();
 
     updateSidebarStats();
     renderApartadosView();
+    const baseCreatedMsg = displacedList.length > 0
+      ? `Apartado ${formatApartadoFolio(newApartado.folio)} agendado. Se sustituyó ${displacedList.length} cita(s) sin apartado; envía su ticket y toca Siguiente para avisar.`
+      : isWithoutApartado
+        ? `Cita sin apartado ${formatApartadoFolio(newApartado.folio)} agendada.`
+        : `Apartado ${formatApartadoFolio(newApartado.folio)} agendado exitosamente.`;
     await dispatchApartadoTicketComprobante(
       newApartado,
-      displacedList.length > 0
-        ? `Apartado ${formatApartadoFolio(newApartado.folio)} agendado. Se sustituyó ${displacedList.length} cita(s) sin apartado; envía su ticket y toca Siguiente para avisar.`
-        : isWithoutApartado
-          ? `Cita sin apartado ${formatApartadoFolio(newApartado.folio)} agendada.`
-          : `Apartado ${formatApartadoFolio(newApartado.folio)} agendado exitosamente.`,
+      aptSyncedOk ? baseCreatedMsg : `${baseCreatedMsg} (Forzando subida a Firebase en segundo plano...)`,
       { keepDisplacedQueue: displacedList.length > 0 }
     );
   }
@@ -5658,6 +5676,14 @@
         },
       ],
     });
+  }
+
+  function apartadoHasAnyPhoto(apt) {
+    if (!apt || typeof apt !== 'object') return false;
+    if (String(apt.referenceImage || '').trim() || String(apt.currentStateImage || '').trim()) return true;
+    return Array.isArray(apt.items) && apt.items.some(
+      (it) => it && (String(it.referenceImage || '').trim() || String(it.currentStateImage || '').trim())
+    );
   }
 
   function renderApartadosTable() {
@@ -5814,11 +5840,7 @@
         }
 
         const isArrivedApt = Boolean(apt.arrived || apt.status === 'arrived');
-        const hasAnyPhoto = Boolean(
-          apt.referenceImage ||
-          apt.currentStateImage ||
-          (Array.isArray(apt.items) && apt.items.some((it) => it && (it.referenceImage || it.currentStateImage)))
-        );
+        const hasAnyPhoto = apartadoHasAnyPhoto(apt);
         const directWaUrl = buildApartadoDirectChatWaUrl(apt);
         const canRescheduleOrCancel = apt.status !== 'completed' && !isArrivedApt;
 
@@ -5855,6 +5877,11 @@
                     : ''
                 }
                 <button type="button" class="btn-edit-ghost" data-photo-apt="${escapeHtml(apt.id)}">${hasAnyPhoto ? '🖼️ Ver Imagen' : '📷 Subir Imagen'}</button>
+                ${
+                  apt.status !== 'completed' && !hasAnyPhoto
+                    ? `<button type="button" class="btn-edit-ghost" data-refresh-photo-link="${escapeHtml(apt.id)}" title="Genera un nuevo folio y sincroniza el enlace para subir fotos">🔄 Actualizar Enlace</button>`
+                    : ''
+                }
                 ${
                   canRescheduleOrCancel
                     ? `<button type="button" class="btn-edit-ghost" data-resched-apt="${escapeHtml(apt.id)}">📅 Reagendar</button>`
@@ -6604,7 +6631,7 @@
     });
   }
 
-  async function flushApartadoSyncNow(priorityApt = null) {
+  async function flushApartadoSyncNow(priorityApt = null, options = {}) {
     if (typeof BroadcastChannel !== 'undefined') {
       try {
         const bc = new BroadcastChannel('tb_kubo_live');
@@ -6615,22 +6642,38 @@
     }
     if (!window.TBFirebaseSync) return false;
     try {
-      const ops = [];
-      if (priorityApt && typeof window.TBFirebaseSync.upsertArrayItem === 'function') {
+      let upsertOk = true;
+      if (priorityApt) {
         const idx = Array.isArray(state.apartados)
           ? Math.max(0, state.apartados.findIndex((a) => a && a.id === priorityApt.id))
           : 0;
-        ops.push(window.TBFirebaseSync.upsertArrayItem(STORAGE_KEYS.apartados, priorityApt, idx).catch(() => false));
+        if (typeof window.TBFirebaseSync.forceUpsertArrayItem === 'function') {
+          const forceRes = await window.TBFirebaseSync
+            .forceUpsertArrayItem(STORAGE_KEYS.apartados, priorityApt, idx, {
+              maxAttempts: options.maxAttempts || 10,
+              retryDelayMs: options.retryDelayMs,
+              verifyServer: true,
+            })
+            .catch(() => ({ ok: false }));
+          upsertOk = Boolean(forceRes && forceRes.ok);
+        } else if (typeof window.TBFirebaseSync.upsertArrayItem === 'function') {
+          upsertOk = await Promise.race([
+            window.TBFirebaseSync.upsertArrayItem(STORAGE_KEYS.apartados, priorityApt, idx).catch(() => false),
+            new Promise((resolve) => setTimeout(() => resolve(false), 12000)),
+          ]);
+        }
       }
       if (typeof window.TBFirebaseSync.flushNow === 'function') {
-        ops.push(window.TBFirebaseSync.flushNow().catch(() => false));
+        const flushPromise = window.TBFirebaseSync.flushNow().catch(() => false);
+        if (!priorityApt) {
+          const flushOk = await Promise.race([
+            flushPromise,
+            new Promise((resolve) => setTimeout(() => resolve(false), 6000)),
+          ]);
+          return Boolean(flushOk);
+        }
       }
-      if (ops.length === 0) return false;
-      await Promise.race([
-        Promise.all(ops),
-        new Promise((resolve) => setTimeout(resolve, 3500)),
-      ]);
-      return true;
+      return Boolean(upsertOk);
     } catch {
       return false;
     }
@@ -6910,6 +6953,75 @@
     });
   }
 
+  async function refreshApartadoPhotoUploadLink(apartadoId, options = {}) {
+    const apt = state.apartados.find((a) => a.id === apartadoId);
+    if (!apt) return { ok: false };
+    if (apartadoHasAnyPhoto(apt)) {
+      if (!options.silentToast) {
+        showToast('Esta cita ya tiene imagen cargada.', 'info');
+      }
+      if (options.reopenModal) openApartadoImageModal(apt.id);
+      return { ok: false, hasPhoto: true, apartado: apt };
+    }
+    if (!apt.id) {
+      apt.id = generateId('apt');
+    }
+    const nextFolio = generateFiveCharClientFolio(state.apartados);
+    apt.clientFolio = nextFolio;
+    apt.updatedAt = new Date().toISOString();
+    saveState();
+    const syncedOk = await flushApartadoSyncNow(apt, {
+      maxAttempts: options.maxAttempts || 10,
+      retryDelayMs: options.retryDelayMs,
+    });
+    const newUrl = buildClientRefPhotoUrl(apt, 0);
+    renderAll();
+
+    try {
+      if (typeof navigator !== 'undefined' && navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+        await navigator.clipboard.writeText(newUrl);
+      }
+    } catch {
+      // Ignore clipboard errors in non-HTTPS contexts
+    }
+
+    if (!options.silentToast) {
+      if (syncedOk) {
+        showToast(`✅ Enlace actualizado (Folio ${nextFolio}) y verificado en Firebase.`, 'success');
+      } else {
+        showToast(`⚠️ Folio ${nextFolio} en cola forzando subida a Firebase automáticamente hasta completarse.`, 'error', 5200);
+      }
+    }
+    if (options.reopenModal) {
+      openApartadoImageModal(apt.id);
+    }
+    return { ok: syncedOk, synced: syncedOk, folio: nextFolio, url: newUrl, apartado: apt };
+  }
+
+  function buildApartadoPhotoLinkWaUrl(apartado) {
+    if (!apartado) return '';
+    const waNumber = normalizeWhatsappNumber(apartado.phone);
+    const sorted = [...(apartado.items || [])].sort((a, b) => `${a.date} ${a.time}`.localeCompare(`${b.date} ${b.time}`));
+    const first = sorted[0];
+    const fechaTexto = first ? formatReadableDate(first.date) : 'la fecha acordada';
+    const horaTexto = first ? formatTime12hAmPm(first.time) : '';
+    const serviciosDetalle = sorted.map((i) => i.name).filter(Boolean).join(', ') || 'tu servicio';
+    const clientFolio = getApartadoClientFolio(apartado);
+    const refUrl = buildClientRefPhotoUrl(apartado, 0);
+    const policyUrl = buildClientPolicyUrl();
+    const lines = [
+      `Hola ${apartado.client || ''}, te enviamos el enlace actualizado de *Total Beauty* para subir las fotos de tu cita (${serviciosDetalle} · ${fechaTexto}${horaTexto ? ` a las ${horaTexto}` : ''}).`,
+      ``,
+      `*Folio de tu cita:* ${clientFolio}`,
+      `*Sube tus 2 fotos (estado actual y referencia) aquí:*`,
+      refUrl,
+      ``,
+      `*Política de Citas:*`,
+      policyUrl,
+    ];
+    return `https://wa.me/${waNumber}?text=${encodeURIComponent(lines.join('\n'))}`;
+  }
+
   function openApartadoImageModal(apartadoId) {
     const apt = state.apartados.find((a) => a.id === apartadoId);
     if (!apt) return;
@@ -6917,9 +7029,11 @@
       apt.items = [{ name: 'Servicio agendado', stationName: 'Salón', date: getLocalDateKey(new Date()), time: '10:00' }];
     }
     const primaryItem = apt.items[0];
+    const itemWithCur = apt.items.find((it) => it && String(it.currentStateImage || '').trim()) || null;
+    const itemWithRef = apt.items.find((it) => it && String(it.referenceImage || '').trim()) || null;
     const refUrl = buildClientRefPhotoUrl(apt, 0);
-    const curImg = String((primaryItem && primaryItem.currentStateImage) || apt.currentStateImage || '');
-    const refImg = String((primaryItem && primaryItem.referenceImage) || apt.referenceImage || '');
+    const curImg = String((itemWithCur && itemWithCur.currentStateImage) || apt.currentStateImage || '').trim();
+    const refImg = String((itemWithRef && itemWithRef.referenceImage) || apt.referenceImage || '').trim();
     const hasImage = Boolean(curImg || refImg);
     const qrSvgHtml = window.TBQr && typeof window.TBQr.toSvg === 'function' ? window.TBQr.toSvg(refUrl) : '';
     const deleteWords = ['SALON', 'BELLEZA', 'AGENDA', 'COLOR', 'ESTILO', 'CITA', 'BRILLO', 'KUBO'];
@@ -6949,10 +7063,16 @@
             : `<div style="padding:12px; border-radius:12px; background:#faf7f5; border:1px solid #e7d7d9; text-align:center; margin-bottom:12px;">
                 <div style="font-size:12.5px; font-weight:700; color:#6b2139; margin-bottom:8px;">Escanea este QR con el teléfono para subir foto o usa la carga directa</div>
                 ${qrSvgHtml ? `<div style="display:inline-block; background:#fff; padding:8px; border-radius:10px; border:1px solid #e5e7eb; max-width:170px;">${qrSvgHtml}</div>` : ''}
-                <div style="font-size:11px; color:var(--text-secondary); word-break:break-all; margin:8px 0;">${escapeHtml(refUrl)}</div>
+                <div style="font-size:11px; color:var(--text-secondary); word-break:break-all; margin:8px 0;" id="pv-ref-url-display">${escapeHtml(refUrl)}</div>
                 <div style="display:flex; gap:8px; justify-content:center; flex-wrap:wrap;">
                   <button type="button" class="btn btn-secondary btn-sm" id="btn-pv-copy-ref-url">📋 Copiar enlace</button>
-                  <a href="${escapeHtml(refUrl)}" target="_blank" rel="noopener" class="btn btn-primary btn-sm" style="text-decoration:none;">📷 Abrir enlace</a>
+                  <button type="button" class="btn btn-secondary btn-sm" id="btn-pv-refresh-ref-url">🔄 Actualizar enlace</button>
+                  <a href="${escapeHtml(refUrl)}" target="_blank" rel="noopener" class="btn btn-primary btn-sm" id="btn-pv-open-ref-url" style="text-decoration:none;">📷 Abrir enlace</a>
+                  ${
+                    normalizeWhatsappNumber(apt.phone)
+                      ? `<button type="button" class="btn btn-secondary btn-sm" id="btn-pv-wa-ref-url" style="color:#15803d; font-weight:700;">💬 Enviar por WA</button>`
+                      : ''
+                  }
                 </div>
               </div>`
         }
@@ -6982,6 +7102,24 @@
         } catch {
           showToast(refUrl, 'info');
         }
+      });
+    }
+
+    const refreshRefBtn = document.getElementById('btn-pv-refresh-ref-url');
+    if (refreshRefBtn) {
+      refreshRefBtn.addEventListener('click', async () => {
+        refreshRefBtn.disabled = true;
+        refreshRefBtn.textContent = 'Actualizando...';
+        await refreshApartadoPhotoUploadLink(apt.id, { reopenModal: true });
+      });
+    }
+
+    const waRefBtn = document.getElementById('btn-pv-wa-ref-url');
+    if (waRefBtn) {
+      waRefBtn.addEventListener('click', async () => {
+        await flushApartadoSyncNow(apt);
+        const waUrl = buildApartadoPhotoLinkWaUrl(apt);
+        if (waUrl) window.open(waUrl, '_blank', 'noopener');
       });
     }
 
@@ -9795,6 +9933,11 @@
       const photoBtn = e.target.closest('[data-photo-apt]');
       if (photoBtn) return openApartadoImageModal(photoBtn.dataset.photoApt);
 
+      const refreshPhotoLinkBtn = e.target.closest('[data-refresh-photo-link]');
+      if (refreshPhotoLinkBtn) {
+        return refreshApartadoPhotoUploadLink(refreshPhotoLinkBtn.dataset.refreshPhotoLink, { reopenModal: true });
+      }
+
       const reschedBtn = e.target.closest('[data-resched-apt]');
       if (reschedBtn) return openApartadoRescheduleModal(reschedBtn.dataset.reschedApt);
 
@@ -10947,6 +11090,14 @@
       setTicketStep(state.ticketStep);
     }
     window.addEventListener('pagehide', persistUiDraft);
+    window.addEventListener('tb:force-upsert-synced', (ev) => {
+      if (ev && ev.detail && ev.detail.key === STORAGE_KEYS.apartados) {
+        showToast('✅ Cita pendiente subida y verificada en Firebase.', 'success');
+      }
+    });
+    if (window.TBFirebaseSync && typeof window.TBFirebaseSync.drainForceUpsertQueue === 'function') {
+      window.TBFirebaseSync.drainForceUpsertQueue().catch(() => {});
+    }
     window.addEventListener('beforeunload', persistUiDraft);
     if (window.TBPageState) setTimeout(() => window.TBPageState.restoreScrolls(), 70);
     syncCashRegisterLockUi();
@@ -10981,6 +11132,8 @@
       getApartadoPrimaryDateTime,
       openApartadoCheckinModal,
       openApartadoImageModal,
+      refreshApartadoPhotoUploadLink,
+      buildApartadoPhotoLinkWaUrl,
       openEditRegisteredApartadoModal,
       openApartadoRescheduleModal,
       openApartadoCancelModal,

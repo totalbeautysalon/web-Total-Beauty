@@ -24,6 +24,7 @@
     'tb_egresos',
     'tb_retoques',
     'tb_client_manual_visits',
+    'tb_crm_clients',
     'tb_calendar_events',
     'tb_apartados_weekly_transfers',
     'tb_gift_cards',
@@ -79,6 +80,7 @@
   const CLOSED_TOMBSTONE_KEY = 'tb_closed_register_ids';
   const DEVICE_ID_KEY = 'tb_device_id';
   const USERS_DIRTY_KEY = 'tb_users_dirty_ts';
+  const FORCE_QUEUE_KEY = 'tb_force_upsert_queue';
 
   const nativeSetItem = Storage.prototype.setItem;
   const nativeRemoveItem = Storage.prototype.removeItem;
@@ -91,6 +93,8 @@
   let flushTimer = null;
   let activeFlushKey = '';
   const syncRetryCounts = new Map();
+  let forceQueueTimer = null;
+  let drainingForceQueue = false;
 
   function markLocalWrite(key) {
     if (!key) return;
@@ -218,13 +222,14 @@
 
   function sanitizeForFirestore(val) {
     if (val === undefined) return null;
+    if (typeof val === 'number') return Number.isFinite(val) ? val : 0;
     if (val === null || typeof val !== 'object') return val;
     if (Array.isArray(val)) {
       return val.map((item) => sanitizeForFirestore(item));
     }
     const clean = {};
     Object.keys(val).forEach((k) => {
-      if (val[k] !== undefined) {
+      if (val[k] !== undefined && typeof val[k] !== 'function') {
         clean[k] = sanitizeForFirestore(val[k]);
       }
     });
@@ -295,27 +300,180 @@
     }
   }
 
-  async function upsertArrayItem(key, item, orderIndex = 0) {
-    if (!key || !item || typeof item !== 'object') return false;
-    await waitReadySoft(2500);
-    if (!db || !firebaseReady) return false;
+  function loadForceUpsertQueue() {
     try {
-      const docId = getItemDocId(item, orderIndex);
+      const parsed = safeJsonParse(localStorage.getItem(FORCE_QUEUE_KEY), []);
+      return Array.isArray(parsed) ? parsed.filter((x) => x && x.key && x.docId && x.item) : [];
+    } catch {
+      return [];
+    }
+  }
+
+  function saveForceUpsertQueue(list) {
+    try {
+      const clean = Array.isArray(list) ? list : [];
+      if (clean.length === 0) {
+        nativeRemoveItem.call(window.localStorage, FORCE_QUEUE_KEY);
+      } else {
+        nativeSetItem.call(window.localStorage, FORCE_QUEUE_KEY, JSON.stringify(clean.slice(0, 80)));
+      }
+    } catch { /* ignore */ }
+  }
+
+  function enqueueForceUpsert(key, docId, item, orderIndex = 0) {
+    if (!key || !docId || !item) return;
+    const queue = loadForceUpsertQueue();
+    const nextEntry = {
+      key: String(key),
+      docId: String(docId),
+      item: sanitizeForFirestore(item),
+      orderIndex: Number.isFinite(Number(orderIndex)) ? Number(orderIndex) : 0,
+      queuedAt: new Date().toISOString(),
+    };
+    const idx = queue.findIndex((q) => q.key === nextEntry.key && q.docId === nextEntry.docId);
+    if (idx !== -1) queue[idx] = nextEntry;
+    else queue.push(nextEntry);
+    saveForceUpsertQueue(queue);
+    scheduleForceQueueDrain(3500);
+  }
+
+  function dequeueForceUpsert(key, docId) {
+    const queue = loadForceUpsertQueue();
+    const next = queue.filter((q) => !(q.key === String(key) && q.docId === String(docId)));
+    if (next.length !== queue.length) saveForceUpsertQueue(next);
+  }
+
+  function scheduleForceQueueDrain(delayMs = 3500) {
+    if (forceQueueTimer) clearTimeout(forceQueueTimer);
+    if (loadForceUpsertQueue().length === 0) {
+      forceQueueTimer = null;
+      return;
+    }
+    forceQueueTimer = setTimeout(() => {
+      forceQueueTimer = null;
+      drainForceUpsertQueue().catch(() => {});
+    }, delayMs);
+    if (forceQueueTimer && typeof forceQueueTimer.unref === 'function') {
+      forceQueueTimer.unref();
+    }
+  }
+
+  async function tryWriteDocOnce(key, docId, item, orderIndex = 0, verifyServer = true) {
+    if (!ensureFirestoreInstance()) {
+      await waitReadySoft(3000);
+    }
+    if (!db || !firebaseReady) {
+      return { ok: false, reason: 'not_connected' };
+    }
+    try {
       const colRef = db.collection('kubo_collections').doc(key).collection('items');
+      const docRef = colRef.doc(String(docId));
       const serverTs = (typeof firebase !== 'undefined' && firebase.firestore && firebase.firestore.FieldValue)
         ? firebase.firestore.FieldValue.serverTimestamp()
         : new Date().toISOString();
-      await colRef.doc(docId).set({
-        payload: sanitizeForFirestore(item),
+      const sanitizedPayload = sanitizeForFirestore(item);
+      markLocalWrite(key);
+      await docRef.set({
+        payload: sanitizedPayload,
         orderIndex: Number.isFinite(Number(orderIndex)) ? Number(orderIndex) : 0,
         updatedBy: clientInstanceId,
         updatedAt: serverTs,
       });
-      return true;
+
+      if (verifyServer && typeof docRef.get === 'function') {
+        let snap = null;
+        try {
+          snap = await docRef.get({ source: 'server' });
+        } catch {
+          try {
+            snap = await docRef.get();
+          } catch {
+            snap = null;
+          }
+        }
+        if (snap && snap.exists === false) {
+          return { ok: false, reason: 'verify_missing_on_server' };
+        }
+        if (snap && snap.exists && item.clientFolio) {
+          const data = typeof snap.data === 'function' ? (snap.data() || {}) : {};
+          const savedFolio = data.payload && data.payload.clientFolio ? String(data.payload.clientFolio).trim().toUpperCase() : '';
+          if (savedFolio && savedFolio !== String(item.clientFolio).trim().toUpperCase()) {
+            return { ok: false, reason: 'verify_folio_mismatch' };
+          }
+        }
+      }
+
+      return { ok: true, docId: String(docId) };
     } catch (err) {
-      console.warn('[Firebase Sync] Error en upsertArrayItem', key, err);
-      return false;
+      return { ok: false, reason: (err && (err.code || err.message)) || 'write_error', error: err };
     }
+  }
+
+  async function forceUpsertArrayItem(key, item, orderIndex = 0, options = {}) {
+    if (!key || !item || typeof item !== 'object') {
+      return { ok: false, verified: false, attempts: 0, error: 'invalid_item' };
+    }
+    const docId = getItemDocId(item, orderIndex);
+    const maxAttempts = Math.max(1, Math.min(20, Number(options.maxAttempts || 10)));
+    const verifyServer = options.verifyServer !== false;
+    const customDelays = Array.isArray(options.retryDelaysMs) ? options.retryDelaysMs : [250, 450, 750, 1100, 1500, 2000, 2500, 3000, 3500];
+
+    let lastRes = { ok: false, reason: 'unknown' };
+    for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
+      lastRes = await tryWriteDocOnce(key, docId, item, orderIndex, verifyServer);
+      if (lastRes.ok) {
+        dequeueForceUpsert(key, docId);
+        return { ok: true, verified: true, docId, attempts: attempt };
+      }
+      if (attempt < maxAttempts) {
+        const waitMs = Number.isFinite(Number(options.retryDelayMs))
+          ? Number(options.retryDelayMs)
+          : (customDelays[attempt - 1] || 2500);
+        if (waitMs > 0) {
+          await new Promise((resolve) => setTimeout(resolve, waitMs));
+        }
+      }
+    }
+
+    console.warn(`[Firebase Sync] forceUpsertArrayItem en cola tras ${maxAttempts} intentos:`, key, docId, lastRes.reason);
+    enqueueForceUpsert(key, docId, item, orderIndex);
+    return { ok: false, verified: false, queued: true, docId, attempts: maxAttempts, reason: lastRes.reason };
+  }
+
+  async function drainForceUpsertQueue() {
+    if (drainingForceQueue) return 0;
+    const queue = loadForceUpsertQueue();
+    if (queue.length === 0) return 0;
+    if (!ensureFirestoreInstance()) return 0;
+    drainingForceQueue = true;
+    let syncedCount = 0;
+    try {
+      for (const entry of queue) {
+        const res = await tryWriteDocOnce(entry.key, entry.docId, entry.item, entry.orderIndex, true);
+        if (res.ok) {
+          dequeueForceUpsert(entry.key, entry.docId);
+          syncedCount += 1;
+          try {
+            window.dispatchEvent(new CustomEvent('tb:force-upsert-synced', { detail: { key: entry.key, docId: entry.docId } }));
+          } catch { /* ignore */ }
+        }
+      }
+    } finally {
+      drainingForceQueue = false;
+      if (loadForceUpsertQueue().length > 0) {
+        scheduleForceQueueDrain(4500);
+      }
+    }
+    return syncedCount;
+  }
+
+  async function upsertArrayItem(key, item, orderIndex = 0, options = {}) {
+    const res = await forceUpsertArrayItem(key, item, orderIndex, {
+      maxAttempts: options.maxAttempts || 5,
+      verifyServer: options.verifyServer !== false,
+      retryDelayMs: options.retryDelayMs,
+    });
+    return Boolean(res && res.ok);
   }
 
   async function syncArrayKeyToFirestore(key, jsonRaw) {
@@ -425,7 +583,8 @@
           } catch (err) {
             console.warn('[Firebase Sync] Error al subir', key, err);
             const tries = Number(syncRetryCounts.get(key) || 0);
-            if (tries < 1 && !pendingWrites.has(key) && effectiveRaw !== undefined) {
+            const maxRetries = key === 'tb_pv_apartados' ? 8 : 2;
+            if (tries < maxRetries && !pendingWrites.has(key) && effectiveRaw !== undefined) {
               syncRetryCounts.set(key, tries + 1);
               pendingWrites.set(key, effectiveRaw);
             }
@@ -668,11 +827,18 @@
         return cloudItem;
       });
 
-      if (localProtected) {
+      const forcedQueueIds = new Set(
+        loadForceUpsertQueue()
+          .filter((q) => q && q.key === 'tb_pv_apartados')
+          .map((q) => String(q.docId))
+      );
+
+      if (localProtected || forcedQueueIds.size > 0) {
         safeLocal.forEach((localItem, idx) => {
           if (!localItem || typeof localItem !== 'object') return;
           const docId = getItemDocId(localItem, idx);
-          if (!mergedIds.has(docId) && !isApartadoCancelledLocally(localItem)) {
+          const isForceQueued = forcedQueueIds.has(docId);
+          if ((localProtected || isForceQueued) && !mergedIds.has(docId) && !isApartadoCancelledLocally(localItem)) {
             mergedIds.add(docId);
             merged.unshift(localItem);
             shouldPushToCloud = true;
@@ -1824,7 +1990,22 @@
     }
   }
 
-  const readyPromise = bootstrapAndListen();
+  window.addEventListener('online', () => {
+    drainForceUpsertQueue().catch(() => {});
+    flushPendingWrites().catch(() => {});
+  });
+  window.addEventListener('focus', () => {
+    if (loadForceUpsertQueue().length > 0) {
+      drainForceUpsertQueue().catch(() => {});
+    }
+  });
+
+  const readyPromise = bootstrapAndListen().then((res) => {
+    if (res && res.connected && loadForceUpsertQueue().length > 0) {
+      drainForceUpsertQueue().catch(() => {});
+    }
+    return res;
+  });
 
   window.TBFirebaseSync = {
     isConfigured: () => hasValidConfig(window.TB_FIREBASE_CONFIG),
@@ -1832,6 +2013,9 @@
     ready: readyPromise,
     flushNow: flushPendingWrites,
     upsertArrayItem,
+    forceUpsertArrayItem,
+    drainForceUpsertQueue,
+    getPendingForceQueueCount: () => loadForceUpsertQueue().length,
     markRegisterClosed: addClosedTombstone,
     getDeviceId: getOrCreateDeviceId,
     checkUserDeviceSessionAvailable,

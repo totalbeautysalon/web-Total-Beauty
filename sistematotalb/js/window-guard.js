@@ -21,6 +21,7 @@
     'retoque.html': 'Seguimiento de Retoques · Plataforma Kubo',
     'manual.html': 'Manual de Usuario · Plataforma Kubo',
     'cupon.html': 'Generador de Cupones · Plataforma Kubo',
+    'crm.html': 'CRM de Clientas · Plataforma Kubo',
     'depositos.html': 'Registrar Depósito · Plataforma Kubo',
     'auditoria.html': 'Auditoría de Caja · Plataforma Kubo',
     'prod.html': 'Productos (POS Independiente) · Plataforma Kubo',

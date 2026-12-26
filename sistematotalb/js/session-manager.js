@@ -36,6 +36,7 @@
     { key: 'prod', label: 'Productos (POS Independiente)', defaultNonAdmin: true },
     { key: 'tdl', label: 'Tarjeta Digital de Regalo', defaultNonAdmin: true },
     { key: 'cupon', label: 'Generador de Cupones', defaultNonAdmin: true },
+    { key: 'crm', label: 'CRM Clientas', defaultNonAdmin: true },
     { key: 'cotizacion', label: 'Cotizaciones', defaultNonAdmin: true },
     { key: 'paquetes', label: 'Paquetes', defaultNonAdmin: true },
     { key: 'auditoria', label: 'Auditoría de Caja', defaultNonAdmin: false },
@@ -60,6 +61,7 @@
     'prod.html': 'prod',
     'tdl.html': 'tdl',
     'cupon.html': 'cupon',
+    'crm.html': 'crm',
     'cotizacion.html': 'cotizacion',
     'paquetestotalb.html': 'paquetes',
     'auditoria.html': 'auditoria',
@@ -215,7 +217,7 @@
     const active = safeParse(sessionStorage.getItem(ACTIVE_KEY)) || readPersistentSession();
     if (!active || !active.username) return false;
     const role = String(active.role || '');
-    if (sectionKey === 'cotizacion' || sectionKey === 'paquetes') {
+    if (sectionKey === 'cotizacion' || sectionKey === 'paquetes' || sectionKey === 'cupon' || sectionKey === 'crm') {
       return true;
     }
     if (sectionKey === 'entregar') {
@@ -2975,6 +2977,8 @@
       { key: 'resdia', label: 'Resumen del Día', href: 'resdia.html', icon: '<path d="M3 3v18h18"/><path d="m19 9-5 5-4-4-3 3"/>', section: 'resdia', match: () => currentPage === 'resdia.html' },
       { key: 'resgen', label: 'Resumen General', href: 'resgen.html', icon: '<rect width="18" height="18" x="3" y="4" rx="2"/><path d="M3 10h18"/><path d="M8 14h8"/><path d="M8 18h5"/>', section: 'resgen', match: () => currentPage === 'resgen.html' },
       { key: 'tdl', label: 'Tarjetas Regalo', href: 'tdl.html', icon: '<rect x="2" y="5" width="20" height="14" rx="2"/><path d="M2 10h20"/>', section: 'tdl', match: () => currentPage === 'tdl.html' },
+      { key: 'cupon', label: 'Cupones', href: 'cupon.html', icon: '<path d="M2 9a3 3 0 0 1 0 6v2a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-2a3 3 0 0 1 0-6V7a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2Z"/><path d="M13 5v2"/><path d="M13 17v2"/><path d="M13 11v2"/>', section: 'cupon', match: () => currentPage === 'cupon.html' },
+      { key: 'crm', label: 'CRM', href: 'crm.html', icon: '<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/>', section: 'crm', match: () => currentPage === 'crm.html' },
       { key: 'academia', label: 'Academia', href: 'academia.html', icon: '<path d="M22 10v6M2 10l10-5 10 5-10 5z"/><path d="M6 12v5c3 3 9 3 12 0v-5"/>', section: 'academia', match: () => currentPage === 'academia.html' },
       { key: 'depositos', label: 'Depósito Santander', href: 'depositos.html', icon: '<rect x="2" y="5" width="20" height="14" rx="2"/><line x1="2" y1="10" x2="22" y2="10"/>', section: 'depositos', match: () => currentPage === 'depositos.html' },
       { key: 'entregar', label: 'Entregar Dinero', href: 'entregar.html', icon: '<path d="M12 2v20"/><path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/>', section: 'entregar', match: () => currentPage === 'entregar.html' },

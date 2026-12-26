@@ -55,6 +55,7 @@
     { key: 'entregar', label: 'Entregar Dinero', defaultNonAdmin: false },
     { key: 'prod', label: 'Productos (POS Independiente)', defaultNonAdmin: true },
     { key: 'cupon', label: 'Generador de Cupones', defaultNonAdmin: true },
+    { key: 'crm', label: 'CRM Clientas', defaultNonAdmin: true },
     { key: 'cotizacion', label: 'Cotizaciones', defaultNonAdmin: true },
     { key: 'paquetes', label: 'Paquetes', defaultNonAdmin: true },
     { key: 'auditoria', label: 'Auditoría de Caja', defaultNonAdmin: false },

@@ -1,0 +1,251 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=1200, initial-scale=1.0" />
+  <title>Plataforma Kubo — CRM de Clientas</title>
+  <link rel="icon" type="image/png" href="imagenes/logo.png" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="css/pv.css" />
+  <link rel="stylesheet" href="css/crm.css" />
+  <link rel="stylesheet" href="css/monthly-theme.css" />
+  <script src="js/window-guard.js"></script>
+  <script src="js/session-manager.js"></script>
+</head>
+<body>
+  <div class="page-loader" id="page-loader" aria-hidden="true">
+    <div class="loader-ambient"></div>
+    <div class="loader-stage">
+      <div class="loader-crest">
+        <div class="loader-ring loader-ring-outer"></div>
+        <div class="loader-ring loader-ring-inner"></div>
+        <img src="imagenes/kubo.png" alt="Plataforma Kubo" class="loader-logo" />
+      </div>
+      <div class="loader-bar-track">
+        <div class="loader-bar-fill"></div>
+      </div>
+      <p class="loader-caption">Cargando CRM de Clientas</p>
+    </div>
+  </div>
+
+  <div class="app-shell sidebar-collapsed" id="app-shell">
+    <aside class="sidebar" id="sidebar">
+      <div class="brand-block">
+        <img src="imagenes/logoh.png" alt="Plataforma Kubo" class="sidebar-brand-logo" onerror="this.style.display='none'; this.nextElementSibling.style.display='block';" />
+        <div class="brand-title" style="display:none;">Plataforma Kubo</div>
+      </div>
+
+      <div class="nav-section-label">CRM Clientas</div>
+      <nav class="nav-list" aria-label="Navegación CRM">
+        <button class="nav-btn nav-btn-logout" id="btn-crm-logout" type="button">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" />
+            <polyline points="16 17 21 12 16 7" />
+            <line x1="21" y1="12" x2="9" y2="12" />
+          </svg>
+          <span>Cerrar Sesión</span>
+        </button>
+      </nav>
+
+      <div class="sidebar-footer">
+        <div class="sidebar-stat">
+          <span>Total clientas</span>
+          <strong class="tabular" id="crm-side-total">0</strong>
+        </div>
+        <div class="sidebar-stat">
+          <span>Cumpleaños del mes</span>
+          <strong class="tabular" id="crm-side-bday">0</strong>
+        </div>
+      </div>
+    </aside>
+    <div class="sidebar-backdrop" id="sidebar-backdrop"></div>
+
+    <div class="main-area">
+      <header class="topbar">
+        <div class="topbar-left">
+          <button type="button" class="hamburger-btn" id="btn-toggle-sidebar" aria-label="Mostrar u ocultar menú" title="Menú">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <line x1="3" y1="6" x2="21" y2="6" />
+              <line x1="3" y1="12" x2="21" y2="12" />
+              <line x1="3" y1="18" x2="21" y2="18" />
+            </svg>
+          </button>
+          <div class="topbar-title-group">
+            <h1>CRM de Clientas</h1>
+            <p>Directorio completo de clientas: número, nombre completo, cumpleaños y seguimiento de visitas al salón con fecha y hora.</p>
+          </div>
+        </div>
+        <div class="topbar-meta">
+          <button type="button" class="btn btn-secondary btn-sm" id="btn-crm-qr-beneficios">📲 QR Beneficios</button>
+          <button type="button" class="btn btn-primary btn-sm" id="btn-crm-new-client">+ Nueva Clienta</button>
+          <a href="menu.html" class="btn btn-secondary btn-sm" style="text-decoration: none;">← Menú</a>
+          <div class="live-clock">
+            <span id="clock-date">—</span>
+            <span>·</span>
+            <strong class="tabular" id="clock-time">00:00:00</strong>
+          </div>
+        </div>
+      </header>
+
+      <main class="workspace-content crm-workspace">
+        <section class="crm-kpis-grid" aria-label="Resumen CRM">
+          <article class="crm-kpi-card">
+            <span>Total de Clientas</span>
+            <strong class="tabular" id="crm-kpi-total">0</strong>
+            <small>Unificadas de ventas, citas y CRM</small>
+          </article>
+          <article class="crm-kpi-card">
+            <span>Con Fecha de Cumpleaños</span>
+            <strong class="tabular" id="crm-kpi-birthdays">0</strong>
+            <small id="crm-kpi-bday-month">0 cumplen este mes</small>
+          </article>
+          <article class="crm-kpi-card">
+            <span>Visitas Registradas</span>
+            <strong class="tabular" id="crm-kpi-visits">0</strong>
+            <small>Ventas, citas atendidas y manuales</small>
+          </article>
+          <article class="crm-kpi-card">
+            <span>Clientas con WhatsApp</span>
+            <strong class="tabular" id="crm-kpi-phones">0</strong>
+            <small>Listas para seguimiento directo</small>
+          </article>
+        </section>
+
+        <section class="card crm-toolbar-card">
+          <div class="crm-toolbar-controls">
+            <div class="search-box" style="flex: 1 1 260px; max-width: 380px;">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <circle cx="11" cy="11" r="8" />
+                <path d="m21 21-4.3-4.3" />
+              </svg>
+              <input type="search" class="form-control" id="crm-search" placeholder="Buscar por nombre, número, servicio o notas..." autocomplete="off" />
+            </div>
+
+            <select class="form-control" id="crm-filter" style="width: auto; min-width: 195px;">
+              <option value="all">Todas las clientas</option>
+              <option value="with_visits">Con visitas registradas</option>
+              <option value="bday_month">Cumpleaños este mes</option>
+              <option value="missing_bday">Sin fecha de cumpleaños</option>
+              <option value="frequent">Frecuentes (3+ visitas)</option>
+            </select>
+
+            <select class="form-control" id="crm-sort" style="width: auto; min-width: 190px;">
+              <option value="recent_visit">Orden: Última visita</option>
+              <option value="most_visits">Orden: Más visitas</option>
+              <option value="name_asc">Orden: Nombre A–Z</option>
+              <option value="birthday">Orden: Cumpleaños</option>
+            </select>
+          </div>
+          <span class="badge badge-neutral tabular" id="crm-count-badge">0 clientas</span>
+        </section>
+
+        <section class="card crm-table-card">
+          <div class="table-card-header">
+            <h3>Lista Completa de Clientas</h3>
+            <span style="font-size: 12px; color: var(--text-muted);">Los campos sin información se muestran como <strong>Sin Datos</strong></span>
+          </div>
+          <div class="table-scroll" id="crm-table-container"></div>
+        </section>
+      </main>
+    </div>
+  </div>
+
+  <!-- Modal: Detalle y seguimiento de visitas -->
+  <div class="crm-modal-backdrop" id="crm-detail-modal" role="dialog" aria-modal="true" aria-labelledby="crm-detail-title" hidden>
+    <div class="crm-modal-card">
+      <div class="crm-modal-header">
+        <div>
+          <h3 id="crm-detail-title">Ficha de Clienta</h3>
+          <p id="crm-detail-subtitle">Seguimiento integral de datos personales y visitas al salón.</p>
+        </div>
+        <button type="button" class="btn btn-secondary btn-sm" id="btn-crm-detail-close">Cerrar</button>
+      </div>
+      <div class="crm-modal-body" id="crm-detail-body"></div>
+      <div class="crm-modal-footer" id="crm-detail-footer"></div>
+    </div>
+  </div>
+
+  <!-- Modal: Alta / Edición de Clienta -->
+  <div class="crm-modal-backdrop" id="crm-edit-modal" role="dialog" aria-modal="true" aria-labelledby="crm-edit-title" hidden>
+    <form class="crm-modal-card is-narrow" id="form-crm-client" novalidate>
+      <div class="crm-modal-header">
+        <div>
+          <h3 id="crm-edit-title">Registrar Clienta en CRM</h3>
+          <p>Completa o actualiza el nombre completo, número, cumpleaños y preferencias.</p>
+        </div>
+        <button type="button" class="btn btn-secondary btn-sm" id="btn-crm-edit-close">Cerrar</button>
+      </div>
+      <div class="crm-modal-body">
+        <div class="form-group" style="margin:0;">
+          <label class="form-label" for="crm-client-name">Nombre completo de la clienta *</label>
+          <input type="text" class="form-control" id="crm-client-name" placeholder="Ej. María de los Ángeles López" required autocomplete="off" />
+        </div>
+        <div class="crm-form-grid">
+          <div class="form-group" style="margin:0;">
+            <label class="form-label" for="crm-client-phone">Número de WhatsApp / Teléfono</label>
+            <input type="tel" class="form-control tabular" id="crm-client-phone" placeholder="Ej. 3312345678" autocomplete="off" />
+          </div>
+          <div class="form-group" style="margin:0;">
+            <label class="form-label" for="crm-client-birthday">Fecha de cumpleaños</label>
+            <input type="date" class="form-control tabular" id="crm-client-birthday" />
+          </div>
+        </div>
+        <div class="crm-form-grid">
+          <div class="form-group" style="margin:0;">
+            <label class="form-label" for="crm-client-stylist">Estilista preferida</label>
+            <input type="text" class="form-control" id="crm-client-stylist" placeholder="Ej. Sofía / Sin preferencia" autocomplete="off" />
+          </div>
+          <div class="form-group" style="margin:0;">
+            <label class="form-label" for="crm-client-allergies">Alergias / Preferencias</label>
+            <input type="text" class="form-control" id="crm-client-allergies" placeholder="Ej. Sensibilidad en ojos, bebida favorita..." autocomplete="off" />
+          </div>
+        </div>
+        <div class="form-group" style="margin:0;">
+          <label class="form-label" for="crm-client-notes">Notas de seguimiento</label>
+          <textarea class="form-control" id="crm-client-notes" rows="3" placeholder="Observaciones del servicio, fórmula de tinte, preferencias..."></textarea>
+        </div>
+      </div>
+      <div class="crm-modal-footer">
+        <button type="button" class="btn btn-secondary btn-sm" id="btn-crm-edit-cancel">Cancelar</button>
+        <button type="submit" class="btn btn-primary btn-sm" id="btn-crm-save-client">💾 Guardar en CRM</button>
+      </div>
+    </form>
+  </div>
+
+  <!-- Modal: QR para App de Beneficios (Clientas) -->
+  <div class="crm-modal-backdrop" id="crm-qr-modal" role="dialog" aria-modal="true" aria-labelledby="crm-qr-title" hidden>
+    <div class="crm-modal-card is-narrow">
+      <div class="crm-modal-header">
+        <div>
+          <h3 id="crm-qr-title">QR Registro de Beneficios VIP</h3>
+          <p>Para que las clientas escaneen desde su celular Android o iPhone (no funciona en PC).</p>
+        </div>
+        <button type="button" class="btn btn-secondary btn-sm" id="btn-crm-qr-close">Cerrar</button>
+      </div>
+      <div class="crm-modal-body" style="align-items:center; text-align:center;">
+        <div id="crm-qr-svg-box" style="background:#fff; padding:16px; border-radius:16px; border:1.5px dashed rgba(125,37,82,0.3);"></div>
+        <div class="crm-profile-box" style="width:100%; text-align:left;">
+          <span>Enlace directo para clientas</span>
+          <strong id="crm-qr-url-text" style="font-size:12px;">—</strong>
+        </div>
+      </div>
+      <div class="crm-modal-footer">
+        <button type="button" class="btn btn-primary btn-sm" id="btn-crm-qr-copy">📋 Copiar Enlace</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="toast-container" id="toast-container" aria-live="polite"></div>
+
+  <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
+  <script src="js/firebase-config.js"></script>
+  <script src="js/firebase-sync.js"></script>
+  <script src="js/qr-generator.js"></script>
+  <script src="js/page-state.js"></script>
+  <script src="js/monthly-theme.js"></script>
+  <script src="js/crm.js"></script>
+</body>
+</html>

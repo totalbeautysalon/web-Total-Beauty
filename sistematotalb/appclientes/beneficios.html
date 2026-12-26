@@ -1,0 +1,269 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#7d2552" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="Total Beauty" />
+  <title>Total Beauty Salon — Mis Beneficios VIP</title>
+  <link rel="icon" type="image/png" href="../imagenes/logo.png" />
+  <link rel="apple-touch-icon" href="../imagenes/logo.png" />
+  <script>
+    if (window.location && (window.location.protocol === 'http:' || window.location.protocol === 'https:')) {
+      var mLink = document.createElement('link');
+      mLink.rel = 'manifest';
+      mLink.href = 'manifest-beneficios.json';
+      document.head.appendChild(mLink);
+    }
+  </script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="../css/beneficios.css" />
+</head>
+<body>
+  <!-- Bloqueo en computadora / PC -->
+  <section class="ben-pc-block" id="ben-pc-block" hidden>
+    <div class="ben-pc-card">
+      <div class="ben-logo-circle">
+        <img src="../imagenes/logo.png" alt="Total Beauty Salon" />
+      </div>
+      <span class="ben-pill-kicker">📱 Exclusivo para Celular</span>
+      <h1>App de Beneficios Total Beauty</h1>
+      <p>
+        Esta aplicación web no funciona en computadora. Está diseñada únicamente para tu teléfono <strong>Android</strong> o <strong>iPhone</strong> para que acumules visitas, veas tus cupones y recibas regalos de cumpleaños.
+      </p>
+      <div class="ben-pc-qr-box" id="ben-pc-qr-box" aria-label="Código QR para abrir en tu celular"></div>
+      <p style="font-size:12.5px;">
+        Escanea este QR con la cámara de tu celular para abrirla e instalarla.
+      </p>
+    </div>
+  </section>
+
+  <!-- App móvil (Android / iOS) -->
+  <main class="ben-mobile-shell" id="ben-mobile-shell" hidden>
+    <!-- Banner de instalación PWA (Android & iOS) -->
+    <div class="ben-install-banner" id="ben-install-banner" hidden>
+      <div class="ben-install-banner-top">
+        <div>
+          <strong>📲 Instala Total Beauty en tu celular</strong>
+          <span id="ben-install-sub">Ábrela como app en Android o iPhone con un toque.</span>
+        </div>
+        <button type="button" class="ben-btn ben-btn-ghost-light ben-btn-sm" id="btn-ben-banner-dismiss">Cerrar</button>
+      </div>
+      <div class="ben-install-actions">
+        <button type="button" class="ben-btn ben-btn-white ben-btn-sm" id="btn-ben-install-android">🤖 Instalar Android</button>
+        <button type="button" class="ben-btn ben-btn-gold ben-btn-sm" id="btn-ben-install-ios">🍎 Instalar iPhone</button>
+      </div>
+    </div>
+
+    <!-- Vista 1: Inicio de Sesión o Registro -->
+    <section id="ben-auth-view">
+      <div class="ben-auth-hero">
+        <div class="ben-logo-circle">
+          <img src="../imagenes/logo.png" alt="Total Beauty Salon" />
+        </div>
+        <span class="ben-pill-kicker">✦ Club de Clientas Total Beauty</span>
+        <h1>Tus Beneficios VIP</h1>
+        <p>Regístrate o inicia sesión para llevar el control de tus visitas, cumpleaños, citas y recompensas exclusivas.</p>
+      </div>
+
+      <div class="ben-auth-perks">
+        <div class="ben-perk-chip">
+          <span>🎁</span>
+          <strong>Servicios Gratis</strong>
+        </div>
+        <div class="ben-perk-chip">
+          <span>🎂</span>
+          <strong>Regalo Cumple</strong>
+        </div>
+        <div class="ben-perk-chip">
+          <span>🎟️</span>
+          <strong>Tus Cupones</strong>
+        </div>
+      </div>
+
+      <div class="ben-card" style="margin-top: 6px;">
+        <div class="ben-auth-tabs" role="tablist">
+          <button type="button" class="ben-auth-tab active" id="tab-ben-register" data-auth-tab="register">✨ Crear Cuenta</button>
+          <button type="button" class="ben-auth-tab" id="tab-ben-login" data-auth-tab="login">🔑 Iniciar Sesión</button>
+        </div>
+
+        <!-- Formulario de Registro -->
+        <form class="ben-form" id="form-ben-register" novalidate>
+          <div class="ben-field">
+            <label for="ben-reg-name">Nombre completo *</label>
+            <input type="text" class="ben-input" id="ben-reg-name" placeholder="Ej. María de los Ángeles López" required autocomplete="name" />
+          </div>
+
+          <div class="ben-field">
+            <label for="ben-reg-phone">Número de WhatsApp (10 dígitos) *</label>
+            <input type="tel" class="ben-input tabular" id="ben-reg-phone" placeholder="Ej. 3312345678" inputmode="numeric" required autocomplete="tel" />
+          </div>
+
+          <div class="ben-field">
+            <label for="ben-reg-birthday">Fecha de cumpleaños *</label>
+            <input type="date" class="ben-input tabular" id="ben-reg-birthday" required />
+            <span class="ben-hint">Para enviarte sorpresas especiales en tu mes de cumpleaños 🎂</span>
+          </div>
+
+          <div class="ben-field">
+            <label for="ben-reg-service">¿Qué servicios te encantan más?</label>
+            <select class="ben-input" id="ben-reg-service">
+              <option value="">Selecciona una opción (opcional)</option>
+              <option value="Pestañas y Lifting">Pestañas y Lifting</option>
+              <option value="Uñas y Gelish">Uñas y Gelish</option>
+              <option value="Cejas y Laminado">Cejas y Laminado</option>
+              <option value="Cabello y Color">Cabello y Color</option>
+              <option value="Maquillaje y Peinado">Maquillaje y Peinado</option>
+            </select>
+          </div>
+
+          <div class="ben-field">
+            <label for="ben-reg-pin">Crea tu contraseña o PIN (mín. 4 caracteres) *</label>
+            <input type="password" class="ben-input" id="ben-reg-pin" placeholder="Ej. 1234 o tu clave secreta" required autocomplete="new-password" />
+          </div>
+
+          <div class="ben-inline-alert" id="ben-reg-feedback" hidden></div>
+
+          <button type="submit" class="ben-btn ben-btn-primary" id="btn-ben-register-submit">
+            ✨ Registrarme en Beneficios VIP
+          </button>
+        </form>
+
+        <!-- Formulario de Inicio de Sesión -->
+        <form class="ben-form" id="form-ben-login" novalidate hidden>
+          <div class="ben-field">
+            <label for="ben-login-phone">Número de WhatsApp (10 dígitos) *</label>
+            <input type="tel" class="ben-input tabular" id="ben-login-phone" placeholder="Ej. 3312345678" inputmode="numeric" required autocomplete="tel" />
+          </div>
+
+          <div class="ben-field">
+            <label for="ben-login-pin">Tu contraseña o PIN *</label>
+            <input type="password" class="ben-input" id="ben-login-pin" placeholder="Ingresa tu PIN o contraseña" required autocomplete="current-password" />
+          </div>
+
+          <div class="ben-inline-alert" id="ben-login-feedback" hidden></div>
+
+          <button type="submit" class="ben-btn ben-btn-primary" id="btn-ben-login-submit">
+            🔑 Entrar a Mis Beneficios
+          </button>
+          <span class="ben-hint" style="text-align:center;">
+            ¿Aún no creas tu contraseña en la app? Cambia arriba a <strong>Crear Cuenta</strong> con tu mismo WhatsApp y conservaremos tu historial de visitas.
+          </span>
+        </form>
+      </div>
+    </section>
+
+    <!-- Vista 2: Portal Autenticado de la Clienta -->
+    <section id="ben-app-view" hidden>
+      <header class="ben-topbar">
+        <div class="ben-brand-mini">
+          <img src="../imagenes/logo.png" alt="Total Beauty Salon" />
+          <div>
+            <strong>Total Beauty</strong>
+            <span>Mis Beneficios VIP</span>
+          </div>
+        </div>
+        <div style="display:flex; gap:6px; align-items:center;">
+          <button type="button" class="ben-btn ben-btn-soft ben-btn-sm" id="btn-ben-install-top">📲 App</button>
+          <button type="button" class="ben-btn ben-btn-soft ben-btn-sm" id="btn-ben-logout">Salir</button>
+        </div>
+      </header>
+
+      <article class="ben-vip-card">
+        <div class="ben-vip-top">
+          <span class="ben-vip-kicker">Total Beauty Salon · VIP</span>
+          <span class="ben-vip-badge tabular" id="ben-vip-visits-pill">0 visitas</span>
+        </div>
+        <h2 class="ben-vip-name" id="ben-vip-name">—</h2>
+        <div class="ben-vip-meta">
+          <span>📱 <strong class="tabular" id="ben-vip-phone">Sin Datos</strong></span>
+          <span>🎂 <strong id="ben-vip-bday">Sin Datos</strong></span>
+        </div>
+        <div class="ben-progress-wrap">
+          <div class="ben-progress-row">
+            <span id="ben-progress-label">Meta de lealtad</span>
+            <strong class="tabular" id="ben-progress-count">0 / 10</strong>
+          </div>
+          <div class="ben-progress-bar">
+            <div class="ben-progress-fill" id="ben-progress-fill" style="width: 0%;"></div>
+          </div>
+          <span style="font-size:11px; opacity:0.86;" id="ben-progress-next">¡Sigue acumulando visitas para ganar recompensas gratis!</span>
+        </div>
+      </article>
+
+      <div class="ben-nav-pills" role="tablist">
+        <button type="button" class="ben-nav-pill active" data-ben-tab="beneficios">🎁 Beneficios</button>
+        <button type="button" class="ben-nav-pill" data-ben-tab="visitas">🗓️ Mis Visitas</button>
+        <button type="button" class="ben-nav-pill" data-ben-tab="perfil">👤 Mi Perfil</button>
+      </div>
+
+      <!-- Tab: Beneficios y Cupones -->
+      <section class="ben-card" id="ben-tab-beneficios">
+        <h3 class="ben-section-title">
+          <span>🎟️ Tus Cupones</span>
+          <span class="ben-tag" id="ben-coupons-badge">0</span>
+        </h3>
+        <div class="ben-list" id="ben-coupons-list"></div>
+
+        <h3 class="ben-section-title" style="margin-top:4px;">
+          <span>✨ Programa de Recompensas</span>
+        </h3>
+        <div class="ben-milestones-grid" id="ben-milestones-grid"></div>
+      </section>
+
+      <!-- Tab: Visitas y Próximas Citas -->
+      <section class="ben-card" id="ben-tab-visitas" hidden>
+        <h3 class="ben-section-title">
+          <span>🗓️ Historial de Visitas y Citas</span>
+          <span class="ben-tag" id="ben-visits-badge">0</span>
+        </h3>
+        <div class="ben-list" id="ben-visits-list"></div>
+      </section>
+
+      <!-- Tab: Mi Perfil (Enlazado directo a CRM) -->
+      <section class="ben-card" id="ben-tab-perfil" hidden>
+        <h3 class="ben-section-title">
+          <span>👤 Mis Datos en Total Beauty</span>
+          <span class="ben-tag is-green">Enlazado a CRM</span>
+        </h3>
+        <form class="ben-form" id="form-ben-profile" novalidate>
+          <div class="ben-field">
+            <label for="ben-prof-name">Nombre completo *</label>
+            <input type="text" class="ben-input" id="ben-prof-name" required />
+          </div>
+          <div class="ben-field">
+            <label for="ben-prof-bday">Fecha de cumpleaños</label>
+            <input type="date" class="ben-input tabular" id="ben-prof-bday" />
+          </div>
+          <div class="ben-field">
+            <label for="ben-prof-notes">Preferencias / Alergias</label>
+            <textarea class="ben-input" id="ben-prof-notes" rows="3" placeholder="Cuéntanos tu bebida favorita o alergias..."></textarea>
+          </div>
+          <button type="submit" class="ben-btn ben-btn-primary">💾 Guardar Mis Datos</button>
+        </form>
+      </section>
+    </section>
+  </main>
+
+  <!-- Modal guía instalación iOS / Android -->
+  <div class="ben-modal-backdrop" id="ben-install-modal" hidden>
+    <div class="ben-modal-sheet">
+      <h3 id="ben-install-modal-title">Instalar Total Beauty en tu Celular</h3>
+      <div id="ben-install-modal-body"></div>
+      <button type="button" class="ben-btn ben-btn-primary" id="btn-ben-install-modal-close">Entendido</button>
+    </div>
+  </div>
+
+  <div class="ben-toast-wrap" id="ben-toast-wrap" aria-live="polite"></div>
+
+  <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
+  <script src="../js/firebase-config.js"></script>
+  <script src="../js/qr-generator.js"></script>
+  <script src="../js/beneficios.js"></script>
+</body>
+</html>
