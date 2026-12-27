@@ -71,13 +71,13 @@
   };
 
   function getCurrentPageFile() {
-    const raw = (window.location.pathname || '').split('/').pop() || 'index.html';
+    const raw = (window.location.pathname || '').split('/').pop() || 'acceso.html';
     return raw.toLowerCase();
   }
 
   function isLoginPage() {
     const f = getCurrentPageFile();
-    return f === '' || f === 'index.html';
+    return f === 'acceso.html';
   }
 
   function getLocalDateKey(date = new Date()) {
@@ -1287,7 +1287,7 @@
           return;
         }
         clearIdleLock();
-        window.TBSessionManager.manualLogout('index.html');
+        window.TBSessionManager.manualLogout('acceso.html');
       });
     }
 
@@ -1313,7 +1313,7 @@
           // Ignore storage errors
         }
         clearIdleLock();
-        window.TBSessionManager.manualLogout('index.html?switched_absent=1', { skipCashCheck: true });
+        window.TBSessionManager.manualLogout('acceso.html?switched_absent=1', { skipCashCheck: true });
       });
     }
 
@@ -1627,7 +1627,7 @@
         sessionStorage.removeItem(ACTIVE_KEY);
       }
       if (!isLoginPage()) {
-        window.location.replace('index.html');
+        window.location.replace('acceso.html');
       } else {
         renderForcedLogoutOverlay();
       }
@@ -1657,13 +1657,13 @@
         clearStoredPolicy();
         sessionStorage.removeItem(ACTIVE_KEY);
         if (!isLoginPage()) {
-          window.location.replace('index.html');
+          window.location.replace('acceso.html');
           return;
         }
       } else if (Date.now() >= Number(sess.expiresAtMs || 0)) {
         triggerForcedLogout(sess);
         if (!isLoginPage()) {
-          window.location.replace('index.html');
+          window.location.replace('acceso.html');
           return;
         }
       } else {
@@ -1715,7 +1715,7 @@
     if (ev.key === PERSISTENT_KEY && !ev.newValue && !isLoginPage()) {
       clearStoredPolicy();
       sessionStorage.removeItem(ACTIVE_KEY);
-      window.location.replace('index.html');
+      window.location.replace('acceso.html');
     }
     if (ev.key === NOTICE_KEY && ev.newValue && isLoginPage()) {
       renderForcedLogoutOverlay();
@@ -2876,7 +2876,7 @@
         allowedSections: updatedObj.allowedSections,
       });
     },
-    manualLogout(redirectTo = 'index.html', options = {}) {
+    manualLogout(redirectTo = 'acceso.html', options = {}) {
       if (!options || options.skipCashCheck !== true) {
         const block = checkLogoutCashBlockers();
         if (block.blocked) {
@@ -2948,7 +2948,7 @@
     const isMobilePath = pathLower.includes('/movil/');
     if (isMobilePath && currentPage !== 'menu.html') return;
 
-    const skipPages = new Set(['index.html', 'calendario.html', 'tarjetas.html']);
+    const skipPages = new Set(['acceso.html', 'calendario.html', 'tarjetas.html']);
     if (skipPages.has(currentPage)) return;
 
     const active = safeParse(sessionStorage.getItem(ACTIVE_KEY)) || readPersistentSession();
@@ -3068,10 +3068,10 @@
     if (logoutBtn) {
       logoutBtn.addEventListener('click', () => {
         if (window.TBSessionManager && typeof window.TBSessionManager.manualLogout === 'function') {
-          window.TBSessionManager.manualLogout('index.html');
+          window.TBSessionManager.manualLogout('acceso.html');
         } else {
           sessionStorage.removeItem(ACTIVE_KEY);
-          window.location.replace('index.html');
+          window.location.replace('acceso.html');
         }
       });
     }

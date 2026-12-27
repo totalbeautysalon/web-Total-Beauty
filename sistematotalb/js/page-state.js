@@ -2,7 +2,7 @@
   'use strict';
   if (window.__TB_WINDOW_BLOCKED) return;
 
-  const PAGE_KEY = ((window.location.pathname || '').split('/').pop() || 'index.html').toLowerCase();
+  const PAGE_KEY = ((window.location.pathname || '').split('/').pop() || 'acceso.html').toLowerCase();
   const INPUTS_KEY = `tb_ui_inputs_${PAGE_KEY}`;
   const SCROLL_KEY = `tb_ui_scroll_${PAGE_KEY}`;
   const DRAFT_PREFIX = `tb_draft_${PAGE_KEY}_`;

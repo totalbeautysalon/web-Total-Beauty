@@ -9,7 +9,7 @@
   const LOCK_TTL_MS = 3800;
 
   const PAGE_LABELS = {
-    'index.html': 'Inicio de Sesión',
+    'acceso.html': 'Inicio de Sesión',
     'menu.html': 'Menú Principal',
     'pv.html': 'Punto de Venta',
     'ad.html': 'Panel de Administración',
@@ -30,7 +30,7 @@
   };
 
   function getCurrentPageFile() {
-    const raw = (window.location.pathname || '').split('/').pop() || 'index.html';
+    const raw = (window.location.pathname || '').split('/').pop() || 'acceso.html';
     return raw.toLowerCase();
   }
 

@@ -12,12 +12,12 @@
       }
 
       const rawSession = sessionStorage.getItem('tb_active_user');
-      if (!rawSession) return { allowed: false, redirect: 'index.html' };
+      if (!rawSession) return { allowed: false, redirect: 'acceso.html' };
       const parsed = JSON.parse(rawSession);
-      if (!parsed || !parsed.username) return { allowed: false, redirect: 'index.html' };
+      if (!parsed || !parsed.username) return { allowed: false, redirect: 'acceso.html' };
 
       const record = users.find((u) => String(u.username || '').toLowerCase() === String(parsed.username).toLowerCase());
-      if (!record || !record.active) return { allowed: false, redirect: 'index.html' };
+      if (!record || !record.active) return { allowed: false, redirect: 'acceso.html' };
 
       if (window.TBSessionManager) {
         const allowed = window.TBSessionManager.hasSectionAccess('ad') || record.role === 'Administrador';
@@ -28,13 +28,13 @@
 
       return { allowed: true, bootstrap: false };
     } catch {
-      return { allowed: false, redirect: 'index.html' };
+      return { allowed: false, redirect: 'acceso.html' };
     }
   }
 
   const accessCheck = checkAdminAccess();
   if (!accessCheck.allowed) {
-    if (accessCheck.redirect === 'index.html') {
+    if (accessCheck.redirect === 'acceso.html') {
       sessionStorage.removeItem('tb_active_user');
     }
     window.location.replace(accessCheck.redirect);
@@ -1129,7 +1129,7 @@
           <h3>${state.users.length === 0 ? 'Aún no hay usuarios configurados' : 'Sin coincidencias'}</h3>
           <p>${
             state.users.length === 0
-              ? 'Configura a la izquierda el primer usuario y contraseña para iniciar sesión en index.html.'
+              ? 'Configura a la izquierda el primer usuario y contraseña para iniciar sesión en acceso.html.'
               : 'No se encontraron usuarios con ese criterio.'
           }</p>
         </div>
@@ -2274,10 +2274,10 @@
     }
 
     document.getElementById('btn-ad-logout').addEventListener('click', () => {
-      if (window.TBSessionManager) window.TBSessionManager.manualLogout('index.html');
+      if (window.TBSessionManager) window.TBSessionManager.manualLogout('acceso.html');
       else {
         sessionStorage.removeItem('tb_active_user');
-        window.location.replace('index.html');
+        window.location.replace('acceso.html');
       }
     });
 

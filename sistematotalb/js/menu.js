@@ -30,7 +30,7 @@
   const activeUser = getActiveSessionUser();
   if (!activeUser) {
     sessionStorage.removeItem('tb_active_user');
-    window.location.replace('index.html');
+    window.location.replace('acceso.html');
     return;
   }
 
@@ -621,10 +621,10 @@
   }
 
   document.getElementById('btn-menu-logout').addEventListener('click', () => {
-    if (window.TBSessionManager) window.TBSessionManager.manualLogout('index.html');
+    if (window.TBSessionManager) window.TBSessionManager.manualLogout('acceso.html');
     else {
       sessionStorage.removeItem('tb_active_user');
-      window.location.replace('index.html');
+      window.location.replace('acceso.html');
     }
   });
 
@@ -1290,6 +1290,159 @@
     return nextCfg;
   }
 
+  function loadMenuUsersList() {
+    try {
+      const raw = localStorage.getItem('tb_users');
+      const arr = raw ? JSON.parse(raw) : [];
+      return Array.isArray(arr) ? arr.filter((u) => u && u.active !== false && u.performsServices === true) : [];
+    } catch {
+      return [];
+    }
+  }
+
+  function renderClientSlotRequestsList() {
+    const slotListEl = document.getElementById('menu-slot-requests-list');
+    if (!slotListEl) return 0;
+
+    const allReqs = loadClientBookingRequests();
+    const slotReqs = allReqs
+      .filter((r) => r && r.requestKind === 'appointment_only_slot' && !r.slotConsumed)
+      .sort((a, b) => {
+        const rank = (s) => (s === 'pending_slot_approval' ? 0 : (s === 'slot_enabled' ? 1 : 2));
+        const d = rank(a.status) - rank(b.status);
+        if (d !== 0) return d;
+        return String(b.createdAt || '').localeCompare(String(a.createdAt || ''));
+      });
+
+    const pendingCount = slotReqs.filter((r) => r.status === 'pending_slot_approval').length;
+    if (slotReqs.length === 0) {
+      slotListEl.innerHTML = '';
+      return 0;
+    }
+
+    const performers = loadMenuUsersList();
+    const timeOptions = [];
+    for (let m = 9 * 60; m <= 20 * 60 + 30; m += 30) {
+      const hhmm = `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
+      timeOptions.push(hhmm);
+    }
+
+    slotListEl.innerHTML = slotReqs.slice(0, 12).map((r) => {
+      const isPending = r.status === 'pending_slot_approval';
+      const isEnabled = r.status === 'slot_enabled';
+      const prefDate = String(r.preferredDate || getLocalDateKey(new Date())).slice(0, 10);
+      const prefTime = String(r.preferredTime || '11:00');
+      const allowedSpecIds = Array.isArray(r.specialistUserIds) && r.specialistUserIds.length > 0 ? new Set(r.specialistUserIds.map(String)) : null;
+      const specChoices = allowedSpecIds ? performers.filter((u) => allowedSpecIds.has(String(u.id))) : performers;
+      const finalSpecs = specChoices.length > 0 ? specChoices : performers;
+      const phoneClean = String(r.phone || '').replace(/\D/g, '');
+      const waReplyPhone = phoneClean.length === 10 ? `52${phoneClean}` : phoneClean;
+      const waReplyUrl = waReplyPhone
+        ? `https://wa.me/${waReplyPhone}?text=${encodeURIComponent(`Hola ${r.clientName || ''}, confirmamos tu horario en Total Beauty para ${r.serviceName || 'tu servicio'}: ${r.enabledDate || prefDate} a las ${r.enabledTime || prefTime}. Ya puedes entrar a tu App VIP y completar tu apartado.`)}`
+        : '';
+
+      return `
+        <div style="display:flex; flex-direction:column; gap:8px; padding:12px 14px; border-radius:14px; border:1px solid ${isEnabled ? '#bbf7d0' : (isPending ? '#fbcfe8' : '#fecaca')}; background:${isEnabled ? '#f0fdf4' : (isPending ? '#fdf2f8' : '#fef2f2')};">
+          <div style="display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px;">
+            <div style="display:flex; flex-direction:column; gap:2px;">
+              <strong style="font-size:14px; color:#2b1521;">📌 Por Citas · ${escapeHtml(r.clientName || 'Clienta')} (${escapeHtml(r.requestFolio || r.id)})</strong>
+              <span style="font-size:12px; color:#614b57;">📱 ${escapeHtml(r.phone || '')} · 💅 <strong>${escapeHtml(r.serviceName || 'Servicio')}</strong> · Solicita: ${escapeHtml(prefDate)} ${escapeHtml(prefTime)}</span>
+            </div>
+            <span class="badge ${isEnabled ? 'badge-success' : (isPending ? 'badge-warn' : 'badge-neutral')}">${isEnabled ? 'Horario habilitado' : (isPending ? 'Confirmar con especialista' : 'No disponible')}</span>
+          </div>
+          ${isPending ? `
+            <div style="display:flex; flex-wrap:wrap; gap:6px; align-items:center;">
+              <select class="cal-input" id="slot-spec-${escapeHtml(r.id)}" style="flex:1 1 150px;">
+                ${finalSpecs.length === 0 ? '<option value="">Especialista en sucursal</option>' : finalSpecs.map((u) => `<option value="${escapeHtml(u.id)}">${escapeHtml(u.name || u.username)}</option>`).join('')}
+              </select>
+              <input type="date" class="cal-input tabular" id="slot-date-${escapeHtml(r.id)}" value="${escapeHtml(prefDate)}" style="flex:0 1 140px;" />
+              <select class="cal-input tabular" id="slot-time-${escapeHtml(r.id)}" style="flex:0 1 110px;">
+                ${timeOptions.map((t) => `<option value="${t}" ${t === prefTime ? 'selected' : ''}>${t}</option>`).join('')}
+              </select>
+              <button type="button" class="btn btn-primary btn-sm" data-enable-slot-id="${escapeHtml(r.id)}">✅ Habilitar Horario</button>
+              <button type="button" class="btn btn-outline btn-sm" data-reject-slot-id="${escapeHtml(r.id)}">❌ Rechazar</button>
+            </div>
+          ` : (isEnabled ? `
+            <div style="display:flex; flex-wrap:wrap; gap:8px; align-items:center; justify-content:space-between; font-size:12px; color:#15803d; font-weight:700;">
+              <span>✅ Habilitado para el ${escapeHtml(r.enabledDate || '')} a las ${escapeHtml(r.enabledTime || '')} (${escapeHtml(r.enabledSpecialistName || 'Especialista')})</span>
+              ${waReplyUrl ? `<a href="${escapeHtml(waReplyUrl)}" target="_blank" rel="noopener" class="btn btn-outline btn-sm" style="text-decoration:none;">📲 Avisar por WhatsApp</a>` : ''}
+            </div>
+          ` : '')}
+        </div>
+      `;
+    }).join('');
+
+    return pendingCount;
+  }
+
+  async function enableClientSlotRequest(requestId, overridePayload = null) {
+    const reqs = loadClientBookingRequests();
+    const rIdx = reqs.findIndex((r) => r && String(r.id) === String(requestId));
+    if (rIdx === -1) {
+      showToast('Solicitud de horario no encontrada.', 'error');
+      return { ok: false, error: 'Solicitud no encontrada' };
+    }
+    const req = reqs[rIdx];
+    const specEl = document.getElementById(`slot-spec-${requestId}`);
+    const dateEl = document.getElementById(`slot-date-${requestId}`);
+    const timeEl = document.getElementById(`slot-time-${requestId}`);
+
+    const enabledDate = String((overridePayload && overridePayload.date) || (dateEl && dateEl.value) || req.preferredDate || getLocalDateKey(new Date())).slice(0, 10);
+    const enabledTime = String((overridePayload && overridePayload.time) || (timeEl && timeEl.value) || req.preferredTime || '11:00').slice(0, 5);
+    const chosenSpecId = String((overridePayload && overridePayload.specialistUserId) || (specEl && specEl.value) || '');
+    const performers = loadMenuUsersList();
+    const specObj = performers.find((u) => String(u.id) === chosenSpecId) || performers[0] || null;
+    const nowIso = new Date().toISOString();
+
+    const updatedReq = {
+      ...req,
+      status: 'slot_enabled',
+      enabledDate,
+      enabledTime,
+      enabledSpecialistUserId: (specObj && specObj.id) || chosenSpecId || '',
+      enabledSpecialistUsername: (specObj && specObj.username) || '',
+      enabledSpecialistName: (overridePayload && overridePayload.specialistName) || (specObj && (specObj.name || specObj.username)) || 'Especialista asignada',
+      enabledByName: activeUser.name || activeUser.username,
+      enabledAt: nowIso,
+      updatedAt: nowIso,
+    };
+
+    reqs[rIdx] = updatedReq;
+    localStorage.setItem('tb_client_booking_requests', JSON.stringify(reqs));
+    if (window.TBFirebaseSync) {
+      if (typeof window.TBFirebaseSync.forceUpsertArrayItem === 'function') {
+        await window.TBFirebaseSync.forceUpsertArrayItem('tb_client_booking_requests', updatedReq).catch(() => {});
+      } else if (typeof window.TBFirebaseSync.flushNow === 'function') {
+        await window.TBFirebaseSync.flushNow().catch(() => {});
+      }
+    }
+
+    renderClientTransferValidationCard();
+    showToast(`✅ Horario habilitado para ${updatedReq.clientName || 'la clienta'} (${enabledDate} ${enabledTime}).`, 'success', 4500);
+    return { ok: true, request: updatedReq };
+  }
+
+  async function rejectClientSlotRequest(requestId) {
+    const reqs = loadClientBookingRequests();
+    const rIdx = reqs.findIndex((r) => r && String(r.id) === String(requestId));
+    if (rIdx === -1) return { ok: false, error: 'No encontrada' };
+    const nowIso = new Date().toISOString();
+    const updatedReq = {
+      ...reqs[rIdx],
+      status: 'slot_rejected',
+      updatedAt: nowIso,
+      rejectedByName: activeUser.name || activeUser.username,
+    };
+    reqs[rIdx] = updatedReq;
+    localStorage.setItem('tb_client_booking_requests', JSON.stringify(reqs));
+    if (window.TBFirebaseSync && typeof window.TBFirebaseSync.forceUpsertArrayItem === 'function') {
+      await window.TBFirebaseSync.forceUpsertArrayItem('tb_client_booking_requests', updatedReq).catch(() => {});
+    }
+    renderClientTransferValidationCard();
+    showToast('Solicitud de horario rechazada.', 'info');
+    return { ok: true, request: updatedReq };
+  }
+
   function renderClientTransferValidationCard() {
     const card = document.getElementById('card-client-transfer-validation');
     const badge = document.getElementById('menu-transfer-pending-badge');
@@ -1303,6 +1456,8 @@
       cfgToggleBtn.style.display = isPriv ? 'inline-flex' : 'none';
     }
 
+    const pendingSlotsCount = renderClientSlotRequestsList();
+
     const reqs = loadClientBookingRequests()
       .filter((r) => r && r.paymentMethod === 'Transferencia')
       .sort((a, b) => {
@@ -1312,14 +1467,17 @@
         return String(b.createdAt || '').localeCompare(String(a.createdAt || ''));
       });
 
-    const pendingCount = reqs.filter((r) => r.status === 'pending_transfer').length;
+    const pendingTransfersCount = reqs.filter((r) => r.status === 'pending_transfer').length;
+    const totalPending = pendingTransfersCount + pendingSlotsCount;
     if (badge) {
-      badge.textContent = pendingCount > 0 ? `${pendingCount} pendiente${pendingCount === 1 ? '' : 's'}` : 'Al día';
-      badge.className = `badge ${pendingCount > 0 ? 'badge-warn' : 'badge-success'} tabular`;
+      badge.textContent = totalPending > 0 ? `${totalPending} pendiente${totalPending === 1 ? '' : 's'}` : 'Al día';
+      badge.className = `badge ${totalPending > 0 ? 'badge-warn' : 'badge-success'} tabular`;
     }
 
     if (reqs.length === 0) {
-      listEl.innerHTML = '<div style="padding:12px 14px; border-radius:12px; background:#f9f5f7; color:#6b5b63; font-size:13px;">No hay transferencias pendientes de validar por ahora.</div>';
+      listEl.innerHTML = pendingSlotsCount > 0
+        ? ''
+        : '<div style="padding:12px 14px; border-radius:12px; background:#f9f5f7; color:#6b5b63; font-size:13px;">No hay transferencias ni solicitudes de horario pendientes por ahora.</div>';
       return;
     }
 
@@ -1519,6 +1677,19 @@
         if (rejBtn) rejectClientTransferBooking(rejBtn.dataset.rejectTransferId);
       });
     }
+
+    const slotListEl = document.getElementById('menu-slot-requests-list');
+    if (slotListEl) {
+      slotListEl.addEventListener('click', (e) => {
+        const enBtn = e.target && e.target.closest ? e.target.closest('[data-enable-slot-id]') : null;
+        if (enBtn) {
+          enableClientSlotRequest(enBtn.dataset.enableSlotId);
+          return;
+        }
+        const rejBtn = e.target && e.target.closest ? e.target.closest('[data-reject-slot-id]') : null;
+        if (rejBtn) rejectClientSlotRequest(rejBtn.dataset.rejectSlotId);
+      });
+    }
   }
 
   renderUserContext();
@@ -1550,6 +1721,9 @@
     renderVipAccountVerificationCard,
     verifyVipClientAccount,
     renderClientTransferValidationCard,
+    renderClientSlotRequestsList,
+    enableClientSlotRequest,
+    rejectClientSlotRequest,
     confirmClientTransferBooking,
     rejectClientTransferBooking,
     saveClientPayConfig,

@@ -32,7 +32,7 @@
   const activeUser = getActiveSessionUser();
   if (!activeUser) {
     sessionStorage.removeItem('tb_active_user');
-    window.location.replace('index.html');
+    window.location.replace('acceso.html');
     return;
   }
 
@@ -798,10 +798,10 @@
   function logoutAfterCierre() {
     closeCierreModal();
     if (window.TBSessionManager && typeof window.TBSessionManager.manualLogout === 'function') {
-      window.TBSessionManager.manualLogout('index.html');
+      window.TBSessionManager.manualLogout('acceso.html');
     } else {
       sessionStorage.removeItem('tb_active_user');
-      window.location.replace('index.html');
+      window.location.replace('acceso.html');
     }
   }
 
@@ -851,10 +851,10 @@
     });
 
     document.getElementById('btn-resdia-logout').addEventListener('click', () => {
-      if (window.TBSessionManager) window.TBSessionManager.manualLogout('index.html');
+      if (window.TBSessionManager) window.TBSessionManager.manualLogout('acceso.html');
       else {
         sessionStorage.removeItem('tb_active_user');
-        window.location.replace('index.html');
+        window.location.replace('acceso.html');
       }
     });
 

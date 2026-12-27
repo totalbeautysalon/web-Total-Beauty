@@ -33,7 +33,7 @@
   const activeUser = getActiveUser();
   if (!activeUser) {
     sessionStorage.removeItem('tb_active_user');
-    window.location.replace('index.html');
+    window.location.replace('acceso.html');
     return;
   }
 
@@ -569,10 +569,10 @@
     });
 
     document.getElementById('btn-aud-logout').addEventListener('click', () => {
-      if (SessionMgr) SessionMgr.manualLogout('index.html');
+      if (SessionMgr) SessionMgr.manualLogout('acceso.html');
       else {
         sessionStorage.removeItem('tb_active_user');
-        window.location.replace('index.html');
+        window.location.replace('acceso.html');
       }
     });
 

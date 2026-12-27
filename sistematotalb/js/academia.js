@@ -34,7 +34,7 @@
 
   if (!enforceSessionAuth()) {
     sessionStorage.removeItem('tb_active_user');
-    window.location.replace('index.html');
+    window.location.replace('acceso.html');
     return;
   }
 
@@ -2913,10 +2913,10 @@ ctx.restore();
     });
 
     document.getElementById('btn-aca-logout').addEventListener('click', () => {
-      if (window.TBSessionManager) window.TBSessionManager.manualLogout('index.html');
+      if (window.TBSessionManager) window.TBSessionManager.manualLogout('acceso.html');
       else {
         sessionStorage.removeItem('tb_active_user');
-        window.location.replace('index.html');
+        window.location.replace('acceso.html');
       }
     });
 

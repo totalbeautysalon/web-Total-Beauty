@@ -35,7 +35,7 @@
   const activeUser = getActiveUser();
   if (!activeUser) {
     sessionStorage.removeItem('tb_active_user');
-    window.location.replace('index.html');
+    window.location.replace('acceso.html');
     return;
   }
 
@@ -360,11 +360,11 @@
 
     document.getElementById('btn-ent-logout').addEventListener('click', () => {
       if (SessionMgr && typeof SessionMgr.logoutWithRegisterGuard === 'function') {
-        SessionMgr.logoutWithRegisterGuard({ fallbackHref: 'index.html' });
+        SessionMgr.logoutWithRegisterGuard({ fallbackHref: 'acceso.html' });
         return;
       }
       sessionStorage.removeItem('tb_active_user');
-      window.location.href = 'index.html';
+      window.location.href = 'acceso.html';
     });
 
     document.getElementById('ent-amount').addEventListener('input', updateLivePreview);

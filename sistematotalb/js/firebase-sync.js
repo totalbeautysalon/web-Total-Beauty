@@ -179,7 +179,7 @@
     const page = getCurrentSyncPageFile();
     const core = ['tb_users', 'tb_security_policies', 'tb_cash_ledger'];
     const mapByPage = {
-      'index.html': ['tb_users', 'tb_security_policies'],
+      'acceso.html': ['tb_users', 'tb_security_policies'],
       'cupon.html': ['tb_users', 'tb_security_policies', 'tb_pv_coupons'],
       'crm.html': [
         'tb_users', 'tb_security_policies', 'tb_crm_clients', 'tb_pv_sales', 'tb_pv_apartados',
@@ -229,7 +229,7 @@
   function shouldWatchKeyOnPage(key) {
     if (!REALTIME_WATCH_KEYS.has(key)) return false;
     const page = getCurrentSyncPageFile();
-    if (page === 'index.html' || page === 'manual.html' || page === 'cupon.html' || page === 'checador.html' || page === 'cotizacion.html' || page === 'academia.html') {
+    if (page === 'acceso.html' || page === 'manual.html' || page === 'cupon.html' || page === 'checador.html' || page === 'cotizacion.html' || page === 'academia.html') {
       return false;
     }
     if (key === 'tb_pv_apartados') {

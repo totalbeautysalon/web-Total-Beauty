@@ -1,4 +1,4 @@
-const CACHE_NAME = 'tb-beneficios-v9';
+const CACHE_NAME = 'tb-beneficios-v14';
 
 self.addEventListener('install', (event) => {
   self.skipWaiting();

@@ -757,6 +757,28 @@
                     <option value="240"></option>
                   </datalist>
                 </div>
+                <div class="form-group" style="display:flex; flex-direction:column; gap:6px; justify-content:center;">
+                  <label style="display:inline-flex; align-items:center; gap:6px; font-size:12px; font-weight:700; cursor:pointer;">
+                    <input type="checkbox" id="service-visible-client-app" checked />
+                    📱 Visible en App Clientas (+5%)
+                  </label>
+                  <label style="display:inline-flex; align-items:center; gap:6px; font-size:12px; font-weight:700; cursor:pointer;">
+                    <input type="checkbox" id="service-requires-eval" />
+                    📋 Requiere valoración (sin costo en App)
+                  </label>
+                </div>
+                <div class="form-group">
+                  <label class="form-label" for="service-schedule-mode">Modalidad especialista</label>
+                  <select class="form-control" id="service-schedule-mode">
+                    <option value="auto">Según especialista asignada</option>
+                    <option value="planta">De planta (agenda directa)</option>
+                    <option value="citas">Por citas (confirmar hora en menu.html)</option>
+                  </select>
+                </div>
+                <div class="form-group" style="flex:1 1 100%;">
+                  <label class="form-label">Especialista(s) que realizan este servicio</label>
+                  <div id="service-specialists-box" style="display:flex; flex-wrap:wrap; gap:8px; padding:8px 10px; border-radius:10px; border:1px solid var(--border-subtle, #e4d8df); background:#fcf9fb;"></div>
+                </div>
                 <button type="submit" class="btn btn-primary" id="btn-submit-service">Agregar</button>
               </div>
             </form>

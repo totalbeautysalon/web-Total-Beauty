@@ -29,7 +29,7 @@
   const activeUser = getActiveSessionUser();
   if (!activeUser) {
     sessionStorage.removeItem('tb_active_user');
-    window.location.replace('index.html');
+    window.location.replace('acceso.html');
     return;
   }
 
@@ -5319,7 +5319,7 @@
     if (logoutBtn) {
       logoutBtn.addEventListener('click', () => {
         if (window.TBSessionManager && typeof window.TBSessionManager.manualLogout === 'function') {
-          window.TBSessionManager.manualLogout('index.html');
+          window.TBSessionManager.manualLogout('acceso.html');
         }
       });
     }

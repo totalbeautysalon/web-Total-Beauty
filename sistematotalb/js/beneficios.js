@@ -58,8 +58,11 @@
       time: '',
       depositPreset: 'min50',
       depositAmount: 50,
-      paymentMethod: 'Mercado Pago',
+      paymentMethod: 'Tarjeta',
       lastResult: null,
+      bypassPendingTransferNotice: false,
+      enabledSlotRequestId: '',
+      preferredTime: '11:00',
     },
     visitTicketsById: new Map(),
     visitPhotosByKey: new Map(),
@@ -543,8 +546,34 @@
     return [...map.values()];
   }
 
+  function mergeCollectionById(remoteList, localList) {
+    const map = new Map();
+    const getTs = (r) => String((r && (r.updatedAt || r.createdAt)) || '');
+    (Array.isArray(remoteList) ? remoteList : []).forEach((r) => {
+      if (r && r.id) map.set(String(r.id), r);
+    });
+    (Array.isArray(localList) ? localList : []).forEach((r) => {
+      if (!r || !r.id) return;
+      const k = String(r.id);
+      const prev = map.get(k);
+      if (!prev || getTs(r) >= getTs(prev)) {
+        map.set(k, r);
+      }
+    });
+    return [...map.values()];
+  }
+
   async function pullCollection(key, timeoutMs = 3000) {
     const localArr = loadJsonArray(key);
+    const resolveMerged = (remoteList) => {
+      const freshLocal = loadJsonArray(key);
+      if (key === CRM_COLLECTION) return mergeCrmLists(remoteList, freshLocal);
+      if (key === BOOKING_REQUESTS_COLLECTION || key === 'tb_pv_apartados') {
+        return mergeCollectionById(remoteList, freshLocal);
+      }
+      return remoteList.length > 0 ? remoteList : freshLocal;
+    };
+
     const db = initFirebase();
     if (db) {
       const sdkList = await withTimeout(
@@ -565,7 +594,7 @@
         null
       );
       if (Array.isArray(sdkList)) {
-        const finalList = key === CRM_COLLECTION ? mergeCrmLists(sdkList, localArr) : (sdkList.length > 0 ? sdkList : localArr);
+        const finalList = resolveMerged(sdkList);
         if (finalList.length > 0) saveJsonArray(key, finalList);
         return finalList;
       }
@@ -573,7 +602,7 @@
 
     const restList = await pullCollectionViaRest(key);
     if (Array.isArray(restList)) {
-      const finalList = key === CRM_COLLECTION ? mergeCrmLists(restList, localArr) : (restList.length > 0 ? restList : localArr);
+      const finalList = resolveMerged(restList);
       if (finalList.length > 0) saveJsonArray(key, finalList);
       return finalList;
     }
@@ -1001,7 +1030,7 @@
       const remaining = Number(apt.remaining != null ? apt.remaining : Math.max(0, totalSale - paidTotal));
 
       let liquidation = null;
-      const isLiquidated = apt.status === 'liquidated' || apt.status === 'completed' || (remaining <= 0 && totalSale > 0) || Boolean(linkedSale);
+      const isLiquidated = apt.status === 'liquidated' || apt.status === 'completed' || Boolean(linkedSale);
       if (isLiquidated) {
         const liqDate = String(
           (linkedSale && (linkedSale.dateKey || linkedSale.timestamp)) ||
@@ -2149,9 +2178,14 @@
       loadClientSession,
       getPublicAppUrl,
       getSessionClient: () => state.sessionClient,
+      getClientVisitsAndCoupons,
       switchDashboardTab,
       goToBookingStep,
       getAvailableSlotsForClientBooking,
+      getServiceBookingSetup,
+      getActivePendingTransferForClient,
+      findClientSlotRequestForService,
+      requestAppointmentOnlySlot,
       submitClientBooking,
       handleMercadoPagoReturn,
       renderBookingWizard,
@@ -2206,9 +2240,11 @@
     return `${String(h).padStart(2, '0')}:${String(mm).padStart(2, '0')}`;
   }
 
+  const CLIENT_APP_SURCHARGE_RATE = 0.05; // +5% ajustado para App de Clientas
+
   function getActiveBookingServices() {
     return (Array.isArray(state.services) ? state.services : [])
-      .filter((s) => s && s.active !== false && !s.archived)
+      .filter((s) => s && s.active !== false && !s.archived && s.visibleInClientApp !== false)
       .sort((a, b) => String(a.name || '').localeCompare(String(b.name || ''), 'es'));
   }
 
@@ -2223,7 +2259,9 @@
   }
 
   function getServiceDisplayPrice(service) {
-    return Number((service && (service.salePrice != null ? service.salePrice : service.price)) || 0) || 0;
+    if (service && service.requiresEvaluation === true) return 0;
+    const base = Number((service && (service.salePrice != null ? service.salePrice : service.price)) || 0) || 0;
+    return Math.round(base * (1 + CLIENT_APP_SURCHARGE_RATE) * 100) / 100;
   }
 
   function getSpecialistOccupiedIntervals(spec, dateKey) {
@@ -2264,15 +2302,73 @@
     return intervals;
   }
 
+  const SALON_CLOSE_MIN = 21 * 60; // Cierre del salón 9:00 PM
+
+  function isClientSpecialistAppointmentOnly(specObj, dateKey = '') {
+    if (!specObj) return false;
+    if (specObj.appointmentOnly === true || specObj.soloPorCitas === true) return true;
+    const ws = specObj.workSchedule && typeof specObj.workSchedule === 'object' ? specObj.workSchedule : null;
+    if (ws) {
+      if (ws.appointmentOnly === true) return true;
+      const cleanDate = String(dateKey || '').slice(0, 10);
+      if (cleanDate && ws.months && typeof ws.months === 'object') {
+        const mCfg = ws.months[cleanDate.slice(0, 7)];
+        if (mCfg && mCfg.enabled) {
+          if (mCfg.appointmentOnly) return true;
+          const dCfg = mCfg.days && mCfg.days[cleanDate];
+          if (dCfg && dCfg.appointmentOnly) return true;
+        }
+      }
+    }
+    const sms = specObj.stylistMonthlySchedules && typeof specObj.stylistMonthlySchedules === 'object' ? specObj.stylistMonthlySchedules : null;
+    if (sms && dateKey) {
+      const mCfg2 = sms[String(dateKey).slice(0, 7)];
+      if (mCfg2) {
+        if (mCfg2.appointmentOnly) return true;
+        const dCfg2 = mCfg2.days && mCfg2.days[String(dateKey).slice(0, 10)];
+        if (dCfg2 && dCfg2.appointmentOnly) return true;
+      }
+    }
+    return false;
+  }
+
+  function getServiceBookingSetup(service, dateKey = '') {
+    const allPerformers = getActiveBookingSpecialists();
+    const assignedIds = service && Array.isArray(service.specialistUserIds) && service.specialistUserIds.length > 0
+      ? new Set(service.specialistUserIds.map(String))
+      : null;
+    const assignedSpecs = assignedIds
+      ? allPerformers.filter((u) => assignedIds.has(String(u.id)))
+      : allPerformers;
+    const mode = String((service && service.appointmentMode) || 'auto');
+
+    if (mode === 'citas') {
+      return { assignedSpecs, plantaSpecs: [], requiresSlotConfirmation: true };
+    }
+    if (mode === 'planta') {
+      return { assignedSpecs, plantaSpecs: assignedSpecs, requiresSlotConfirmation: false };
+    }
+    if (assignedSpecs.length === 0) {
+      return { assignedSpecs: [], plantaSpecs: [], requiresSlotConfirmation: false };
+    }
+    const plantaSpecs = assignedSpecs.filter((u) => !isClientSpecialistAppointmentOnly(u, dateKey));
+    const requiresSlotConfirmation = plantaSpecs.length === 0;
+    return { assignedSpecs, plantaSpecs, requiresSlotConfirmation };
+  }
+
   function isSlotFreeForSpecialist(spec, dateKey, slotStartMin, durationMin) {
     if (!dateKey || slotStartMin == null) return false;
     const monthKey = dateKey.slice(0, 7);
-    const monthly = spec && spec.stylistMonthlySchedules && spec.stylistMonthlySchedules[monthKey];
+    const monthly = (spec && spec.stylistMonthlySchedules && spec.stylistMonthlySchedules[monthKey])
+      || (spec && spec.workSchedule && spec.workSchedule.months && spec.workSchedule.months[monthKey] && spec.workSchedule.months[monthKey].enabled
+          ? spec.workSchedule.months[monthKey]
+          : null);
     const dayCfg = monthly && monthly.days && monthly.days[dateKey];
     if (dayCfg && dayCfg.works === false) return false;
 
     const workStart = (dayCfg && parseHHMMToMin(dayCfg.start)) != null ? parseHHMMToMin(dayCfg.start) : 9 * 60;
-    const workEnd = (dayCfg && parseHHMMToMin(dayCfg.end)) != null ? parseHHMMToMin(dayCfg.end) : 22 * 60;
+    const rawWorkEnd = (dayCfg && parseHHMMToMin(dayCfg.end)) != null ? parseHHMMToMin(dayCfg.end) : SALON_CLOSE_MIN;
+    const workEnd = Math.min(SALON_CLOSE_MIN, rawWorkEnd);
     const slotEndMin = slotStartMin + durationMin;
     if (slotStartMin < workStart || slotEndMin > workEnd) return false;
 
@@ -2280,19 +2376,24 @@
     return !occupied.some(([s, e]) => slotStartMin < e && slotEndMin > s);
   }
 
-  function getAvailableSlotsForClientBooking(specialistId, dateKey, durationMinutes = 60, nowDate = new Date()) {
+  function getAvailableSlotsForClientBooking(specialistId, dateKey, durationMinutes = 60, nowDate = new Date(), serviceObj = null) {
     if (!dateKey) return [];
     const dur = Math.max(15, Number(durationMinutes) || 60);
     const todayKey = formatLocalDateKey(nowDate);
     const nowMin = nowDate.getHours() * 60 + nowDate.getMinutes();
     const minStart = dateKey === todayKey ? nowMin : 0;
 
-    const performers = getActiveBookingSpecialists();
+    const setup = getServiceBookingSetup(serviceObj, dateKey);
+    if (serviceObj && setup.requiresSlotConfirmation) {
+      return [];
+    }
+
+    const performers = serviceObj ? setup.plantaSpecs : getActiveBookingSpecialists();
     if (specialistId) {
       const spec = performers.find((u) => String(u.id) === String(specialistId));
       if (!spec) return [];
       const slots = [];
-      for (let m = 9 * 60; m + dur <= 22 * 60; m += 30) {
+      for (let m = 9 * 60; m + dur <= SALON_CLOSE_MIN; m += 30) {
         if (m < minStart) continue;
         if (isSlotFreeForSpecialist(spec, dateKey, m, dur)) {
           slots.push({ time: minToHHMM(m), specialistId: spec.id, specialistName: spec.name || spec.username });
@@ -2302,8 +2403,10 @@
     }
 
     if (performers.length === 0) {
+      const allPerformers = getActiveBookingSpecialists();
+      if (serviceObj && allPerformers.length > 0) return [];
       const fallback = [];
-      for (let m = 9 * 60; m + dur <= 21 * 60; m += 30) {
+      for (let m = 9 * 60; m + dur <= SALON_CLOSE_MIN; m += 30) {
         if (m < minStart) continue;
         fallback.push({ time: minToHHMM(m), specialistId: '', specialistName: 'Especialista disponible' });
       }
@@ -2311,7 +2414,7 @@
     }
 
     const slots = [];
-    for (let m = 9 * 60; m + dur <= 22 * 60; m += 30) {
+    for (let m = 9 * 60; m + dur <= SALON_CLOSE_MIN; m += 30) {
       if (m < minStart) continue;
       const freeSpec = performers.find((spec) => isSlotFreeForSpecialist(spec, dateKey, m, dur));
       if (freeSpec) {
@@ -2340,11 +2443,13 @@
       }
       batch.forEach((sv) => {
         const price = getServiceDisplayPrice(sv);
+        const isEval = Boolean(sv && sv.requiresEvaluation === true);
         committed.push({
           serviceId: sv.id,
-          name: sv.name,
+          name: isEval ? `${sv.name} (Valoración sin costo)` : sv.name,
           salePrice: price,
-          salonPrice: Number(sv.salonPrice != null ? sv.salonPrice : price),
+          salonPrice: isEval ? 0 : Number(sv.salonPrice != null ? sv.salonPrice : price),
+          requiresEvaluation: isEval,
           durationMinutes: getServiceDurationMin(sv),
           date: state.booking.date,
           time: state.booking.time,
@@ -2361,9 +2466,33 @@
     const batch = getSelectedBatchServices();
     if (batch.length === 0) return { ok: state.booking.items.length > 0 };
     if (!state.booking.date || !state.booking.time) {
-      return { ok: false, error: 'Selecciona el día y horario disponible para tus servicios.' };
+      return { ok: false, error: 'Selecciona el día y horario disponible para tu servicio.' };
     }
-    const itemsNow = getPendingAndDraftBookingItems();
+    const itemsNow = [];
+    const performers = getActiveBookingSpecialists();
+    let spec = performers.find((u) => String(u.id) === String(state.booking.specialistId || ''));
+    if (!spec && !state.booking.specialistId) {
+      const dur = batch.reduce((s, sv) => s + getServiceDurationMin(sv), 0);
+      const startMin = parseHHMMToMin(state.booking.time);
+      spec = performers.find((p) => isSlotFreeForSpecialist(p, state.booking.date, startMin, dur)) || null;
+    }
+    batch.forEach((sv) => {
+      const price = getServiceDisplayPrice(sv);
+      const isEval = Boolean(sv && sv.requiresEvaluation === true);
+      itemsNow.push({
+        serviceId: sv.id,
+        name: isEval ? `${sv.name} (Valoración sin costo)` : sv.name,
+        salePrice: price,
+        salonPrice: isEval ? 0 : Number(sv.salonPrice != null ? sv.salonPrice : price),
+        requiresEvaluation: isEval,
+        durationMinutes: getServiceDurationMin(sv),
+        date: state.booking.date,
+        time: state.booking.time,
+        performedByUserId: (spec && spec.id) || '',
+        performedByUsername: (spec && spec.username) || '',
+        performedByName: (spec && (spec.name || spec.username)) || 'Por asignar',
+      });
+    });
     state.booking.items = itemsNow;
     state.booking.selectedServiceIds = [];
     return { ok: true };
@@ -2374,8 +2503,14 @@
     if (!client) return;
     const nameEl = document.getElementById('ben-book-client');
     const phoneEl = document.getElementById('ben-book-phone');
-    if (nameEl && !nameEl.value) nameEl.value = client.fullName || '';
-    if (phoneEl && !phoneEl.value) phoneEl.value = client.phone || client.phoneNormalized || '';
+    if (nameEl) {
+      nameEl.value = client.fullName || '';
+      nameEl.readOnly = true;
+    }
+    if (phoneEl) {
+      phoneEl.value = client.phone || client.phoneNormalized || '';
+      phoneEl.readOnly = true;
+    }
   }
 
   function getBookingDraftTotal() {
@@ -2403,17 +2538,22 @@
 
   function renderBookingServiceList() {
     const listEl = document.getElementById('ben-book-service-list');
+    const selectedSummaryEl = document.getElementById('ben-book-selected-summary');
     const draftWrap = document.getElementById('ben-book-draft-wrap');
     const draftList = document.getElementById('ben-book-draft-list');
     const searchEl = document.getElementById('ben-book-service-search');
     if (!listEl) return;
 
     const q = String((searchEl && searchEl.value) || '').trim().toLowerCase();
+    const selectedSet = new Set(state.booking.selectedServiceIds.slice(0, 1).map(String));
+    const hasSelected = selectedSet.size > 0;
+    if (searchEl) searchEl.hidden = hasSelected;
+
     const services = getActiveBookingServices().filter((sv) => {
+      if (hasSelected) return selectedSet.has(String(sv.id));
       if (!q) return true;
       return `${sv.name || ''} ${sv.category || ''}`.toLowerCase().includes(q);
     });
-    const selectedSet = new Set(state.booking.selectedServiceIds.map(String));
 
     if (services.length === 0) {
       listEl.innerHTML = '<div class="ben-empty">No encontramos servicios con ese nombre por ahora.</div>';
@@ -2422,35 +2562,49 @@
         const isSel = selectedSet.has(String(sv.id));
         const dur = getServiceDurationMin(sv);
         const price = getServiceDisplayPrice(sv);
+        const isEval = sv.requiresEvaluation === true;
+        const priceText = isEval ? 'Valoración $0.00' : formatMoney(price);
         return `
-          <button type="button" class="ben-service-option${isSel ? ' selected' : ''}" data-book-service-id="${escapeHtml(sv.id)}">
+          <button type="button" class="ben-service-option${isSel ? ' active selected' : ''}" aria-pressed="${isSel ? 'true' : 'false'}" data-book-service-id="${escapeHtml(sv.id)}">
             <div>
-              <strong>${escapeHtml(sv.name || 'Servicio')}</strong>
-              <small>⏱️ ${dur} min${sv.category ? ` · ${escapeHtml(sv.category)}` : ''}</small>
+              <strong>${isSel ? '✅ ' : ''}${escapeHtml(sv.name || 'Servicio')}</strong>
+              <small>⏱️ ${dur} min${isEval ? ' · 📋 Requiere valoración sin costo' : ''}${sv.category ? ` · ${escapeHtml(sv.category)}` : ''}${isSel ? ' · Toca para eliminar selección' : ''}</small>
             </div>
-            <span class="ben-service-price tabular">${escapeHtml(formatMoney(price))}</span>
+            <div class="ben-service-right">
+              <span class="ben-service-price tabular">${escapeHtml(priceText)}</span>
+              ${isSel ? '<span class="ben-service-check">✕ Toca para eliminar</span>' : ''}
+            </div>
           </button>
         `;
       }).join('');
     }
 
-    if (draftWrap && draftList) {
-      const committed = Array.isArray(state.booking.items) ? state.booking.items : [];
-      draftWrap.hidden = committed.length === 0;
-      draftList.innerHTML = committed.map((it, idx) => `
-        <div class="ben-item-card">
-          <div class="ben-item-top">
-            <div>
-              <strong>${escapeHtml(it.name)}</strong>
-              <span class="ben-item-meta">🗓️ ${escapeHtml(formatReadableDate(it.date) || it.date)} · ${escapeHtml(formatTime12h(it.time) || it.time)} · 👩‍🎨 ${escapeHtml(it.performedByName || 'Por asignar')}</span>
-            </div>
-            <div style="display:flex; align-items:center; gap:8px;">
-              <strong class="tabular">${escapeHtml(formatMoney(it.salePrice))}</strong>
-              <button type="button" class="ben-btn ben-btn-soft ben-btn-sm" data-remove-draft-idx="${idx}" style="width:auto; min-height:32px; padding:4px 10px;">✕</button>
-            </div>
+    if (selectedSummaryEl) {
+      const selectedBatch = getSelectedBatchServices();
+      if (selectedBatch.length === 0) {
+        selectedSummaryEl.hidden = true;
+        selectedSummaryEl.innerHTML = '';
+      } else {
+        const sv = selectedBatch[0];
+        const sumTotal = getServiceDisplayPrice(sv);
+        const sumDur = getServiceDurationMin(sv);
+        const isEval = sv.requiresEvaluation === true;
+        selectedSummaryEl.hidden = false;
+        selectedSummaryEl.innerHTML = `
+          <div class="ben-selected-summary-head">
+            <span>✅ Seleccionaste: ${escapeHtml(sv.name || 'Servicio')}</span>
+            <span class="tabular">${isEval ? 'Valoración sin costo ($0.00)' : escapeHtml(formatMoney(sumTotal))} · ${sumDur} min</span>
           </div>
-        </div>
-      `).join('');
+          <div class="ben-selected-summary-chips">
+            <span class="ben-selected-chip">✓ Toca la tarjeta verde de arriba para eliminar selección</span>
+          </div>
+        `;
+      }
+    }
+
+    if (draftWrap && draftList) {
+      draftWrap.hidden = true;
+      draftList.innerHTML = '';
     }
   }
 
@@ -2466,11 +2620,89 @@
     state.booking.specialistId = sel.value;
   }
 
+  function getActivePendingTransferForClient() {
+    const client = state.sessionClient;
+    if (!client || !client.phoneNormalized) return null;
+    const reqs = Array.isArray(state.bookingRequests) ? state.bookingRequests : [];
+    const matching = reqs
+      .filter((r) => r && r.paymentMethod === 'Transferencia' && r.status === 'pending_transfer' && normalizePhoneKey(r.phone || r.phoneNormalized) === client.phoneNormalized)
+      .sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')));
+    return matching[0] || null;
+  }
+
+  function findClientSlotRequestForService(serviceId) {
+    const client = state.sessionClient;
+    if (!client || !client.phoneNormalized || !serviceId) return { enabled: null, pending: null };
+    const reqs = (Array.isArray(state.bookingRequests) ? state.bookingRequests : [])
+      .filter((r) => r && r.requestKind === 'appointment_only_slot' && String(r.serviceId || '') === String(serviceId) && normalizePhoneKey(r.phone || r.phoneNormalized) === client.phoneNormalized && !r.slotConsumed)
+      .sort((a, b) => String(b.updatedAt || b.createdAt || '').localeCompare(String(a.updatedAt || a.createdAt || '')));
+    return {
+      enabled: reqs.find((r) => r.status === 'slot_enabled') || null,
+      pending: reqs.find((r) => r.status === 'pending_slot_approval') || null,
+    };
+  }
+
+  function buildSlotRequestWhatsAppUrl(req, cfg) {
+    const waDigits = String((cfg && cfg.whatsappNumber) || '5650560824').replace(/\D/g, '') || '5650560824';
+    const fullPhone = waDigits.length === 10 ? `52${waDigits}` : waDigits;
+    const msg = [
+      'Hola Total Beauty, solicito confirmar disponibilidad con la especialista para agendar:',
+      `Solicitud: ${req.requestFolio}`,
+      `Clienta: ${req.clientName}`,
+      `WhatsApp: ${req.phone}`,
+      `Servicio: ${req.serviceName}`,
+      `Día deseado: ${req.preferredDate}`,
+      `Horario deseado: ${formatTime12h(req.preferredTime) || req.preferredTime}`,
+    ].join('\n');
+    return `https://wa.me/${fullPhone}?text=${encodeURIComponent(msg)}`;
+  }
+
+  async function requestAppointmentOnlySlot(preferredDateOverride = '', preferredTimeOverride = '') {
+    const client = state.sessionClient;
+    const batch = getSelectedBatchServices();
+    const sv = batch[0] || null;
+    if (!client || !sv) {
+      return { ok: false, error: 'Selecciona el servicio y verifica tu sesión.' };
+    }
+    const prefDate = String(preferredDateOverride || state.booking.date || formatLocalDateKey(new Date())).slice(0, 10);
+    const prefTime = String(preferredTimeOverride || state.booking.preferredTime || '11:00').slice(0, 5);
+    const setup = getServiceBookingSetup(sv, prefDate);
+    const nowIso = new Date().toISOString();
+    const randCode = Math.random().toString(36).toUpperCase().replace(/[^A-Z0-9]/g, '').slice(2, 6) || 'SL01';
+    const reqObj = {
+      id: `slot_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
+      requestKind: 'appointment_only_slot',
+      requestFolio: `SOL-${randCode}`,
+      clientId: client.id || '',
+      clientName: formatClientFullName(client.fullName || ''),
+      phone: client.phoneNormalized || normalizePhoneKey(client.phone),
+      phoneNormalized: client.phoneNormalized || normalizePhoneKey(client.phone),
+      serviceId: sv.id,
+      serviceName: sv.name,
+      preferredDate: prefDate,
+      preferredTime: prefTime,
+      specialistUserIds: setup.assignedSpecs.map((u) => u.id),
+      specialistNames: setup.assignedSpecs.map((u) => u.name || u.username),
+      status: 'pending_slot_approval',
+      slotConsumed: false,
+      createdAt: nowIso,
+      updatedAt: nowIso,
+    };
+    await pushArrayDocToFirebase(BOOKING_REQUESTS_COLLECTION, reqObj);
+    const cfg = { ...DEFAULT_BOOKING_PAY_CONFIG, ...(state.bookingConfig || {}) };
+    const whatsappUrl = buildSlotRequestWhatsAppUrl(reqObj, cfg);
+    renderBookingAvailableSlots();
+    return { ok: true, request: reqObj, whatsappUrl };
+  }
+
   function renderBookingAvailableSlots() {
     const dateEl = document.getElementById('ben-book-date');
     const timeSel = document.getElementById('ben-book-time');
     const pillsEl = document.getElementById('ben-book-time-pills');
     const hintEl = document.getElementById('ben-book-schedule-hint');
+    const timeFieldEl = document.getElementById('ben-book-time-field');
+    const apptBoxEl = document.getElementById('ben-book-appt-only-box');
+    const nextStep2Btn = document.getElementById('btn-book-step2-next');
     if (!dateEl || !pillsEl) return;
 
     const todayKey = formatLocalDateKey(new Date());
@@ -2481,8 +2713,80 @@
     dateEl.value = state.booking.date;
 
     const batch = getSelectedBatchServices();
+    const activeService = batch[0] || null;
     const totalDur = batch.length > 0 ? batch.reduce((s, sv) => s + getServiceDurationMin(sv), 0) : 60;
-    const slots = getAvailableSlotsForClientBooking(state.booking.specialistId, state.booking.date, totalDur);
+    const setup = getServiceBookingSetup(activeService, state.booking.date);
+
+    if (activeService && setup.requiresSlotConfirmation) {
+      const { enabled: enabledReq, pending: pendingReq } = findClientSlotRequestForService(activeService.id);
+      const cfg = { ...DEFAULT_BOOKING_PAY_CONFIG, ...(state.bookingConfig || {}) };
+
+      if (enabledReq && !enabledReq.slotConsumed) {
+        state.booking.enabledSlotRequestId = enabledReq.id;
+        state.booking.date = enabledReq.enabledDate || state.booking.date;
+        dateEl.value = state.booking.date;
+        state.booking.specialistId = enabledReq.enabledSpecialistUserId || '';
+        const hTime = String(enabledReq.enabledTime || '11:00');
+        state.booking.time = hTime;
+        if (timeFieldEl) timeFieldEl.hidden = false;
+        if (nextStep2Btn) nextStep2Btn.disabled = false;
+        if (apptBoxEl) {
+          apptBoxEl.hidden = false;
+          apptBoxEl.innerHTML = `<div class="ben-inline-alert ok">✅ <strong>¡Horario confirmado por recepción!</strong> Se habilitó el ${escapeHtml(formatReadableDate(state.booking.date) || state.booking.date)} a las ${escapeHtml(formatTime12h(hTime) || hTime)} para tu apartado.</div>`;
+        }
+        pillsEl.innerHTML = `<button type="button" class="ben-time-pill tabular active" data-book-time-val="${escapeHtml(hTime)}">${escapeHtml(formatTime12h(hTime) || hTime)}</button>`;
+        if (timeSel) timeSel.innerHTML = `<option value="${escapeHtml(hTime)}" selected>${escapeHtml(formatTime12h(hTime) || hTime)}</option>`;
+        if (hintEl) hintEl.textContent = 'Horario exclusivo habilitado tras confirmar con nuestra especialista.';
+        return;
+      }
+
+      state.booking.enabledSlotRequestId = '';
+      state.booking.time = '';
+      if (timeFieldEl) timeFieldEl.hidden = true;
+      if (nextStep2Btn) nextStep2Btn.disabled = true;
+      if (apptBoxEl) {
+        apptBoxEl.hidden = false;
+        if (pendingReq) {
+          const waUrl = buildSlotRequestWhatsAppUrl(pendingReq, cfg);
+          apptBoxEl.innerHTML = `
+            <div class="ben-inline-alert info" style="margin-bottom:8px;">
+              ⏳ <strong>Solicitud ${escapeHtml(pendingReq.requestFolio)} en espera de confirmación.</strong>
+              Confirmaremos disponibilidad con la especialista para el ${escapeHtml(formatReadableDate(pendingReq.preferredDate) || pendingReq.preferredDate)} (${escapeHtml(formatTime12h(pendingReq.preferredTime) || pendingReq.preferredTime)}). Cuando se habilite en recepción, aparecerá tu horario aquí.
+            </div>
+            <div style="display:flex; flex-direction:column; gap:8px;">
+              <a href="${escapeHtml(waUrl)}" target="_blank" rel="noopener" class="ben-btn ben-btn-primary ben-btn-sheen" style="text-decoration:none;">📲 Enviar / Reenviar WhatsApp de Confirmación</a>
+              <button type="button" class="ben-btn ben-btn-outline ben-btn-sm" id="btn-book-refresh-slot-status">🔄 Verificar si ya habilitaron mi horario</button>
+            </div>
+          `;
+        } else {
+          const prefOpts = [];
+          for (let m = 9 * 60; m + totalDur <= SALON_CLOSE_MIN; m += 60) {
+            const hhmm = minToHHMM(m);
+            prefOpts.push(`<option value="${hhmm}" ${state.booking.preferredTime === hhmm ? 'selected' : ''}>${escapeHtml(formatTime12h(hhmm) || hhmm)}</option>`);
+          }
+          apptBoxEl.innerHTML = `
+            <strong style="display:block; font-size:13px; color:var(--ben-primary-deep); margin-bottom:6px;">📌 Servicio bajo cita previa con especialista</strong>
+            <p style="margin:0 0 10px; font-size:12.5px; color:var(--ben-muted);">Este servicio requiere confirmar primero con nuestra especialista. Elige tu fecha y horario sugerido y envíanos WhatsApp; en cuanto confirmemos, habilitaremos tu hora aquí para que apartes.</p>
+            <div class="ben-field" style="margin-bottom:10px;">
+              <label for="ben-book-pref-time">Horario que te gustaría</label>
+              <select class="ben-input tabular" id="ben-book-pref-time">${prefOpts.join('')}</select>
+            </div>
+            <button type="button" class="ben-btn ben-btn-primary ben-btn-sheen" id="btn-book-request-slot-wa">📲 Solicitar Disponibilidad por WhatsApp</button>
+          `;
+        }
+      }
+      return;
+    }
+
+    state.booking.enabledSlotRequestId = '';
+    if (timeFieldEl) timeFieldEl.hidden = false;
+    if (apptBoxEl) {
+      apptBoxEl.hidden = true;
+      apptBoxEl.innerHTML = '';
+    }
+    if (nextStep2Btn) nextStep2Btn.disabled = false;
+
+    const slots = getAvailableSlotsForClientBooking(state.booking.specialistId, state.booking.date, totalDur, new Date(), activeService);
 
     if (timeSel) {
       timeSel.innerHTML = '<option value="">Selecciona hora</option>' + slots.map((sl) => (
@@ -2496,8 +2800,8 @@
     if (timeSel) timeSel.value = state.booking.time;
 
     if (slots.length === 0) {
-      pillsEl.innerHTML = '<span class="ben-hint" style="color:var(--ben-error-text);">No hay horarios disponibles en esta fecha con la especialista seleccionada.</span>';
-      if (hintEl) hintEl.textContent = 'Prueba otro día u otra especialista.';
+      pillsEl.innerHTML = '<span class="ben-hint" style="color:var(--ben-error-text);">No hay horarios disponibles en esta fecha. Prueba otro día.</span>';
+      if (hintEl) hintEl.textContent = 'Elige otra fecha para ver horarios disponibles.';
       return;
     }
 
@@ -2507,8 +2811,38 @@
       </button>
     `).join('');
     if (hintEl) {
-      hintEl.textContent = `Mostrando ${slots.length} horario${slots.length === 1 ? '' : 's'} abierto${slots.length === 1 ? '' : 's'} (${totalDur} min estimados).`;
+      hintEl.textContent = `Mostrando ${slots.length} horario${slots.length === 1 ? '' : 's'} disponible${slots.length === 1 ? '' : 's'} (${totalDur} min · cierre 9:00 p. m.).`;
     }
+  }
+
+  function buildCopyableBankRowsHtml(cfg, req = null) {
+    const bank = String((cfg && cfg.bankName) || 'Santander');
+    const beneficiary = String((cfg && cfg.bankBeneficiary) || 'Total Beauty Salon');
+    const clabe = String((cfg && cfg.bankClabe) || '').trim();
+    const waNum = String((cfg && cfg.whatsappNumber) || '5650560824').replace(/\D/g, '') || '5650560824';
+    const rows = [
+      { label: 'Banco', value: bank, copyValue: bank },
+      { label: 'Beneficiario', value: beneficiary, copyValue: beneficiary },
+      { label: 'CLABE / Cuenta', value: clabe || 'Solicítala por WhatsApp', copyValue: clabe },
+      ...(req ? [
+        { label: 'Monto a transferir', value: formatMoney(req.depositAmount || 0), copyValue: Number(req.depositAmount || 0).toFixed(2) },
+        { label: 'Concepto / Folio', value: String(req.requestFolio || ''), copyValue: String(req.requestFolio || '') },
+      ] : []),
+      { label: 'WhatsApp comprobante', value: waNum, copyValue: waNum },
+    ];
+    return `
+      <div class="ben-bank-copy-list">
+        ${rows.map((r) => `
+          <div class="ben-bank-copy-row">
+            <div class="ben-bank-copy-info">
+              <span>${escapeHtml(r.label)}</span>
+              <strong class="tabular">${escapeHtml(r.value)}</strong>
+            </div>
+            ${r.copyValue ? `<button type="button" class="ben-copy-mini" data-copy-text="${escapeHtml(r.copyValue)}">📋 Copiar</button>` : ''}
+          </div>
+        `).join('')}
+      </div>
+    `;
   }
 
   function renderBookingStep4() {
@@ -2520,39 +2854,47 @@
     const submitBtn = document.getElementById('btn-book-submit-pay');
     const cfg = { ...DEFAULT_BOOKING_PAY_CONFIG, ...(state.bookingConfig || {}) };
 
+    const depField = document.getElementById('ben-book-deposit-field');
+    const payField = document.getElementById('ben-book-pay-methods-field');
     const items = getPendingAndDraftBookingItems();
+    const isFreeEval = items.length > 0 && items.every((it) => it && it.requiresEvaluation === true);
     const total = Math.round(items.reduce((s, it) => s + Number(it.salePrice || 0), 0) * 100) / 100;
 
     if (sumEl) {
       const firstIt = items[0] || {};
       sumEl.innerHTML = `
         <div class="ben-visit-row">
-          <span class="ben-visit-row-lbl">Servicios</span>
-          <span class="ben-visit-row-val">${escapeHtml(items.map((i) => i.name).join(', ') || 'Sin servicios')}</span>
+          <span class="ben-visit-row-lbl">${isFreeEval ? 'Valoración' : 'Servicio'}</span>
+          <span class="ben-visit-row-val">${escapeHtml(items.map((i) => i.name).join(', ') || 'Sin servicio')}</span>
         </div>
         <div class="ben-visit-row">
           <span class="ben-visit-row-lbl">Fecha y hora</span>
           <span class="ben-visit-row-val">${escapeHtml(formatReadableDate(firstIt.date) || firstIt.date || '')}${firstIt.time ? ` · ${escapeHtml(formatTime12h(firstIt.time) || firstIt.time)}` : ''}</span>
         </div>
         <div class="ben-visit-row">
-          <span class="ben-visit-row-lbl">Especialista</span>
-          <span class="ben-visit-row-val">${escapeHtml([...new Set(items.map((i) => i.performedByName).filter(Boolean))].join(', ') || 'Por asignar')}</span>
-        </div>
-        <div class="ben-visit-row">
-          <span class="ben-visit-row-lbl">Total servicios</span>
-          <span class="ben-visit-row-val tabular">${escapeHtml(formatMoney(total))}</span>
+          <span class="ben-visit-row-lbl">${isFreeEval ? 'Costo valoración' : 'Total servicio'}</span>
+          <span class="ben-visit-row-val tabular">${isFreeEval ? 'Sin costo ($0.00)' : escapeHtml(formatMoney(total))}</span>
         </div>
       `;
+    }
+
+    if (depField) depField.hidden = isFreeEval;
+    if (payField) payField.hidden = isFreeEval;
+    if (isFreeEval) {
+      if (bankBox) bankBox.hidden = true;
+      if (submitBtn) submitBtn.textContent = '📅 Agendar Valoración Sin Costo';
+      return;
     }
 
     applyDepositPreset(state.booking.depositPreset || 'min50');
 
     const mpAllowed = cfg.mpEnabled !== false;
+    const isCardPay = state.booking.paymentMethod !== 'Transferencia';
     if (mpCard) {
       mpCard.hidden = !mpAllowed;
-      mpCard.classList.toggle('active', state.booking.paymentMethod === 'Mercado Pago');
+      mpCard.classList.toggle('active', isCardPay);
     }
-    if (!mpAllowed && state.booking.paymentMethod === 'Mercado Pago') {
+    if (!mpAllowed && isCardPay) {
       state.booking.paymentMethod = 'Transferencia';
     }
     if (trfCard) {
@@ -2562,12 +2904,7 @@
     const isTransfer = state.booking.paymentMethod === 'Transferencia';
     if (bankBox) bankBox.hidden = !isTransfer;
     if (bankDetails && isTransfer) {
-      bankDetails.innerHTML = `
-        <div><strong>Banco:</strong> ${escapeHtml(cfg.bankName || 'Santander')}</div>
-        <div><strong>Beneficiario:</strong> ${escapeHtml(cfg.bankBeneficiary || 'Total Beauty Salon')}</div>
-        <div><strong>CLABE / Cuenta:</strong> <span class="tabular">${escapeHtml(cfg.bankClabe || 'Solicítala al enviar tu mensaje por WhatsApp')}</span></div>
-        <div><strong>WhatsApp comprobante:</strong> <span class="tabular">${escapeHtml(cfg.whatsappNumber || '5650560824')}</span></div>
-      `;
+      bankDetails.innerHTML = buildCopyableBankRowsHtml(cfg, null);
     }
     if (submitBtn) {
       submitBtn.textContent = isTransfer
@@ -2592,18 +2929,35 @@
     });
     resCard.hidden = false;
 
-    if (result.type === 'mp_confirmed') {
+    if (result.type === 'eval_confirmed') {
       const apt = result.apartado;
       const firstIt = (apt.items && apt.items[0]) || {};
       resBody.innerHTML = `
         <div class="ben-inline-alert ok" style="margin-bottom:12px;">
-          ✅ <strong>¡Pago confirmado con Mercado Pago!</strong> Tu cita ya está apartada en el calendario de Total Beauty.
+          ✅ <strong>¡Valoración sin costo agendada!</strong> Tu espacio quedó apartado en el calendario de Total Beauty.
         </div>
         <div class="ben-visit-timeline">
           <div class="ben-visit-row"><span class="ben-visit-row-lbl">Folio</span><span class="ben-visit-row-val tabular">APT-${String(apt.folio).padStart(4, '0')}</span></div>
-          <div class="ben-visit-row"><span class="ben-visit-row-lbl">Servicios</span><span class="ben-visit-row-val">${escapeHtml((apt.items || []).map((i) => i.name).join(', '))}</span></div>
+          <div class="ben-visit-row"><span class="ben-visit-row-lbl">Valoración</span><span class="ben-visit-row-val">${escapeHtml((apt.items || []).map((i) => i.name).join(', '))}</span></div>
           <div class="ben-visit-row"><span class="ben-visit-row-lbl">Fecha y hora</span><span class="ben-visit-row-val">${escapeHtml(formatReadableDate(firstIt.date) || firstIt.date)} · ${escapeHtml(formatTime12h(firstIt.time) || firstIt.time)}</span></div>
-          <div class="ben-visit-row"><span class="ben-visit-row-lbl">Especialista</span><span class="ben-visit-row-val">${escapeHtml(apt.specialistName || firstIt.performedByName || 'Total Beauty')}</span></div>
+          <div class="ben-visit-row"><span class="ben-visit-row-lbl">Costo</span><span class="ben-visit-row-val tabular">Sin costo ($0.00)</span></div>
+        </div>
+        <div class="ben-step-nav" style="margin-top:14px;">
+          <button type="button" class="ben-btn ben-btn-outline" id="btn-book-go-visits">🗓️ Ver en Mis Visitas</button>
+          <button type="button" class="ben-btn ben-btn-primary" id="btn-book-new-another">+ Agendar otra cita</button>
+        </div>
+      `;
+    } else if (result.type === 'mp_confirmed') {
+      const apt = result.apartado;
+      const firstIt = (apt.items && apt.items[0]) || {};
+      resBody.innerHTML = `
+        <div class="ben-inline-alert ok" style="margin-bottom:12px;">
+          ✅ <strong>¡Pago con tarjeta confirmado!</strong> Tu cita ya está apartada en el calendario de Total Beauty.
+        </div>
+        <div class="ben-visit-timeline">
+          <div class="ben-visit-row"><span class="ben-visit-row-lbl">Folio</span><span class="ben-visit-row-val tabular">APT-${String(apt.folio).padStart(4, '0')}</span></div>
+          <div class="ben-visit-row"><span class="ben-visit-row-lbl">Servicio</span><span class="ben-visit-row-val">${escapeHtml((apt.items || []).map((i) => i.name).join(', '))}</span></div>
+          <div class="ben-visit-row"><span class="ben-visit-row-lbl">Fecha y hora</span><span class="ben-visit-row-val">${escapeHtml(formatReadableDate(firstIt.date) || firstIt.date)} · ${escapeHtml(formatTime12h(firstIt.time) || firstIt.time)}</span></div>
           <div class="ben-visit-row"><span class="ben-visit-row-lbl">Anticipo pagado</span><span class="ben-visit-row-val tabular">${escapeHtml(formatMoney(apt.deposit || 0))}</span></div>
           <div class="ben-visit-row"><span class="ben-visit-row-lbl">Saldo en sucursal</span><span class="ben-visit-row-val tabular">${escapeHtml(formatMoney(apt.remaining || 0))}</span></div>
         </div>
@@ -2615,16 +2969,21 @@
     } else if (result.type === 'transfer_pending') {
       const req = result.request;
       const waUrl = result.whatsappUrl;
+      const cfg = { ...DEFAULT_BOOKING_PAY_CONFIG, ...(state.bookingConfig || {}) };
       const firstIt = (req.items && req.items[0]) || {};
       resBody.innerHTML = `
         <div class="ben-inline-alert info" style="margin-bottom:12px;">
-          ⏳ <strong>Solicitud registrada (${escapeHtml(req.requestFolio)}).</strong> Envíamos tu comprobante por WhatsApp para validar la transferencia y apartar tu espacio en el calendario.
+          ⏳ <strong>Solicitud registrada (${escapeHtml(req.requestFolio)}).</strong> Envíanos tu comprobante por WhatsApp para validar la transferencia y apartar tu espacio en el calendario.
         </div>
         <div class="ben-visit-timeline">
-          <div class="ben-visit-row"><span class="ben-visit-row-lbl">Servicios</span><span class="ben-visit-row-val">${escapeHtml((req.items || []).map((i) => i.name).join(', '))}</span></div>
+          <div class="ben-visit-row"><span class="ben-visit-row-lbl">Servicio</span><span class="ben-visit-row-val">${escapeHtml((req.items || []).map((i) => i.name).join(', '))}</span></div>
           <div class="ben-visit-row"><span class="ben-visit-row-lbl">Fecha y hora</span><span class="ben-visit-row-val">${escapeHtml(formatReadableDate(firstIt.date) || firstIt.date)} · ${escapeHtml(formatTime12h(firstIt.time) || firstIt.time)}</span></div>
           <div class="ben-visit-row"><span class="ben-visit-row-lbl">Monto a transferir</span><span class="ben-visit-row-val tabular">${escapeHtml(formatMoney(req.depositAmount || 0))}</span></div>
           <div class="ben-visit-row"><span class="ben-visit-row-lbl">Saldo pendiente</span><span class="ben-visit-row-val tabular">${escapeHtml(formatMoney(Math.max(0, Number(req.totalSale || 0) - Number(req.depositAmount || 0))))}</span></div>
+        </div>
+        <div class="ben-bank-box" id="ben-book-result-bank-box" style="margin-top:12px;">
+          <strong style="display:block; font-size:13px; color:var(--ben-primary-deep); margin-bottom:8px;">🏦 Datos para realizar tu transferencia</strong>
+          ${buildCopyableBankRowsHtml(cfg, req)}
         </div>
         <a href="${escapeHtml(waUrl)}" target="_blank" rel="noopener" class="ben-btn ben-btn-primary ben-btn-sheen" id="btn-book-send-wa-receipt" style="margin-top:12px; text-decoration:none;">
           📲 Enviar Comprobante por WhatsApp
@@ -2637,7 +2996,7 @@
     } else if (result.type === 'mp_error') {
       resBody.innerHTML = `
         <div class="ben-inline-alert err" style="margin-bottom:12px;">
-          ${escapeHtml(result.message || 'No se pudo confirmar tu pago en Mercado Pago.')}
+          ${escapeHtml(result.message || 'No se pudo confirmar tu pago con tarjeta.')}
         </div>
         <button type="button" class="ben-btn ben-btn-primary" id="btn-book-retry-step4">← Volver a intentar</button>
       `;
@@ -2646,7 +3005,7 @@
     const goVisitsBtn = document.getElementById('btn-book-go-visits');
     if (goVisitsBtn) goVisitsBtn.addEventListener('click', () => switchDashboardTab('visitas'));
     const newAnotherBtn = document.getElementById('btn-book-new-another');
-    if (newAnotherBtn) newAnotherBtn.addEventListener('click', () => resetBookingWizard());
+    if (newAnotherBtn) newAnotherBtn.addEventListener('click', () => resetBookingWizard(true));
     const retryBtn = document.getElementById('btn-book-retry-step4');
     if (retryBtn) {
       retryBtn.addEventListener('click', () => {
@@ -2656,7 +3015,7 @@
     }
   }
 
-  function resetBookingWizard() {
+  function resetBookingWizard(bypassPendingTransfer = false) {
     state.booking = {
       step: 1,
       selectedServiceIds: [],
@@ -2666,8 +3025,11 @@
       time: '',
       depositPreset: 'min50',
       depositAmount: 50,
-      paymentMethod: 'Mercado Pago',
+      paymentMethod: 'Tarjeta',
       lastResult: null,
+      bypassPendingTransferNotice: Boolean(bypassPendingTransfer),
+      enabledSlotRequestId: '',
+      preferredTime: '11:00',
     };
     prefillClientBookingContact();
     renderBookingWizard();
@@ -2685,8 +3047,37 @@
       renderBookingResultCard(state.booking.lastResult);
       return;
     }
+    const pendingTrf = getActivePendingTransferForClient();
+    if (pendingTrf && !state.booking.bypassPendingTransferNotice) {
+      const cfg = { ...DEFAULT_BOOKING_PAY_CONFIG, ...(state.bookingConfig || {}) };
+      renderBookingResultCard({
+        type: 'transfer_pending',
+        request: pendingTrf,
+        whatsappUrl: buildTransferWhatsAppUrl(pendingTrf, cfg),
+      });
+      return;
+    }
+
     const resCard = document.getElementById('ben-book-result-card');
     if (resCard) resCard.hidden = true;
+
+    const pendingBanner = document.getElementById('ben-book-pending-transfer-banner');
+    if (pendingBanner) {
+      if (pendingTrf) {
+        pendingBanner.hidden = false;
+        pendingBanner.innerHTML = `⏳ Tienes una transferencia en proceso (<strong>${escapeHtml(pendingTrf.requestFolio)}</strong>). <button type="button" class="ben-copy-mini" id="btn-book-show-pending-transfer" style="margin-left:6px;">Ver datos de transferencia</button>`;
+        const showTrfBtn = document.getElementById('btn-book-show-pending-transfer');
+        if (showTrfBtn) {
+          showTrfBtn.addEventListener('click', () => {
+            state.booking.bypassPendingTransferNotice = false;
+            renderBookingWizard();
+          });
+        }
+      } else {
+        pendingBanner.hidden = true;
+        pendingBanner.innerHTML = '';
+      }
+    }
 
     const step = state.booking.step || 1;
     const badgeEl = document.getElementById('ben-book-step-badge');
@@ -2730,6 +3121,21 @@
     return `https://wa.me/${fullPhone}?text=${encodeURIComponent(msg)}`;
   }
 
+  async function consumeEnabledSlotRequest(slotReqId) {
+    if (!slotReqId) return;
+    const reqs = Array.isArray(state.bookingRequests) ? state.bookingRequests : [];
+    const target = reqs.find((r) => r && String(r.id) === String(slotReqId));
+    if (!target || target.slotConsumed) return;
+    const updated = {
+      ...target,
+      slotConsumed: true,
+      status: 'slot_used',
+      updatedAt: new Date().toISOString(),
+    };
+    await pushArrayDocToFirebase(BOOKING_REQUESTS_COLLECTION, updated);
+    state.booking.enabledSlotRequestId = '';
+  }
+
   async function finalizeMercadoPagoApartado(req, paymentId, paidAmount) {
     const existingApt = (Array.isArray(state.apartados) ? state.apartados : []).find((a) => (
       a && ((paymentId && String(a.mpPaymentId || '') === String(paymentId)) || (req.apartadoId && String(a.id) === String(req.apartadoId)))
@@ -2757,10 +3163,10 @@
       folio: assignedFolio,
       createdAt: nowIso,
       createdDateKey: todayKey,
-      createdByName: `${req.clientName || 'Clienta'} (App VIP · MP)`,
+      createdByName: `${req.clientName || 'Clienta'} (App VIP · Tarjeta)`,
       createdByUsername: 'appclientes',
-      cashierName: 'Mercado Pago Online',
-      depositReceivedByName: 'Mercado Pago Online',
+      cashierName: 'Pago en Línea (Tarjeta)',
+      depositReceivedByName: 'Pago en Línea (Tarjeta)',
       client: req.clientName || 'Clienta VIP',
       phone: req.phone || '',
       specialistUserId: req.specialistUserId || (items[0] && items[0].performedByUserId) || '',
@@ -2776,12 +3182,12 @@
       payments: depositVal > 0
         ? [{
             amount: depositVal,
-            method: 'Mercado Pago',
+            method: 'Tarjeta',
             dateKey: todayKey,
             timestamp: nowIso,
-            receivedByName: 'Mercado Pago Online',
-            receivedByUsername: 'mercadopago',
-            cashierName: 'Mercado Pago Online',
+            receivedByName: 'Pago en Línea (Tarjeta)',
+            receivedByUsername: 'online_card',
+            cashierName: 'Pago en Línea (Tarjeta)',
             mpPaymentId: String(paymentId || ''),
             bookingRequestId: req.id,
           }]
@@ -2806,6 +3212,9 @@
       updatedAt: nowIso,
     };
     await pushArrayDocToFirebase(BOOKING_REQUESTS_COLLECTION, updatedReq);
+    if (req.enabledSlotRequestId) {
+      await consumeEnabledSlotRequest(req.enabledSlotRequestId);
+    }
     try { localStorage.removeItem(MP_PENDING_DRAFT_KEY); } catch { /* ignore */ }
     return newApartado;
   }
@@ -2820,8 +3229,12 @@
       return { ok: false, error: committed.error || 'Faltan servicios.' };
     }
 
-    const clientNameRaw = (document.getElementById('ben-book-client') || {}).value || (state.sessionClient && state.sessionClient.fullName) || '';
-    const phoneRaw = (document.getElementById('ben-book-phone') || {}).value || (state.sessionClient && state.sessionClient.phone) || '';
+    const clientNameRaw = (state.sessionClient && state.sessionClient.fullName)
+      ? state.sessionClient.fullName
+      : ((document.getElementById('ben-book-client') || {}).value || '');
+    const phoneRaw = (state.sessionClient && (state.sessionClient.phone || state.sessionClient.phoneNormalized))
+      ? (state.sessionClient.phone || state.sessionClient.phoneNormalized)
+      : ((document.getElementById('ben-book-phone') || {}).value || '');
     const notesRaw = (document.getElementById('ben-book-notes') || {}).value || '';
 
     const clientName = formatClientFullName(clientNameRaw);
@@ -2833,6 +3246,62 @@
     if (phoneNorm.length !== 10) {
       setInlineFeedback('ben-book-step4-err', 'Ingresa tu número de WhatsApp a 10 dígitos.');
       return { ok: false, error: 'WhatsApp a 10 dígitos requerido.' };
+    }
+
+    const isFreeEval = items.length > 0 && items.every((it) => it && it.requiresEvaluation === true);
+    if (isFreeEval) {
+      const apartados = loadJsonArray('tb_pv_apartados');
+      const maxFolio = apartados.reduce((mx, a) => Math.max(mx, Number((a && a.folio) || 0) || 0), 0);
+      let nextStoredFolio = 1;
+      try { nextStoredFolio = Number(localStorage.getItem('tb_pv_next_apartado_folio') || 1) || 1; } catch { nextStoredFolio = 1; }
+      const assignedFolio = Math.max(maxFolio + 1, nextStoredFolio);
+      try { localStorage.setItem('tb_pv_next_apartado_folio', String(assignedFolio + 1)); } catch { /* ignore */ }
+
+      const now = new Date();
+      const todayKey = formatLocalDateKey(now);
+      const nowIso = now.toISOString();
+      const firstIt = items[0] || {};
+      const evalApartado = {
+        id: `apt_val_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
+        folio: assignedFolio,
+        createdAt: nowIso,
+        createdDateKey: todayKey,
+        createdByName: `${clientName} (App VIP · Valoración)`,
+        createdByUsername: 'appclientes',
+        cashierName: 'Valoración Sin Costo (App VIP)',
+        depositReceivedByName: 'Sin costo ($0.00)',
+        client: clientName,
+        phone: phoneNorm,
+        specialistUserId: firstIt.performedByUserId || '',
+        specialistUsername: firstIt.performedByUsername || '',
+        specialistName: [...new Set(items.map((i) => i.performedByName).filter(Boolean))].join(', ') || 'Por asignar',
+        items,
+        totalSale: 0,
+        totalSalon: 0,
+        deposit: 0,
+        paidTotal: 0,
+        remaining: 0,
+        withoutApartado: false,
+        isEvaluation: true,
+        payments: [],
+        arrived: false,
+        status: 'scheduled',
+        saleFolio: null,
+        completedAt: null,
+        source: 'appclientes_valoracion',
+        rescheduleNote: String(notesRaw || '').trim(),
+      };
+      await pushArrayDocToFirebase('tb_pv_apartados', evalApartado);
+      if (state.booking.enabledSlotRequestId) {
+        await consumeEnabledSlotRequest(state.booking.enabledSlotRequestId);
+      }
+      state.booking.lastResult = {
+        type: 'eval_confirmed',
+        apartado: evalApartado,
+      };
+      renderDashboard();
+      renderBookingWizard();
+      return { ok: true, mode: 'free_evaluation', apartado: evalApartado };
     }
 
     const totalSale = Math.round(items.reduce((s, it) => s + Number(it.salePrice || 0), 0) * 100) / 100;
@@ -2851,7 +3320,7 @@
 
     const nowIso = new Date().toISOString();
     const firstIt = items[0] || {};
-    const method = state.booking.paymentMethod === 'Transferencia' ? 'Transferencia' : 'Mercado Pago';
+    const method = state.booking.paymentMethod === 'Transferencia' ? 'Transferencia' : 'Tarjeta';
     const randCode = Math.random().toString(36).toUpperCase().replace(/[^A-Z0-9]/g, '').slice(2, 6) || 'TB01';
     const requestFolio = `${method === 'Transferencia' ? 'TRF' : 'MP'}-${randCode}`;
 
@@ -2873,6 +3342,7 @@
       depositAmount: depVal,
       paymentMethod: method,
       status: method === 'Transferencia' ? 'pending_transfer' : 'pending_mp',
+      enabledSlotRequestId: state.booking.enabledSlotRequestId || '',
       notes: String(notesRaw || '').trim(),
       createdAt: nowIso,
       updatedAt: nowIso,
@@ -2881,7 +3351,11 @@
     const cfg = { ...DEFAULT_BOOKING_PAY_CONFIG, ...(state.bookingConfig || {}) };
 
     if (method === 'Transferencia') {
+      state.booking.bypassPendingTransferNotice = false;
       await pushArrayDocToFirebase(BOOKING_REQUESTS_COLLECTION, bookingReq);
+      if (state.booking.enabledSlotRequestId) {
+        await consumeEnabledSlotRequest(state.booking.enabledSlotRequestId);
+      }
       const whatsappUrl = buildTransferWhatsAppUrl(bookingReq, cfg);
       state.booking.lastResult = {
         type: 'transfer_pending',
@@ -2893,10 +3367,10 @@
       return { ok: true, mode: 'transfer', request: bookingReq, whatsappUrl };
     }
 
-    // Mercado Pago Checkout Pro
+    // Pago en línea con tarjeta
     const mpBase = String(cfg.mpApiBaseUrl || '').replace(/\/+$/, '');
     if (!mpBase) {
-      setInlineFeedback('ben-book-step4-err', 'Mercado Pago aún no está configurado en el servidor. Puedes apartar por Transferencia Bancaria.');
+      setInlineFeedback('ben-book-step4-err', 'El pago en línea con tarjeta aún no está disponible. Puedes apartar por Transferencia Bancaria.');
       return { ok: false, error: 'MP_API_NOT_CONFIGURED' };
     }
 
@@ -2923,7 +3397,7 @@
       const initPoint = data && (data.initPoint || data.init_point || data.sandbox_init_point);
       const preferenceId = data && (data.preferenceId || data.id || '');
       if (!res.ok || !data || !data.ok || !initPoint) {
-        const errMsg = (data && data.error) || 'No se pudo iniciar el pago con Mercado Pago.';
+        const errMsg = (data && data.error) || 'No se pudo iniciar el pago con tarjeta.';
         setInlineFeedback('ben-book-step4-err', errMsg);
         return { ok: false, error: errMsg };
       }
@@ -2936,7 +3410,7 @@
       }
       return { ok: true, mode: 'mercadopago_redirect', initPoint, preferenceId, request: bookingReq };
     } catch (err) {
-      const msg = (err && err.message) || 'Error de conexión con Mercado Pago.';
+      const msg = (err && err.message) || 'Error de conexión al procesar el pago con tarjeta.';
       setInlineFeedback('ben-book-step4-err', msg);
       return { ok: false, error: msg };
     } finally {
@@ -2959,7 +3433,7 @@
     if (mpStatus === 'failure' || mpStatus === 'rejected') {
       state.booking.lastResult = {
         type: 'mp_error',
-        message: 'El pago con Mercado Pago fue rechazado o cancelado. Puedes intentar nuevamente o elegir Transferencia.',
+        message: 'El pago con tarjeta fue rechazado o cancelado. Puedes intentar nuevamente o elegir Transferencia.',
       };
       switchDashboardTab('agendar');
       return { ok: false, status: mpStatus };
@@ -3001,7 +3475,7 @@
 
       state.booking.lastResult = {
         type: 'mp_error',
-        message: 'Mercado Pago aún reporta tu pago como pendiente. Cuando se apruebe, recarga tu app.',
+        message: 'Tu pago con tarjeta aún aparece pendiente de confirmación. Cuando se apruebe, recarga tu app.',
       };
       switchDashboardTab('agendar');
       return { ok: false, approved: false, status: (data && data.status) || mpStatus };
@@ -3022,9 +3496,9 @@
         const id = String(btn.dataset.bookServiceId || '');
         if (!id) return;
         const exists = state.booking.selectedServiceIds.includes(id);
-        state.booking.selectedServiceIds = exists
-          ? state.booking.selectedServiceIds.filter((x) => x !== id)
-          : [...state.booking.selectedServiceIds, id];
+        state.booking.selectedServiceIds = exists ? [] : [id];
+        state.booking.items = [];
+        state.booking.time = '';
         setInlineFeedback('ben-book-step1-err', '');
         renderBookingServiceList();
       });
@@ -3150,7 +3624,7 @@
 
     document.querySelectorAll('[data-book-pay]').forEach((btn) => {
       btn.addEventListener('click', () => {
-        state.booking.paymentMethod = btn.dataset.bookPay || 'Mercado Pago';
+        state.booking.paymentMethod = btn.dataset.bookPay || 'Tarjeta';
         setInlineFeedback('ben-book-step4-err', '');
         renderBookingStep4();
       });
@@ -3170,6 +3644,45 @@
           }
           copyBtn.textContent = '✓ CLABE copiada';
           setTimeout(() => { copyBtn.textContent = '📋 Copiar CLABE / Cuenta'; }, 2000);
+        } catch { /* ignore */ }
+      });
+    }
+
+    const agendarPane = document.getElementById('ben-tab-agendar');
+    if (agendarPane) {
+      agendarPane.addEventListener('click', async (e) => {
+        const reqSlotBtn = e.target && e.target.closest ? e.target.closest('#btn-book-request-slot-wa') : null;
+        if (reqSlotBtn) {
+          const prefSel = document.getElementById('ben-book-pref-time');
+          const prefTime = prefSel ? prefSel.value : state.booking.preferredTime;
+          state.booking.preferredTime = prefTime;
+          const res = await requestAppointmentOnlySlot(state.booking.date, prefTime);
+          if (res && res.ok && res.whatsappUrl && typeof window !== 'undefined' && typeof window.open === 'function') {
+            try { window.open(res.whatsappUrl, '_blank', 'noopener'); } catch { /* ignore */ }
+          }
+          return;
+        }
+        const refreshSlotBtn = e.target && e.target.closest ? e.target.closest('#btn-book-refresh-slot-status') : null;
+        if (refreshSlotBtn) {
+          refreshSlotBtn.disabled = true;
+          await syncAllClientData().catch(() => {});
+          renderBookingAvailableSlots();
+          return;
+        }
+        const copyBtnEl = e.target && e.target.closest ? e.target.closest('[data-copy-text]') : null;
+        if (!copyBtnEl) return;
+        const txt = String(copyBtnEl.dataset.copyText || '');
+        if (!txt) return;
+        try {
+          if (navigator && navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+            await navigator.clipboard.writeText(txt);
+          }
+          copyBtnEl.textContent = '✓ Copiado';
+          copyBtnEl.classList.add('is-copied');
+          setTimeout(() => {
+            copyBtnEl.textContent = '📋 Copiar';
+            copyBtnEl.classList.remove('is-copied');
+          }, 2000);
         } catch { /* ignore */ }
       });
     }

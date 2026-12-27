@@ -220,7 +220,7 @@
           <div class="ben-section-header-card">
             <div>
               <h2>📅 Agendar mi Cita</h2>
-              <p>Aparta tu horario paso a paso pagando con tarjeta (Mercado Pago) o transferencia.</p>
+              <p>Aparta tu horario paso a paso pagando con tarjeta o transferencia.</p>
             </div>
             <span class="ben-tag tabular" id="ben-book-step-badge">Paso 1 / 4</span>
           </div>
@@ -234,27 +234,29 @@
 
           <!-- Paso 1: Elegir Servicio(s) -->
           <div class="ben-card" id="ben-book-step-1">
+            <div id="ben-book-pending-transfer-banner" class="ben-inline-alert info" hidden style="margin-bottom:10px;"></div>
             <h3 class="ben-section-title">
               <span>1. ¿Qué servicio te gustaría agendar?</span>
             </h3>
             <input type="search" class="ben-input" id="ben-book-service-search" placeholder="🔍 Buscar uñas, pestañas, cejas, cabello..." autocomplete="off" />
             <div class="ben-service-grid" id="ben-book-service-list"></div>
+            <div class="ben-selected-summary-box" id="ben-book-selected-summary" hidden></div>
             <div id="ben-book-draft-wrap" hidden>
               <strong style="display:block; font-size:12.5px; color:var(--ben-primary-deep); margin-bottom:6px;">Servicios agregados a tu cita:</strong>
               <div class="ben-list" id="ben-book-draft-list"></div>
             </div>
             <div class="ben-inline-alert" id="ben-book-step1-err" hidden></div>
             <button type="button" class="ben-btn ben-btn-primary ben-btn-sheen" id="btn-book-step1-next">
-              Continuar: Elegir Especialista y Hora →
+              Continuar: Elegir Día y Hora →
             </button>
           </div>
 
-          <!-- Paso 2: Especialista, Día y Horario Disponible -->
+          <!-- Paso 2: Día y Horario Disponible -->
           <div class="ben-card" id="ben-book-step-2" hidden>
             <h3 class="ben-section-title">
-              <span>2. Elige Especialista, Día y Hora</span>
+              <span>2. Elige Día y Horario Disponible</span>
             </h3>
-            <div class="ben-field">
+            <div class="ben-field" id="ben-book-specialist-wrap" hidden style="display:none;">
               <label for="ben-book-specialist">Especialista</label>
               <select class="ben-input" id="ben-book-specialist">
                 <option value="">Cualquier especialista disponible</option>
@@ -264,13 +266,13 @@
               <label for="ben-book-date">Día de tu cita *</label>
               <input type="date" class="ben-input tabular" id="ben-book-date" required />
             </div>
-            <div class="ben-field">
+            <div class="ben-field" id="ben-book-time-field">
               <label for="ben-book-time">Horarios disponibles *</label>
               <select class="ben-input tabular" id="ben-book-time" hidden></select>
               <div class="ben-time-pills" id="ben-book-time-pills"></div>
-              <span class="ben-hint" id="ben-book-schedule-hint">Solo mostramos horarios abiertos según la agenda de tu especialista.</span>
+              <span class="ben-hint" id="ben-book-schedule-hint">Solo mostramos horarios disponibles según la duración de tu servicio y hora de cierre (9:00 p. m.).</span>
             </div>
-            <button type="button" class="ben-btn ben-btn-outline ben-btn-sm" id="btn-book-add-another">+ Agregar otro servicio distinto</button>
+            <div id="ben-book-appt-only-box" class="ben-bank-box" hidden style="margin-bottom:10px;"></div>
             <div class="ben-inline-alert" id="ben-book-step2-err" hidden></div>
             <div class="ben-step-nav">
               <button type="button" class="ben-btn ben-btn-soft" id="btn-book-step2-back">← Atrás</button>
@@ -285,11 +287,12 @@
             </h3>
             <div class="ben-field">
               <label for="ben-book-client">Nombre completo *</label>
-              <input type="text" class="ben-input" id="ben-book-client" required />
+              <input type="text" class="ben-input" id="ben-book-client" readonly required />
             </div>
             <div class="ben-field">
               <label for="ben-book-phone">Número de WhatsApp (10 dígitos) *</label>
-              <input type="tel" class="ben-input tabular" id="ben-book-phone" inputmode="numeric" required />
+              <input type="tel" class="ben-input tabular" id="ben-book-phone" inputmode="numeric" readonly required />
+              <span class="ben-hint">🔒 Tu nombre y teléfono están vinculados a tu cuenta y no son modificables.</span>
             </div>
             <div class="ben-field">
               <label for="ben-book-notes">Comentarios o preferencias para tu cita (opcional)</label>
@@ -309,7 +312,7 @@
             </h3>
             <div class="ben-visit-timeline" id="ben-book-summary-box"></div>
 
-            <div class="ben-field">
+            <div class="ben-field" id="ben-book-deposit-field">
               <label>¿Cuánto deseas apartar hoy? (Mínimo $50.00 MXN) *</label>
               <div class="ben-deposit-chips">
                 <button type="button" class="ben-dep-chip active" data-dep-preset="min50">$50 Mínimo</button>
@@ -319,11 +322,11 @@
               <input type="number" class="ben-input tabular" id="ben-book-deposit" min="50" step="0.01" value="50" required />
             </div>
 
-            <div class="ben-field">
+            <div class="ben-field" id="ben-book-pay-methods-field">
               <label>Elige tu método de pago *</label>
               <div class="ben-pay-methods-grid">
-                <button type="button" class="ben-pay-card active" id="btn-pay-method-mp" data-book-pay="Mercado Pago">
-                  <strong>💳 Tarjeta (Mercado Pago)</strong>
+                <button type="button" class="ben-pay-card active" id="btn-pay-method-mp" data-book-pay="Tarjeta">
+                  <strong>💳 Pago con Tarjeta</strong>
                   <span>Confirmación automática al instante en el calendario</span>
                 </button>
                 <button type="button" class="ben-pay-card" id="btn-pay-method-transfer" data-book-pay="Transferencia">

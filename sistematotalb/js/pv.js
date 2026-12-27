@@ -33,7 +33,7 @@
   const activeUser = getActiveSessionUser();
   if (!activeUser) {
     sessionStorage.removeItem('tb_active_user');
-    window.location.replace('index.html');
+    window.location.replace('acceso.html');
     return;
   }
 
@@ -693,6 +693,7 @@
           .map((service) => {
             const stationName = getStationName(service.stationId);
             const hasStation = Boolean(service.stationId && state.stations.some((s) => s.id === service.stationId));
+            const adjSalePrice = roundMoneyVal(Number(service.salePrice || 0) * (1 + CARD_APLAZO_SURCHARGE_RATE));
             return `
               <button type="button" class="service-card" data-add-service="${escapeHtml(service.id)}" ${hasStation ? '' : 'title="Asigna una estación en Configuración"'}>
                 <div class="service-card-top">
@@ -701,8 +702,8 @@
                 </div>
                 <div class="service-card-prices">
                   <div class="price-main">
-                    <span>Venta</span>
-                    <strong class="tabular">${formatMoney(service.salePrice)}</strong>
+                    <span>Venta (+7%)</span>
+                    <strong class="tabular">${formatMoney(adjSalePrice)}</strong>
                   </div>
                   <div class="price-salon-tag tabular">Salón: ${formatMoney(service.salonPrice)}</div>
                 </div>
@@ -714,7 +715,8 @@
     `;
   }
 
-  const CARD_APLAZO_SURCHARGE_RATE = 0.047;
+  const CARD_APLAZO_SURCHARGE_RATE = 0.07;
+  const CLIENT_APP_SURCHARGE_RATE = 0.05;
 
   function roundMoneyVal(val) {
     return Math.round((Number(val) || 0) * 100) / 100;
@@ -1807,13 +1809,13 @@
             feeActive
               ? `
           <div class="confirm-row" style="color: var(--accent-primary-hover, #9a6b2f); font-size: 12px;">
-            <span>Cargo Tarjeta / Aplazo (+4.7% incluido en servicio)</span>
+            <span>Cargo Tarjeta / Aplazo (+7% incluido en servicio)</span>
             <strong class="tabular">+${formatMoney(cardFeeTotal)}</strong>
           </div>
         `
               : `
           <div class="confirm-row" style="color: var(--success); font-size: 12px;">
-            <span>Sin cargo 4.7% (${escapeHtml(paymentMethod)} · Ahorro −${formatMoney(theoreticalCardFee)})</span>
+            <span>Sin cargo 7% (${escapeHtml(paymentMethod)} · Ahorro −${formatMoney(theoreticalCardFee)})</span>
             <strong class="tabular">${formatMoney(baseSubtotalSale)}</strong>
           </div>
         `,
@@ -1972,15 +1974,15 @@
         if (t.feeActive) {
           if (feeLabelEl) {
             feeLabelEl.textContent = (state.paymentMethodChosen || state.ticketStep >= 2)
-              ? `Incluye +4.7% (${method})`
-              : 'Incluye +4.7% automático (Tarjeta/Aplazo)';
+              ? `Incluye +7% (${method})`
+              : 'Incluye +7% automático (Tarjeta/Aplazo)';
           }
           if (feeAmtEl) {
             feeAmtEl.textContent = `+${formatMoney(t.cardFeeTotal)}`;
             feeAmtEl.style.color = 'var(--accent-primary-hover, #9a6b2f)';
           }
         } else {
-          if (feeLabelEl) feeLabelEl.textContent = `Sin cargo 4.7% (${method})`;
+          if (feeLabelEl) feeLabelEl.textContent = `Sin cargo 7% (${method})`;
           if (feeAmtEl) {
             feeAmtEl.textContent = `-${formatMoney(t.theoreticalCardFee)}`;
             feeAmtEl.style.color = 'var(--success)';
@@ -2000,13 +2002,13 @@
         feeNoteEl.style.background = 'rgba(212, 166, 74, 0.14)';
         feeNoteEl.style.border = '1px solid rgba(184, 134, 75, 0.38)';
         feeNoteEl.style.color = 'var(--text-primary, #2c1e16)';
-        feeNoteEl.textContent = `Pago con ${method}: se mantiene el +4.7% (+${formatMoney(t.cardFeeTotal)}) · Total: ${formatMoney(t.totalSale)}`;
+        feeNoteEl.textContent = `Pago con ${method}: se mantiene el +7% (+${formatMoney(t.cardFeeTotal)}) · Total: ${formatMoney(t.totalSale)}`;
       } else {
         feeNoteEl.style.display = 'block';
         feeNoteEl.style.background = 'rgba(22, 163, 74, 0.10)';
         feeNoteEl.style.border = '1px solid rgba(22, 163, 74, 0.32)';
         feeNoteEl.style.color = 'var(--success, #15803d)';
-        feeNoteEl.textContent = `Pago con ${method}: se quitó el 4.7% (-${formatMoney(t.theoreticalCardFee)}) · Total: ${formatMoney(t.totalSale)}`;
+        feeNoteEl.textContent = `Pago con ${method}: se quitó el 7% (-${formatMoney(t.theoreticalCardFee)}) · Total: ${formatMoney(t.totalSale)}`;
       }
     }
   }
@@ -4856,7 +4858,7 @@
     selectEl.innerHTML = filtered
       .map(
         (srv) =>
-          `<option value="${escapeHtml(srv.id)}" ${srv.id === chosenId ? 'selected' : ''}>${escapeHtml(srv.name)} (${escapeHtml(getStationName(srv.stationId))}) · ${getServiceDurationMinutes(srv)} min — ${formatMoney(srv.salePrice)}</option>`
+          `<option value="${escapeHtml(srv.id)}" ${srv.id === chosenId ? 'selected' : ''}>${escapeHtml(srv.name)} (${escapeHtml(getStationName(srv.stationId))}) · ${getServiceDurationMinutes(srv)} min — ${formatMoney(roundMoneyVal(Number(srv.salePrice || 0) * (1 + CARD_APLAZO_SURCHARGE_RATE)))}</option>`
       )
       .join('');
     selectEl.value = chosenId;
@@ -8705,6 +8707,25 @@
     selectEl.innerHTML = getSortedStationsList()
       .map((s) => `<option value="${escapeHtml(s.id)}">${escapeHtml(s.name)}</option>`)
       .join('');
+
+    const specBox = document.getElementById('service-specialists-box');
+    if (specBox) {
+      const performers = getSalonServicePerformers();
+      if (performers.length === 0) {
+        specBox.innerHTML = '<span style="font-size:12px; color:#6b5b63;">No hay estilistas con "Realiza servicios" activo en Administración.</span>';
+      } else {
+        specBox.innerHTML = performers.map((u) => {
+          const isAppt = isSpecialistAppointmentOnly(u);
+          return `
+            <label style="display:inline-flex; align-items:center; gap:5px; padding:4px 9px; border-radius:999px; background:#fff; border:1px solid #e1cfd8; font-size:12px; font-weight:600; cursor:pointer;">
+              <input type="checkbox" data-form-service-spec="${escapeHtml(u.id)}" value="${escapeHtml(u.id)}" />
+              <span>${escapeHtml(u.name || u.username)}</span>
+              <span style="font-size:10.5px; color:${isAppt ? '#b45309' : '#15803d'};">(${isAppt ? 'Por citas' : 'De planta'})</span>
+            </label>
+          `;
+        }).join('');
+      }
+    }
   }
 
   function renderConfigServicesTable() {
@@ -8802,12 +8823,31 @@
           lastStationGroup = stLabel;
           groupRow = `
             <tr class="cfg-station-group-row" style="background:#f6eff4;">
-              <td colspan="6" style="padding:7px 12px; font-size:11.5px; font-weight:800; letter-spacing:0.04em; text-transform:uppercase; color:#7d2552;">
+              <td colspan="8" style="padding:7px 12px; font-size:11.5px; font-weight:800; letter-spacing:0.04em; text-transform:uppercase; color:#7d2552;">
                 📍 ${escapeHtml(stLabel)}
               </td>
             </tr>
           `;
         }
+        const visApp = service.visibleInClientApp !== false;
+        const reqEval = service.requiresEvaluation === true;
+        const pvAdj = roundMoneyVal(Number(service.salePrice || 0) * (1 + CARD_APLAZO_SURCHARGE_RATE));
+        const appAdj = reqEval ? 0 : roundMoneyVal(Number(service.salePrice || 0) * (1 + CLIENT_APP_SURCHARGE_RATE));
+        const performers = getSalonServicePerformers();
+        const assignedSpecIds = Array.isArray(service.specialistUserIds) ? service.specialistUserIds.map(String) : [];
+        const srvMode = String(service.appointmentMode || 'auto');
+        const specCheckHtml = performers.length === 0
+          ? '<span style="font-size:11px; color:#6b5b63;">Sin estilistas</span>'
+          : performers.map((u) => {
+              const checked = assignedSpecIds.includes(String(u.id));
+              const isAppt = isSpecialistAppointmentOnly(u);
+              return `
+                <label style="display:inline-flex; align-items:center; gap:4px; font-size:11px; font-weight:600; cursor:pointer; margin-right:6px;">
+                  <input type="checkbox" ${checked ? 'checked' : ''} data-edit-service-spec="${escapeHtml(service.id)}" data-spec-uid="${escapeHtml(u.id)}" />
+                  ${escapeHtml(u.name || u.username)} <span style="color:${isAppt ? '#b45309' : '#15803d'};">(${isAppt ? 'Citas' : 'Planta'})</span>
+                </label>
+              `;
+            }).join('');
         return `${groupRow}
           <tr>
             <td>
@@ -8823,9 +8863,32 @@
             </td>
             <td class="text-right">
               <input type="number" class="inline-price-input tabular" min="0" step="0.01" value="${Number(service.salePrice).toFixed(2)}" data-edit-sale-price="${escapeHtml(service.id)}" aria-label="Precio de venta de ${escapeHtml(service.name)}" />
+              <div style="font-size:10.5px; color:#6b5b63; margin-top:2px;" class="tabular">PV +7%: ${formatMoney(pvAdj)} · App: ${reqEval ? 'Valoración $0' : formatMoney(appAdj)}</div>
             </td>
             <td class="text-right">
               <input type="number" class="inline-price-input tabular" min="0" step="0.01" value="${Number(service.salonPrice).toFixed(2)}" data-edit-salon-price="${escapeHtml(service.id)}" aria-label="Precio del salón de ${escapeHtml(service.name)}" />
+            </td>
+            <td>
+              <div style="display:flex; flex-direction:column; gap:4px; min-width:165px;">
+                <div style="display:flex; flex-wrap:wrap; gap:3px;">${specCheckHtml}</div>
+                <select class="inline-select" style="font-size:11px; padding:3px 6px;" data-edit-service-mode="${escapeHtml(service.id)}" aria-label="Modalidad de ${escapeHtml(service.name)}">
+                  <option value="auto" ${srvMode === 'auto' ? 'selected' : ''}>Según especialista</option>
+                  <option value="planta" ${srvMode === 'planta' ? 'selected' : ''}>De planta (directa)</option>
+                  <option value="citas" ${srvMode === 'citas' ? 'selected' : ''}>Por citas (confirmar hora)</option>
+                </select>
+              </div>
+            </td>
+            <td>
+              <div style="display:flex; flex-direction:column; gap:4px; font-size:11.5px;">
+                <label style="display:inline-flex; align-items:center; gap:5px; cursor:pointer; font-weight:600;">
+                  <input type="checkbox" ${visApp ? 'checked' : ''} data-edit-visible-app="${escapeHtml(service.id)}" />
+                  📱 Visible App
+                </label>
+                <label style="display:inline-flex; align-items:center; gap:5px; cursor:pointer; font-weight:600;">
+                  <input type="checkbox" ${reqEval ? 'checked' : ''} data-edit-requires-eval="${escapeHtml(service.id)}" />
+                  📋 Valoración $0
+                </label>
+              </div>
             </td>
             <td class="text-right">
               <button type="button" class="btn-danger-ghost" data-delete-service="${escapeHtml(service.id)}">Eliminar</button>
@@ -8842,8 +8905,10 @@
             <th>Servicio</th>
             <th>Estación Asignada</th>
             <th class="text-right">Tiempo Est. (min)</th>
-            <th class="text-right">Precio de Venta</th>
+            <th class="text-right">Precio Base Venta</th>
             <th class="text-right">Precio del Salón</th>
+            <th>Especialistas / Modalidad</th>
+            <th>App Clientas</th>
             <th class="text-right">Acciones</th>
           </tr>
         </thead>
@@ -8912,12 +8977,23 @@
     const saleInput = document.getElementById('service-sale-price-input');
     const salonInput = document.getElementById('service-salon-price-input');
     const durationInput = document.getElementById('service-duration-input');
+    const visAppCheck = document.getElementById('service-visible-client-app');
+    const reqEvalCheck = document.getElementById('service-requires-eval');
+    const modeSelect = document.getElementById('service-schedule-mode');
+    const specBox = document.getElementById('service-specialists-box');
 
     const name = nameInput.value.trim();
     const stationId = stationSelect.value;
     const salePrice = Number(saleInput.value);
     const salonPrice = Number(salonInput.value);
     const rawDuration = durationInput && String(durationInput.value || '').trim() !== '' ? Number(durationInput.value) : DEFAULT_SERVICE_DURATION_MIN;
+    const visibleInClientApp = visAppCheck ? Boolean(visAppCheck.checked) : true;
+    const requiresEvaluation = reqEvalCheck ? Boolean(reqEvalCheck.checked) : false;
+    const appointmentMode = modeSelect && ['auto', 'planta', 'citas'].includes(modeSelect.value) ? modeSelect.value : 'auto';
+    let specialistUserIds = [];
+    if (specBox && typeof specBox.querySelectorAll === 'function') {
+      specialistUserIds = [...specBox.querySelectorAll('[data-form-service-spec]')].filter((el) => el.checked).map((el) => String(el.value || el.dataset.formServiceSpec || '')).filter(Boolean);
+    }
 
     if (!name || !stationId) {
       showToast('Completa el nombre y selecciona una estación.', 'error');
@@ -8944,6 +9020,10 @@
       salePrice,
       salonPrice,
       estimatedDurationMinutes,
+      visibleInClientApp,
+      requiresEvaluation,
+      specialistUserIds,
+      appointmentMode,
     });
 
     saveState();
@@ -8951,6 +9031,9 @@
     saleInput.value = '';
     salonInput.value = '';
     if (durationInput) durationInput.value = String(DEFAULT_SERVICE_DURATION_MIN);
+    if (visAppCheck) visAppCheck.checked = true;
+    if (reqEvalCheck) reqEvalCheck.checked = false;
+    if (modeSelect) modeSelect.value = 'auto';
     renderAll();
     showToast(`Servicio "${name}" (${estimatedDurationMinutes} min) agregado.`, 'success');
   }
@@ -8993,6 +9076,40 @@
       saveState();
       renderAll();
       showToast(`Tiempo estimado actualizado (${service.estimatedDurationMinutes} min) para "${service.name}".`, 'success');
+      return;
+    }
+
+    if (field === 'visibleInClientApp' || field === 'requiresEvaluation') {
+      service[field] = Boolean(rawValue);
+      saveState();
+      renderAll();
+      showToast(
+        field === 'visibleInClientApp'
+          ? `"${service.name}" ${service[field] ? 'visible' : 'oculto'} en App de Clientas.`
+          : `"${service.name}" ${service[field] ? 'marcado para valoración sin costo' : 'cobro normal en App de Clientas'}.`,
+        'success'
+      );
+      return;
+    }
+
+    if (field === 'appointmentMode') {
+      service.appointmentMode = ['auto', 'planta', 'citas'].includes(rawValue) ? rawValue : 'auto';
+      saveState();
+      renderAll();
+      showToast(`Modalidad actualizada para "${service.name}".`, 'success');
+      return;
+    }
+
+    if (field === 'toggleSpecialist' && rawValue && typeof rawValue === 'object') {
+      const uid = String(rawValue.uid || '').trim();
+      const checked = Boolean(rawValue.checked);
+      const curr = Array.isArray(service.specialistUserIds) ? service.specialistUserIds.map(String) : [];
+      service.specialistUserIds = checked
+        ? [...new Set([...curr, uid])]
+        : curr.filter((x) => x !== uid);
+      saveState();
+      renderAll();
+      showToast(`Especialistas actualizadas para "${service.name}".`, 'success');
       return;
     }
 
@@ -9438,10 +9555,10 @@
     const pvLogoutBtn = document.getElementById('btn-pv-logout');
     if (pvLogoutBtn) {
       pvLogoutBtn.addEventListener('click', () => {
-        if (window.TBSessionManager) window.TBSessionManager.manualLogout('index.html');
+        if (window.TBSessionManager) window.TBSessionManager.manualLogout('acceso.html');
         else {
           sessionStorage.removeItem('tb_active_user');
-          window.location.replace('index.html');
+          window.location.replace('acceso.html');
         }
       });
     }
@@ -10223,6 +10340,18 @@
 
       const salonPriceInput = e.target.closest('[data-edit-salon-price]');
       if (salonPriceInput) return updateServiceField(salonPriceInput.dataset.editSalonPrice, 'salonPrice', salonPriceInput.value);
+
+      const visAppInput = e.target.closest('[data-edit-visible-app]');
+      if (visAppInput) return updateServiceField(visAppInput.dataset.editVisibleApp, 'visibleInClientApp', Boolean(visAppInput.checked));
+
+      const reqEvalInput = e.target.closest('[data-edit-requires-eval]');
+      if (reqEvalInput) return updateServiceField(reqEvalInput.dataset.editRequiresEval, 'requiresEvaluation', Boolean(reqEvalInput.checked));
+
+      const specChkInput = e.target.closest('[data-edit-service-spec]');
+      if (specChkInput) return updateServiceField(specChkInput.dataset.editServiceSpec, 'toggleSpecialist', { uid: specChkInput.dataset.specUid, checked: Boolean(specChkInput.checked) });
+
+      const modeSelInput = e.target.closest('[data-edit-service-mode]');
+      if (modeSelInput) return updateServiceField(modeSelInput.dataset.editServiceMode, 'appointmentMode', modeSelInput.value);
     });
 
     configServicesContainer.addEventListener('click', (e) => {
