@@ -44,6 +44,10 @@
       <p style="font-size:12.5px;">
         Escanea este QR con la cámara de tu celular para abrirla e instalarla.
       </p>
+      <div id="ben-pc-link-wrap" style="width:100%; display:flex; flex-direction:column; gap:8px; align-items:center;">
+        <a id="ben-pc-direct-link" href="https://totalbeautysalon.com.mx/sistematotalb/appclientes/index.html" target="_blank" rel="noopener" style="font-size:11.5px; color:var(--ben-primary); word-break:break-all; text-decoration:underline;">https://totalbeautysalon.com.mx/sistematotalb/appclientes/index.html</a>
+        <button type="button" class="ben-btn ben-btn-outline ben-btn-sm" id="btn-ben-pc-copy-url" style="width:auto;">📋 Copiar enlace para celular</button>
+      </div>
     </div>
   </section>
 
@@ -232,6 +236,11 @@
             <span class="ben-step-pill" data-book-pill="4">4. Pago</span>
           </div>
 
+          <div class="ben-hold-timer" id="ben-book-session-timer" hidden>
+            <span>⏱️ Tiempo para apartar tu cita</span>
+            <strong class="tabular" id="ben-book-session-clock">10:00</strong>
+          </div>
+
           <!-- Paso 1: Elegir Servicio(s) -->
           <div class="ben-card" id="ben-book-step-1">
             <div id="ben-book-pending-transfer-banner" class="ben-inline-alert info" hidden style="margin-bottom:10px;"></div>
@@ -313,13 +322,13 @@
             <div class="ben-visit-timeline" id="ben-book-summary-box"></div>
 
             <div class="ben-field" id="ben-book-deposit-field">
-              <label>¿Cuánto deseas apartar hoy? (Mínimo $50.00 MXN) *</label>
+              <label id="ben-book-deposit-label" for="ben-book-deposit">¿Cuánto deseas apartar hoy? *</label>
               <div class="ben-deposit-chips">
-                <button type="button" class="ben-dep-chip active" data-dep-preset="min50">$50 Mínimo</button>
+                <button type="button" class="ben-dep-chip active" id="btn-dep-preset-min" data-dep-preset="min50">Anticipo Mínimo</button>
                 <button type="button" class="ben-dep-chip" data-dep-preset="half">50%</button>
                 <button type="button" class="ben-dep-chip" data-dep-preset="full">100% Total</button>
               </div>
-              <input type="number" class="ben-input tabular" id="ben-book-deposit" min="50" step="0.01" value="50" required />
+              <input type="number" class="ben-input tabular" id="ben-book-deposit" min="1" step="0.01" value="" required />
             </div>
 
             <div class="ben-field" id="ben-book-pay-methods-field">
@@ -342,9 +351,6 @@
               <button type="button" class="ben-btn ben-btn-outline ben-btn-sm" id="btn-book-copy-clabe" style="margin-top:8px;">📋 Copiar CLABE / Cuenta</button>
             </div>
 
-            <div class="ben-inline-alert info" id="ben-book-hold-note" style="margin-bottom:8px;">
-              ⏱️ Con <strong>Pago con Tarjeta</strong> tu hora se aparta durante <strong>10 minutos</strong> para completar el pago. Con <strong>Transferencia</strong> dispones de <strong>30 minutos</strong> para enviar tu comprobante.
-            </div>
             <div class="ben-inline-alert" id="ben-book-step4-err" hidden></div>
 
             <div class="ben-step-nav">

@@ -1226,6 +1226,7 @@
     whatsappNumber: '5650560824',
     mpApiBaseUrl: '',
     mpEnabled: true,
+    depositPercent: 20,
   };
 
   function loadClientBookingConfig() {
@@ -1255,6 +1256,7 @@
     setV('cfg-pay-beneficiary', cfg.bankBeneficiary);
     setV('cfg-pay-clabe', cfg.bankClabe);
     setV('cfg-pay-whatsapp', cfg.whatsappNumber || '5650560824');
+    setV('cfg-pay-deposit-percent', String(cfg.depositPercent != null ? cfg.depositPercent : 20));
     setV('cfg-pay-mp-url', cfg.mpApiBaseUrl);
     const chk = document.getElementById('cfg-pay-mp-enabled');
     if (chk) chk.checked = cfg.mpEnabled !== false;
@@ -1267,11 +1269,16 @@
     }
     const val = (id) => String(((document.getElementById(id) || {}).value) || '').trim();
     const chk = document.getElementById('cfg-pay-mp-enabled');
+    const rawPct = Number(val('cfg-pay-deposit-percent'));
+    const depositPercent = Number.isFinite(rawPct) && rawPct >= 1 && rawPct <= 100
+      ? Math.round(rawPct * 100) / 100
+      : 20;
     const nextCfg = {
       bankName: val('cfg-pay-bank') || 'Santander',
       bankBeneficiary: val('cfg-pay-beneficiary') || 'Total Beauty Salon',
       bankClabe: val('cfg-pay-clabe'),
       whatsappNumber: val('cfg-pay-whatsapp').replace(/\D/g, '') || '5650560824',
+      depositPercent,
       mpApiBaseUrl: val('cfg-pay-mp-url').replace(/\/api\/(mp-create-preference|mp-verify-payment)\/?$/i, '').replace(/\/+$/, ''),
       mpEnabled: Boolean(chk ? chk.checked : true),
       updatedAt: new Date().toISOString(),

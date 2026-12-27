@@ -294,18 +294,18 @@
 
     const fmt = formatBitsForMask(mask);
     for (let i = 0; i < 6; i += 1) {
-      const dark = ((fmt >>> i) & 1) === 1;
+      const dark = ((fmt >>> (14 - i)) & 1) === 1;
       grid[8][i] = dark;
       grid[size - 1 - i][8] = dark;
     }
-    grid[8][7] = ((fmt >>> 6) & 1) === 1;
-    grid[size - 7][8] = ((fmt >>> 6) & 1) === 1;
+    grid[8][7] = ((fmt >>> 8) & 1) === 1;
+    grid[size - 7][8] = ((fmt >>> 8) & 1) === 1;
     grid[8][8] = ((fmt >>> 7) & 1) === 1;
     grid[8][size - 8] = ((fmt >>> 7) & 1) === 1;
-    grid[7][8] = ((fmt >>> 8) & 1) === 1;
-    grid[8][size - 7] = ((fmt >>> 8) & 1) === 1;
+    grid[7][8] = ((fmt >>> 6) & 1) === 1;
+    grid[8][size - 7] = ((fmt >>> 6) & 1) === 1;
     for (let i = 9; i < 15; i += 1) {
-      const dark = ((fmt >>> i) & 1) === 1;
+      const dark = ((fmt >>> (14 - i)) & 1) === 1;
       grid[14 - i][8] = dark;
       grid[8][size - 15 + i] = dark;
     }

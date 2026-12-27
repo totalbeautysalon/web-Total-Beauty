@@ -49,8 +49,8 @@ module.exports = async (req, res) => {
     sendJson(res, 400, { ok: false, error: 'Falta draftId.' });
     return;
   }
-  if (!Number.isFinite(amount) || amount < 50) {
-    sendJson(res, 400, { ok: false, error: 'El anticipo mínimo debe ser de $50.00 MXN.' });
+  if (!Number.isFinite(amount) || amount < 1) {
+    sendJson(res, 400, { ok: false, error: 'El anticipo debe ser de al menos $1.00 MXN.' });
     return;
   }
 

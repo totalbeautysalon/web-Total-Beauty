@@ -28,6 +28,7 @@
   const TRANSFER_HOLD_MS = 30 * 60 * 1000;
   const CARD_HOLD_MS = 10 * 60 * 1000;
   let transferCountdownTimer = null;
+  let bookingSessionTimer = null;
   const DEFAULT_BOOKING_PAY_CONFIG = {
     bankName: 'Santander',
     bankBeneficiary: 'Total Beauty Salon',
@@ -35,6 +36,7 @@
     whatsappNumber: '5650560824',
     mpApiBaseUrl: '',
     mpEnabled: true,
+    depositPercent: 20,
   };
 
   const state = {
@@ -60,12 +62,13 @@
       date: '',
       time: '',
       depositPreset: 'min50',
-      depositAmount: 50,
+      depositAmount: 0,
       paymentMethod: 'Tarjeta',
       lastResult: null,
       bypassPendingTransferNotice: false,
       enabledSlotRequestId: '',
       preferredTime: '11:00',
+      checkoutHoldDeadlineMs: 0,
     },
     visitTicketsById: new Map(),
     visitPhotosByKey: new Map(),
@@ -2178,15 +2181,34 @@
     if (!state.isMobile) {
       if (pcBlock) pcBlock.hidden = false;
       if (mobShell) mobShell.hidden = true;
+      const publicUrl = getPublicAppUrl();
       const qrBox = document.getElementById('ben-pc-qr-box');
       if (qrBox && window.TBQr && typeof window.TBQr.toSvg === 'function') {
-        qrBox.innerHTML = window.TBQr.toSvg(getPublicAppUrl(), { size: 190 });
+        qrBox.innerHTML = window.TBQr.toSvg(publicUrl, { size: 210, fg: '#000000', bg: '#ffffff' });
+      }
+      const linkEl = document.getElementById('ben-pc-direct-link');
+      if (linkEl) {
+        linkEl.href = publicUrl;
+        linkEl.textContent = publicUrl;
+      }
+      const copyUrlBtn = document.getElementById('btn-ben-pc-copy-url');
+      if (copyUrlBtn) {
+        copyUrlBtn.addEventListener('click', async () => {
+          try {
+            if (navigator && navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+              await navigator.clipboard.writeText(publicUrl);
+            }
+            copyUrlBtn.textContent = '✓ Enlace copiado';
+            setTimeout(() => { copyUrlBtn.textContent = '📋 Copiar enlace para celular'; }, 2000);
+          } catch { /* ignore */ }
+        });
       }
       window.TBBeneficios = {
         isMobileClientDevice,
         isPcBlocked: () => true,
         parseBirthDateFromCurpOrRfc,
         getBirthdayCouponCountdown,
+        getPublicAppUrl,
       };
       return;
     }
@@ -2248,6 +2270,9 @@
       isBookingHoldActive,
       expireStaleBookingHolds,
       cancelPendingTransferBooking,
+      startBookingSessionCountdown,
+      expireBookingSessionCountdown,
+      getBookingSessionRemainingMs,
       submitClientBooking,
       handleMercadoPagoReturn,
       renderBookingWizard,
@@ -2390,6 +2415,64 @@
     transferCountdownTimer = null;
   }
 
+  function stopBookingSessionTimer() {
+    if (bookingSessionTimer && typeof clearInterval === 'function') {
+      try { clearInterval(bookingSessionTimer); } catch { /* ignore */ }
+    }
+    bookingSessionTimer = null;
+  }
+
+  function getBookingSessionRemainingMs(nowMs = Date.now()) {
+    const deadline = Number(state.booking.checkoutHoldDeadlineMs || 0);
+    if (!deadline) return 0;
+    return Math.max(0, deadline - nowMs);
+  }
+
+  function expireBookingSessionCountdown() {
+    stopBookingSessionTimer();
+    state.booking.checkoutHoldDeadlineMs = 0;
+    state.booking.time = '';
+    state.booking.items = [];
+    state.booking.step = 1;
+    state.booking.lastResult = null;
+    renderBookingWizard();
+    setInlineFeedback('ben-book-step1-err', '⏰ Tu tiempo de 10 minutos para completar la reserva expiró. Selecciona nuevamente tu servicio para continuar.');
+  }
+
+  function updateBookingSessionTimerUi(nowMs = Date.now()) {
+    const timerEl = typeof document !== 'undefined' ? document.getElementById('ben-book-session-timer') : null;
+    const clockEl = typeof document !== 'undefined' ? document.getElementById('ben-book-session-clock') : null;
+    const deadline = Number(state.booking.checkoutHoldDeadlineMs || 0);
+    const inWizardFlow = !state.booking.lastResult && state.booking.step >= 2 && state.booking.step <= 4 && deadline > 0;
+    if (!inWizardFlow) {
+      if (timerEl) timerEl.hidden = true;
+      return;
+    }
+    const left = deadline - nowMs;
+    if (left <= 0) {
+      expireBookingSessionCountdown();
+      return;
+    }
+    if (timerEl) timerEl.hidden = false;
+    if (clockEl) clockEl.textContent = formatHoldCountdown(left);
+  }
+
+  function startBookingSessionCountdown(nowMs = Date.now()) {
+    stopBookingSessionTimer();
+    state.booking.checkoutHoldDeadlineMs = nowMs + CARD_HOLD_MS;
+    updateBookingSessionTimerUi(nowMs);
+    const isNodeEnv = typeof navigator !== 'undefined' && navigator.userAgent === 'node';
+    if (!isNodeEnv && typeof setInterval === 'function') {
+      bookingSessionTimer = setInterval(() => {
+        if (!state.booking.checkoutHoldDeadlineMs || state.booking.step < 2 || state.booking.lastResult) {
+          stopBookingSessionTimer();
+          return;
+        }
+        updateBookingSessionTimerUi(Date.now());
+      }, 1000);
+    }
+  }
+
   async function expireStaleBookingHolds(nowMs = Date.now()) {
     const reqs = Array.isArray(state.bookingRequests) ? state.bookingRequests : [];
     const expiredUpdates = [];
@@ -2453,20 +2536,23 @@
     return { ok: true, request: updated };
   }
 
-  function getSpecialistOccupiedIntervals(spec, dateKey, nowMs = Date.now(), includeDraftItems = true) {
+  function getSpecialistOccupiedIntervals(spec, dateKey, nowMs = Date.now(), includeDraftItems = true, excludeClientPhone = '') {
     const intervals = [];
     if (!dateKey) return intervals;
     const specId = spec && spec.id ? String(spec.id) : '';
     const specUser = spec && spec.username ? String(spec.username).toLowerCase() : '';
     const specName = spec && spec.name ? String(spec.name).toLowerCase() : '';
+    const exclPhone = normalizePhoneKey(excludeClientPhone || '');
 
     const matchesSpec = (uidRaw, unameRaw, nameRaw) => {
       const itUid = String(uidRaw || '');
       const itUname = String(unameRaw || '').toLowerCase();
       const itName = String(nameRaw || '').toLowerCase();
-      return (specId && itUid === specId)
-        || (specUser && itUname === specUser)
-        || (specName && itName === specName);
+      if (specId && itUid) return itUid === specId;
+      if (specUser && itUname) return itUname === specUser;
+      if (specName && specName !== 'por asignar' && itName) return itName === specName;
+      if (!specId && !itUid && specName === 'por asignar' && itName === 'por asignar') return true;
+      return false;
     };
 
     (Array.isArray(state.apartados) ? state.apartados : []).forEach((apt) => {
@@ -2483,9 +2569,11 @@
       });
     });
 
-    // Bloquea temporalmente horarios apartados con pago pendiente (10 min tarjeta / 30 min transferencia)
+    // Bloquea temporalmente horarios apartados por OTRAS clientas con pago pendiente (10 min tarjeta / 30 min transferencia)
     (Array.isArray(state.bookingRequests) ? state.bookingRequests : []).forEach((req) => {
       if (!isBookingHoldActive(req, nowMs)) return;
+      const reqPhone = normalizePhoneKey(req.phone || req.phoneNormalized || '');
+      if (req.status === 'pending_mp' && exclPhone && reqPhone === exclPhone) return;
       const items = Array.isArray(req.items) ? req.items : [];
       items.forEach((it) => {
         if (!it || String(it.date || '') !== dateKey) return;
@@ -2580,7 +2668,8 @@
     const slotEndMin = slotStartMin + durationMin;
     if (slotStartMin < workStart || slotEndMin > workEnd) return false;
 
-    const occupied = getSpecialistOccupiedIntervals(spec, dateKey);
+    const activeClientPhone = (state.sessionClient && (state.sessionClient.phoneNormalized || state.sessionClient.phone)) || '';
+    const occupied = getSpecialistOccupiedIntervals(spec, dateKey, Date.now(), true, activeClientPhone);
     return !occupied.some(([s, e]) => slotStartMin < e && slotEndMin > s);
   }
 
@@ -2729,16 +2818,48 @@
     return Math.round(getSelectedBatchServices().reduce((s, sv) => s + getServiceDisplayPrice(sv), 0) * 100) / 100;
   }
 
+  function getConfiguredDepositPercent() {
+    const raw = Number((state.bookingConfig && state.bookingConfig.depositPercent) || 20);
+    return Number.isFinite(raw) && raw >= 1 && raw <= 100 ? Math.round(raw * 100) / 100 : 20;
+  }
+
+  function getMinRequiredDeposit(totalSale) {
+    const total = Math.max(0, Number(totalSale || 0));
+    if (total <= 0) return 0;
+    const pct = getConfiguredDepositPercent();
+    return Math.round(total * (pct / 100) * 100) / 100;
+  }
+
   function applyDepositPreset(preset) {
     state.booking.depositPreset = preset;
     const total = getBookingDraftTotal();
-    let amount = 50;
-    if (preset === 'half') amount = Math.max(50, Math.round(total * 50) / 100);
-    else if (preset === 'full') amount = total > 0 ? total : 50;
-    else amount = total > 0 && total < 50 ? total : 50;
+    const pct = getConfiguredDepositPercent();
+    const minReq = getMinRequiredDeposit(total);
+    let amount = minReq;
+    if (preset === 'half') amount = Math.max(minReq, Math.round(total * 50) / 100);
+    else if (preset === 'full') amount = total;
     state.booking.depositAmount = Math.round(amount * 100) / 100;
+
+    const depLabel = document.getElementById('ben-book-deposit-label');
+    if (depLabel) {
+      depLabel.textContent = total > 0
+        ? `¿Cuánto deseas apartar hoy? (Mínimo ${pct}% = ${formatMoney(minReq)}) *`
+        : `¿Cuánto deseas apartar hoy? (Mínimo ${pct}%) *`;
+    }
+    const minBtn = document.getElementById('btn-dep-preset-min');
+    if (minBtn) {
+      minBtn.textContent = total > 0 ? `${pct}% Mínimo (${formatMoney(minReq)})` : `${pct}% Mínimo`;
+    }
+    const halfBtn = typeof document.querySelector === 'function' ? document.querySelector('[data-dep-preset="half"]') : null;
+    if (halfBtn) {
+      halfBtn.hidden = pct >= 50;
+    }
+
     const depIn = document.getElementById('ben-book-deposit');
-    if (depIn) depIn.value = String(state.booking.depositAmount);
+    if (depIn) {
+      depIn.min = String(minReq || 1);
+      depIn.value = String(state.booking.depositAmount);
+    }
     document.querySelectorAll('[data-dep-preset]').forEach((btn) => {
       btn.classList.toggle('active', btn.dataset.depPreset === preset);
     });
@@ -3297,6 +3418,8 @@
   }
 
   function resetBookingWizard(bypassPendingTransfer = false) {
+    stopBookingSessionTimer();
+    stopTransferCountdownTimer();
     state.booking = {
       step: 1,
       selectedServiceIds: [],
@@ -3305,12 +3428,13 @@
       date: formatLocalDateKey(new Date()),
       time: '',
       depositPreset: 'min50',
-      depositAmount: 50,
+      depositAmount: 0,
       paymentMethod: 'Tarjeta',
       lastResult: null,
       bypassPendingTransferNotice: Boolean(bypassPendingTransfer),
       enabledSlotRequestId: '',
       preferredTime: '11:00',
+      checkoutHoldDeadlineMs: 0,
     };
     prefillClientBookingContact();
     renderBookingWizard();
@@ -3326,11 +3450,17 @@
   function renderBookingWizard() {
     expireStaleBookingHolds(Date.now());
     if (state.booking.lastResult) {
+      stopBookingSessionTimer();
+      state.booking.checkoutHoldDeadlineMs = 0;
+      updateBookingSessionTimerUi();
       renderBookingResultCard(state.booking.lastResult);
       return;
     }
     const pendingTrf = getActivePendingTransferForClient();
     if (pendingTrf && !state.booking.bypassPendingTransferNotice) {
+      stopBookingSessionTimer();
+      state.booking.checkoutHoldDeadlineMs = 0;
+      updateBookingSessionTimerUi();
       const cfg = { ...DEFAULT_BOOKING_PAY_CONFIG, ...(state.bookingConfig || {}) };
       renderBookingResultCard({
         type: 'transfer_pending',
@@ -3377,7 +3507,14 @@
       if (s) s.hidden = n !== step;
     });
 
-    if (step === 1) renderBookingServiceList();
+    if (step === 1) {
+      stopBookingSessionTimer();
+      state.booking.checkoutHoldDeadlineMs = 0;
+      updateBookingSessionTimerUi();
+      renderBookingServiceList();
+    } else {
+      updateBookingSessionTimerUi();
+    }
     if (step === 2) {
       renderBookingSpecialistSelect();
       renderBookingAvailableSlots();
@@ -3515,23 +3652,6 @@
       return { ok: false, error: committed.error || 'Faltan servicios.' };
     }
 
-    const activeSpecs = getActiveBookingSpecialists();
-    const conflictNowMs = Date.now();
-    for (const it of items) {
-      const startMin = parseHHMMToMin(it && it.time);
-      if (startMin == null || !it || !it.date) continue;
-      const endMin = startMin + getServiceDurationMin(it);
-      const specObj = activeSpecs.find((u) => String(u.id) === String(it.performedByUserId || ''))
-        || { id: it.performedByUserId || '', username: it.performedByUsername || '', name: it.performedByName || '' };
-      const occupied = getSpecialistOccupiedIntervals(specObj, String(it.date), conflictNowMs, false);
-      if (occupied.some(([s, e]) => startMin < e && endMin > s)) {
-        const errMsg = 'Ese horario acaba de ser apartado temporalmente por otra clienta. Elige otra hora disponible.';
-        setInlineFeedback('ben-book-step4-err', errMsg);
-        renderBookingAvailableSlots();
-        return { ok: false, error: 'SLOT_TEMPORARILY_HELD' };
-      }
-    }
-
     const clientNameRaw = (state.sessionClient && state.sessionClient.fullName)
       ? state.sessionClient.fullName
       : ((document.getElementById('ben-book-client') || {}).value || '');
@@ -3542,6 +3662,23 @@
 
     const clientName = formatClientFullName(clientNameRaw);
     const phoneNorm = normalizePhoneKey(phoneRaw);
+
+    const activeSpecs = getActiveBookingSpecialists();
+    const conflictNowMs = Date.now();
+    for (const it of items) {
+      const startMin = parseHHMMToMin(it && it.time);
+      if (startMin == null || !it || !it.date) continue;
+      const endMin = startMin + getServiceDurationMin(it);
+      const specObj = activeSpecs.find((u) => String(u.id) === String(it.performedByUserId || ''))
+        || { id: it.performedByUserId || '', username: it.performedByUsername || '', name: it.performedByName || '' };
+      const occupied = getSpecialistOccupiedIntervals(specObj, String(it.date), conflictNowMs, false, phoneNorm);
+      if (occupied.some(([s, e]) => startMin < e && endMin > s)) {
+        const errMsg = 'Ese horario acaba de ser apartado temporalmente por otra clienta. Elige otra hora disponible.';
+        setInlineFeedback('ben-book-step4-err', errMsg);
+        renderBookingAvailableSlots();
+        return { ok: false, error: 'SLOT_TEMPORARILY_HELD' };
+      }
+    }
     if (!clientName) {
       setInlineFeedback('ben-book-step4-err', 'Ingresa tu nombre completo.');
       return { ok: false, error: 'Nombre requerido.' };
@@ -3611,10 +3748,11 @@
     const totalSalon = Math.round(items.reduce((s, it) => s + Number(it.salonPrice != null ? it.salonPrice : it.salePrice || 0), 0) * 100) / 100;
     const depInput = document.getElementById('ben-book-deposit');
     const depVal = Math.round((Number(depInput ? depInput.value : state.booking.depositAmount) || 0) * 100) / 100;
-    const minReq = totalSale > 0 && totalSale < 50 ? totalSale : 50;
-    if (depVal < minReq) {
-      setInlineFeedback('ben-book-step4-err', `El anticipo mínimo para apartar es ${formatMoney(minReq)}.`);
-      return { ok: false, error: `Anticipo mínimo ${minReq}` };
+    const depPct = getConfiguredDepositPercent();
+    const minReq = getMinRequiredDeposit(totalSale);
+    if (depVal + 0.001 < minReq) {
+      setInlineFeedback('ben-book-step4-err', `El anticipo mínimo para apartar es del ${depPct}% (${formatMoney(minReq)}).`);
+      return { ok: false, error: `Anticipo mínimo ${depPct}% (${minReq})` };
     }
     if (totalSale > 0 && depVal > totalSale) {
       setInlineFeedback('ben-book-step4-err', 'El anticipo no puede ser mayor al total de tus servicios.');
@@ -3687,9 +3825,6 @@
       return { ok: false, error: 'MP_API_NOT_CONFIGURED' };
     }
 
-    await pushArrayDocToFirebase(BOOKING_REQUESTS_COLLECTION, bookingReq);
-    try { localStorage.setItem(MP_PENDING_DRAFT_KEY, JSON.stringify(bookingReq)); } catch { /* ignore */ }
-
     const submitBtn = document.getElementById('btn-book-submit-pay');
     if (submitBtn) submitBtn.disabled = true;
     try {
@@ -3715,6 +3850,20 @@
         setInlineFeedback('ben-book-step4-err', errMsg);
         return { ok: false, error: errMsg };
       }
+
+      // Reemplaza cualquier borrador pending_mp anterior de la misma clienta y registra el hold activo solo al obtener initPoint válido
+      const prevClientMpDrafts = (Array.isArray(state.bookingRequests) ? state.bookingRequests : [])
+        .filter((r) => r && r.status === 'pending_mp' && normalizePhoneKey(r.phone || r.phoneNormalized) === phoneNorm && String(r.id) !== String(bookingReq.id));
+      for (const prevDraft of prevClientMpDrafts) {
+        await pushArrayDocToFirebase(BOOKING_REQUESTS_COLLECTION, {
+          ...prevDraft,
+          status: 'replaced_mp',
+          updatedAt: new Date().toISOString(),
+        }).catch(() => null);
+      }
+
+      await pushArrayDocToFirebase(BOOKING_REQUESTS_COLLECTION, bookingReq);
+      try { localStorage.setItem(MP_PENDING_DRAFT_KEY, JSON.stringify(bookingReq)); } catch { /* ignore */ }
       if (typeof window !== 'undefined' && window.location && typeof window.location.assign === 'function') {
         try {
           if (typeof navigator !== 'undefined' && navigator.userAgent !== 'node') {
@@ -3846,6 +3995,7 @@
           return;
         }
         setInlineFeedback('ben-book-step1-err', '');
+        startBookingSessionCountdown(Date.now());
         if (state.booking.selectedServiceIds.length > 0) {
           goToBookingStep(2);
         } else {

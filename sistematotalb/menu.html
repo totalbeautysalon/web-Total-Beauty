@@ -154,6 +154,10 @@
               <label for="cfg-pay-whatsapp" style="display:block; font-size:11.5px; font-weight:700; margin-bottom:4px;">WhatsApp Comprobantes</label>
               <input type="tel" class="cal-input tabular" id="cfg-pay-whatsapp" placeholder="5650560824" />
             </div>
+            <div>
+              <label for="cfg-pay-deposit-percent" style="display:block; font-size:11.5px; font-weight:700; margin-bottom:4px;">% de Anticipo (del total del servicio)</label>
+              <input type="number" class="cal-input tabular" id="cfg-pay-deposit-percent" min="1" max="100" step="1" placeholder="20" value="20" />
+            </div>
             <div style="grid-column:1 / -1;">
               <label for="cfg-pay-mp-url" style="display:block; font-size:11.5px; font-weight:700; margin-bottom:4px;">URL de API Mercado Pago (Cloudflare Worker / Vercel)</label>
               <input type="url" class="cal-input" id="cfg-pay-mp-url" placeholder="https://totalbeauty-mp.tu-cuenta.workers.dev" />

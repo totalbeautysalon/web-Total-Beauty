@@ -45,8 +45,8 @@ async function handleCreatePreference(request, env, originUrl) {
   if (!draftId) {
     return jsonResponse(400, { ok: false, error: 'Falta draftId.' });
   }
-  if (!Number.isFinite(amount) || amount < 50) {
-    return jsonResponse(400, { ok: false, error: 'El anticipo mínimo debe ser de $50.00 MXN.' });
+  if (!Number.isFinite(amount) || amount < 1) {
+    return jsonResponse(400, { ok: false, error: 'El anticipo debe ser de al menos $1.00 MXN.' });
   }
 
   const prefPayload = {
