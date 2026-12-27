@@ -11,6 +11,21 @@
   const WELCOME_SEEN_PREFIX = 'tb_beneficios_welcome_seen_';
   const PUBLIC_BENEFICIOS_URL = 'https://totalbeautysalon.com.mx/sistematotalb/appclientes/index.html';
   const SIN_DATOS = 'Sin Datos';
+  const REEL_PREFS_PREFIX = 'tb_beneficios_reel_prefs_';
+  const REEL_CATEGORIES_KEY = 'tb_beneficios_reel_categories_v1';
+  const REEL_TUTORIAL_SEEN_KEY = 'tb_beneficios_reel_tutorial_seen_v1';
+  const REEL_GH_CACHE_KEY = 'tb_beneficios_reel_gh_cache_v1';
+  const REEL_IMAGE_EXT_RE = /\.(jpe?g|png|webp|gif|avif)(\?|$)/i;
+  const REEL_VIDEO_EXT_RE = /\.(mp4|webm|mov|m4v)(\?|$)/i;
+  const REEL_CATEGORY_DEFS = [
+    { key: 'unas', label: 'Uñas', icon: '💅', folder: 'uñas', folders: ['uñas', 'unas'] },
+    { key: 'cejas', label: 'Cejas', icon: '✨', folder: 'cejas', folders: ['cejas'] },
+    { key: 'pestanas', label: 'Pestañas', icon: '👁️', folder: 'pestanas', folders: ['pestanas', 'pestañas'] },
+    { key: 'maquillaje', label: 'Maquillaje', icon: '💄', folder: 'maquillaje', folders: ['maquillaje'] },
+    { key: 'pedicure', label: 'Pedicure', icon: '🦶', folder: 'pedicure', folders: ['pedicure'] },
+    { key: 'cabello', label: 'Tratamientos capilares y balayage', icon: '💇‍♀️', folder: 'tratamientos-capilares-y-balayage', folders: ['tratamientos-capilares-y-balayage', 'cabello'] },
+    { key: 'academia', label: 'Academia', icon: '🎓', folder: 'academia', folders: ['academia'] },
+  ];
 
   let welcomeHideTimer = null;
   let curpDebounceTimer = null;
@@ -44,7 +59,7 @@
     db: null,
     deferredInstallPrompt: null,
     sessionClient: null,
-    activeTab: 'beneficios',
+    activeTab: 'inicio',
     crmRecords: [],
     sales: [],
     apartados: [],
@@ -54,6 +69,25 @@
     users: [],
     bookingRequests: [],
     bookingConfig: { ...DEFAULT_BOOKING_PAY_CONFIG },
+    reel: {
+      allItems: [],
+      items: [],
+      likes: [],
+      favorites: [],
+      selectedCategories: [],
+      draftDrawerCategories: [],
+      hasSavedCategoryPrefs: false,
+      onboardingPending: false,
+      drawerOpen: false,
+      drawerTab: 'saved',
+      activeIndex: 0,
+      muted: true,
+      musicMuted: false,
+      musicPlaying: false,
+      tapStarted: false,
+      trackIndex: 0,
+      loaded: false,
+    },
     booking: {
       step: 1,
       selectedServiceIds: [],
@@ -221,11 +255,61 @@
     return { valid: true, type, code: clean, birthday, formattedDate };
   }
 
-  function getBirthdayCouponCountdown(birthdayStr, nowDate = new Date()) {
+  function parseLocalDateNoon(val) {
+    if (!val) return null;
+    const s = String(val).trim();
+    const ymd = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s);
+    if (ymd) {
+      return new Date(Number(ymd[1]), Number(ymd[2]) - 1, Number(ymd[3]), 12, 0, 0, 0);
+    }
+    const d = new Date(s);
+    return Number.isNaN(d.getTime()) ? null : d;
+  }
+
+  function getOneMonthBeforeBirthday(bdayDate) {
+    const mTarget = bdayDate.getMonth() - 1;
+    const yTarget = mTarget < 0 ? bdayDate.getFullYear() - 1 : bdayDate.getFullYear();
+    const mNorm = (mTarget + 12) % 12;
+    const lastDayOfMonth = new Date(yTarget, mNorm + 1, 0).getDate();
+    const dayClamped = Math.min(bdayDate.getDate(), lastDayOfMonth);
+    return new Date(yTarget, mNorm, dayClamped, 23, 59, 59, 999);
+  }
+
+  function isEligibleForBirthdayYear(targetBdayDate, client, visits) {
+    if (!targetBdayDate) return false;
+    const cutoffMs = getOneMonthBeforeBirthday(targetBdayDate).getTime();
+
+    // 1) Cuenta creada al menos 1 mes antes del cumpleaños
+    const accDate = parseLocalDateNoon((client && (client.beneficiosRegisteredAt || client.createdAt)) || '');
+    if (accDate && accDate.getTime() <= cutoffMs) {
+      return true;
+    }
+
+    // 2) O más de 1 visita (> 1, mínimo 2 visitas) registradas con su número al menos 1 mes antes del cumpleaños
+    const completedVisits = (Array.isArray(visits) ? visits : []).filter((v) => v && v.kind !== 'booking_request');
+    const visitsBeforeCutoff = completedVisits.filter((v) => {
+      const vd = parseLocalDateNoon(v.serviceDate || v.dateKey || v.bookedDate || '');
+      return vd && vd.getTime() <= cutoffMs;
+    });
+    return visitsBeforeCutoff.length > 1;
+  }
+
+  function getBirthdayCouponCountdown(birthdayStr, nowDate = new Date(), eligibilityCtx = null) {
     const clean = String(birthdayStr || '').trim();
     const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(clean);
     if (!match) {
-      return { hasBirthday: false, availableNow: false, isBirthdayToday: false, daysToCoupon: null, daysToBday: null, birthdayYear: null, nextBirthdayDateKey: '' };
+      return {
+        hasBirthday: false,
+        availableNow: false,
+        isBirthdayToday: false,
+        isActualBirthdayToday: false,
+        eligibleThisBirthday: false,
+        waitingForNextYear: false,
+        daysToCoupon: null,
+        daysToBday: null,
+        birthdayYear: null,
+        nextBirthdayDateKey: '',
+      };
     }
     const bMonth = Number(match[2]);
     const bDay = Number(match[3]);
@@ -243,13 +327,38 @@
     if (nextBday.getTime() < todayStart.getTime()) {
       nextBday = resolveYearBday(todayStart.getFullYear() + 1);
     }
-    const daysToBday = Math.round((nextBday.getTime() - todayStart.getTime()) / 86400000);
-    const availableNow = daysToBday <= 3;
-    const isBirthdayToday = daysToBday === 0;
+    const actualDaysToBday = Math.round((nextBday.getTime() - todayStart.getTime()) / 86400000);
+    const isActualBirthdayToday = actualDaysToBday === 0;
+
+    let eligibleThisBirthday = true;
+    let effectiveBday = nextBday;
+    if (eligibilityCtx && eligibilityCtx.client) {
+      eligibleThisBirthday = isEligibleForBirthdayYear(nextBday, eligibilityCtx.client, eligibilityCtx.visits);
+      if (!eligibleThisBirthday) {
+        effectiveBday = resolveYearBday(nextBday.getFullYear() + 1);
+      }
+    }
+
+    const daysToBday = Math.round((effectiveBday.getTime() - todayStart.getTime()) / 86400000);
+    const waitingForNextYear = !eligibleThisBirthday;
+    const availableNow = eligibleThisBirthday && actualDaysToBday <= 3;
+    const isBirthdayToday = eligibleThisBirthday && isActualBirthdayToday;
     const daysToCoupon = Math.max(0, daysToBday - 3);
-    const birthdayYear = nextBday.getFullYear();
-    const nextBirthdayDateKey = `${birthdayYear}-${String(nextBday.getMonth() + 1).padStart(2, '0')}-${String(nextBday.getDate()).padStart(2, '0')}`;
-    return { hasBirthday: true, availableNow, isBirthdayToday, daysToCoupon, daysToBday, birthdayYear, nextBirthdayDateKey, nextBdayDate: nextBday };
+    const birthdayYear = effectiveBday.getFullYear();
+    const nextBirthdayDateKey = `${birthdayYear}-${String(effectiveBday.getMonth() + 1).padStart(2, '0')}-${String(effectiveBday.getDate()).padStart(2, '0')}`;
+    return {
+      hasBirthday: true,
+      availableNow,
+      isBirthdayToday,
+      isActualBirthdayToday,
+      eligibleThisBirthday,
+      waitingForNextYear,
+      daysToCoupon,
+      daysToBday,
+      birthdayYear,
+      nextBirthdayDateKey,
+      nextBdayDate: effectiveBday,
+    };
   }
 
   function hashCredential(str) {
@@ -750,11 +859,11 @@
 
   async function ensureBirthdayCouponForClient(client, nowDate = new Date()) {
     if (!client || !client.phoneNormalized || !client.birthday) return null;
-    const cd = getBirthdayCouponCountdown(client.birthday, nowDate);
-    if (!cd.hasBirthday || !cd.availableNow || !cd.birthdayYear) return null;
-
     const phoneNorm = normalizePhoneKey(client.phoneNormalized || client.phone);
     if (!phoneNorm) return null;
+    const { visits } = getClientVisitsAndCoupons(phoneNorm);
+    const cd = getBirthdayCouponCountdown(client.birthday, nowDate, { client, visits });
+    if (!cd.hasBirthday || !cd.eligibleThisBirthday || !cd.availableNow || !cd.birthdayYear) return null;
 
     const mergedPool = [...state.coupons, ...loadJsonArray('tb_pv_coupons')];
     const existing = mergedPool.find((c) => {
@@ -976,6 +1085,9 @@
     state.users = users;
     state.bookingRequests = bookingRequests;
     state.bookingConfig = { ...DEFAULT_BOOKING_PAY_CONFIG, ...(bookingConfig && typeof bookingConfig === 'object' ? bookingConfig : {}) };
+    if (!state.reel.loaded || state.reel.items.some((x) => x && x.isShowcase)) {
+      loadReelFeedItems().catch(() => {});
+    }
   }
 
   function findCrmRecordByPhone(phoneNorm) {
@@ -1472,20 +1584,118 @@
     document.getElementById('form-ben-login').hidden = isReg;
   }
 
-  function switchDashboardTab(tab) {
-    state.activeTab = tab;
+  function isClientAuthenticated() {
+    return Boolean(state.sessionClient && state.sessionClient.phoneNormalized);
+  }
+
+  function syncBottomNavAuthState() {
+    if (typeof document === 'undefined') return;
+    const loggedIn = isClientAuthenticated();
     document.querySelectorAll('[data-ben-tab]').forEach((btn) => {
-      btn.classList.toggle('active', btn.dataset.benTab === tab);
+      const tab = btn.dataset && btn.dataset.benTab ? btn.dataset.benTab : '';
+      if (tab === 'inicio') {
+        btn.hidden = false;
+      } else if (tab === 'login') {
+        btn.hidden = loggedIn;
+      } else {
+        btn.hidden = !loggedIn;
+      }
     });
+    const loginNavBtn = document.getElementById('btn-ben-nav-login');
+    if (loginNavBtn) loginNavBtn.hidden = loggedIn;
+    const navEl = document.getElementById('ben-bottom-nav')
+      || (document.querySelector ? document.querySelector('.ben-bottom-nav') : null)
+      || (loginNavBtn && loginNavBtn.parentElement);
+    if (navEl && navEl.classList) {
+      navEl.classList.toggle('is-guest-nav', !loggedIn);
+    }
+  }
+
+  function openAuthScreen(mode = 'login') {
+    const onboardEl = document.getElementById('ben-prefs-onboarding');
+    const authView = document.getElementById('ben-auth-view');
+    const appView = document.getElementById('ben-app-view');
+    const tutEl = document.getElementById('ben-reel-swipe-tutorial');
+    if (typeof document !== 'undefined') {
+      const tapOverlay = document.getElementById('ben-reel-tap-to-start');
+      if (tapOverlay) tapOverlay.hidden = true;
+    }
+    if (tutEl) tutEl.hidden = true;
+    if (onboardEl) onboardEl.hidden = true;
+    if (authView) authView.hidden = false;
+    if (appView) appView.hidden = true;
+    const backBtn = document.getElementById('btn-ben-auth-back-inicio');
+    if (backBtn) {
+      const needsCategories = !state.reel.hasSavedCategoryPrefs && !isClientAuthenticated();
+      backBtn.textContent = needsCategories ? '← Elegir mis gustos' : '← Ver Inicio (Reels)';
+    }
+    switchAuthTab(mode === 'register' ? 'register' : 'login');
+    pauseAllReelVideos();
+    syncReelMusicPlayback();
+  }
+
+  function switchDashboardTab(tab) {
+    if (tab === 'login') {
+      openAuthScreen('login');
+      return;
+    }
+    if (['beneficios', 'agendar', 'visitas', 'perfil'].includes(tab) && !isClientAuthenticated()) {
+      showToast('🔐 Inicia sesión o regístrate para acceder a esta sección', 'info', 3200);
+      openAuthScreen('login');
+      return;
+    }
+
+    const validTab = ['inicio', 'beneficios', 'agendar', 'visitas', 'perfil'].includes(tab) ? tab : 'inicio';
+    state.activeTab = validTab;
+    const authView = document.getElementById('ben-auth-view');
+    const appView = document.getElementById('ben-app-view');
+    if (authView && appView && !state.reel.onboardingPending) {
+      authView.hidden = true;
+      appView.hidden = false;
+    }
+    syncBottomNavAuthState();
+
+    document.querySelectorAll('[data-ben-tab]').forEach((btn) => {
+      if (btn.classList) btn.classList.toggle('active', btn.dataset.benTab === validTab);
+    });
+    const inEl = document.getElementById('ben-tab-inicio');
     const benEl = document.getElementById('ben-tab-beneficios');
     const agEl = document.getElementById('ben-tab-agendar');
     const visEl = document.getElementById('ben-tab-visitas');
     const profEl = document.getElementById('ben-tab-perfil');
-    if (benEl) benEl.hidden = tab !== 'beneficios';
-    if (agEl) agEl.hidden = tab !== 'agendar';
-    if (visEl) visEl.hidden = tab !== 'visitas';
-    if (profEl) profEl.hidden = tab !== 'perfil';
-    if (tab === 'agendar') {
+    if (inEl) inEl.hidden = validTab !== 'inicio';
+    if (benEl) benEl.hidden = validTab !== 'beneficios';
+    if (agEl) agEl.hidden = validTab !== 'agendar';
+    if (visEl) visEl.hidden = validTab !== 'visitas';
+    if (profEl) profEl.hidden = validTab !== 'perfil';
+
+    const topbarEl = document.getElementById('ben-topbar');
+    if (topbarEl) topbarEl.hidden = validTab === 'inicio';
+    const scrollEl = document.getElementById('ben-app-scroll');
+    if (scrollEl && scrollEl.classList) {
+      scrollEl.classList.toggle('is-reel-mode', validTab === 'inicio');
+    }
+
+    if (validTab === 'inicio') {
+      syncReelSwipeTutorial();
+      syncReelMusicPlayback();
+      if (!state.reel.loaded) {
+        loadReelFeedItems().catch(() => {});
+      } else {
+        syncReelVideoPlayback();
+      }
+    } else {
+      const tutEl = document.getElementById('ben-reel-swipe-tutorial');
+      if (typeof document !== 'undefined') {
+      const tapOverlay = document.getElementById('ben-reel-tap-to-start');
+      if (tapOverlay) tapOverlay.hidden = true;
+    }
+    if (tutEl) tutEl.hidden = true;
+      pauseAllReelVideos();
+      syncReelMusicPlayback();
+    }
+
+    if (validTab === 'agendar') {
       renderBookingWizard();
     }
   }
@@ -1558,15 +1768,18 @@
     document.getElementById('ben-vip-bday').textContent = client.birthday ? (formatReadableDate(client.birthday) || client.birthday) : SIN_DATOS;
     document.getElementById('ben-vip-visits-pill').textContent = `${salonVisitsCount} ${salonVisitsCount === 1 ? 'visita' : 'visitas'}`;
 
-    // Cuenta regresiva del cupón de cumpleaños (3 días antes del cumpleaños) + mensaje el día de cumpleaños
+    // Cuenta regresiva del cupón de cumpleaños (3 días antes, con mínimo 1 mes de antigüedad o > 1 visita previa) + mensaje el día de cumpleaños
     const bdayTodayEl = document.getElementById('ben-birthday-today-banner');
     const bdayBox = document.getElementById('ben-bday-coupon-box');
     const bdayTitle = document.getElementById('ben-bday-coupon-title');
     const bdayText = document.getElementById('ben-bday-coupon-text');
-    const bdayCd = getBirthdayCouponCountdown(client.birthday);
+    const bdayCd = getBirthdayCouponCountdown(client.birthday, new Date(), { client, visits });
     if (bdayTodayEl) {
       if (bdayCd.isBirthdayToday) {
         bdayTodayEl.innerHTML = `<strong>🎂🎉 ¡Feliz cumpleaños, ${escapeHtml(client.fullName || 'Clienta VIP')}!</strong>Todo el equipo de Total Beauty Salon te desea un día hermoso y lleno de consentimientos. Ya tienes disponible tu cupón especial de regalo en <strong>Tus Cupones</strong>.`;
+        bdayTodayEl.hidden = false;
+      } else if (bdayCd.isActualBirthdayToday && bdayCd.waitingForNextYear) {
+        bdayTodayEl.innerHTML = `<strong>🎂 ¡Feliz cumpleaños, ${escapeHtml(client.fullName || 'Clienta VIP')}!</strong>Todo el equipo de Total Beauty Salon te desea un excelente día. Para recibir el cupón de regalo es necesario contar con cuenta o más de 1 visita registrada mínimo 1 mes antes de tu cumpleaños; te esperará el próximo año.`;
         bdayTodayEl.hidden = false;
       } else {
         bdayTodayEl.innerHTML = '';
@@ -1578,6 +1791,10 @@
         bdayBox.classList.remove('is-ready');
         bdayTitle.textContent = 'Cupón de Cumpleaños';
         bdayText.textContent = 'Registra tu CURP o RFC para calcular tu regalo de cumpleaños.';
+      } else if (bdayCd.waitingForNextYear) {
+        bdayBox.classList.remove('is-ready');
+        bdayTitle.textContent = 'Cupón de Cumpleaños (Próximo año)';
+        bdayText.textContent = `Para ser acreedora al cupón debes haber creado tu cuenta o tener más de 1 visita registrada mínimo 1 mes antes de tu cumpleaños. Disponible el próximo año (en ${bdayCd.daysToCoupon} ${bdayCd.daysToCoupon === 1 ? 'día' : 'días'}).`;
       } else if (bdayCd.availableNow) {
         bdayBox.classList.add('is-ready');
         bdayTitle.textContent = '🎉 ¡Cupón de Cumpleaños Disponible!';
@@ -1779,17 +1996,1825 @@
     document.getElementById('ben-prof-notes').value = client.allergies || client.notes || '';
   }
 
-  function showAuthOrDashboard() {
+  function normalizeReelCategoryKey(raw) {
+    const clean = String(raw || '')
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .toLowerCase()
+      .trim();
+    if (!clean) return '';
+    const exact = REEL_CATEGORY_DEFS.find((c) => c.key === clean || c.folder === clean);
+    if (exact) return exact.key;
+    if (/una|gel|acrilic|manicur|polygel|soft\s*gel/.test(clean)) return 'unas';
+    if (/ceja|laminad|microblad|brow|planchad/.test(clean)) return 'cejas';
+    if (/pestan|lash|lifting|mink|volumen/.test(clean)) return 'pestanas';
+    if (/maquill|makeup|novia|social|peinad/.test(clean)) return 'maquillaje';
+    if (/pedic|pie|spa\s*pies/.test(clean)) return 'pedicure';
+    if (/cabell|balayage|capilar|tinte|keratin|alaciad|hidratac|tratamiento|mecha/.test(clean)) return 'cabello';
+    if (/academia|curso|taller|clase|diplomad|capacitac/.test(clean)) return 'academia';
+    return '';
+  }
+
+  function getReelCategoryDef(key) {
+    return REEL_CATEGORY_DEFS.find((c) => c.key === key) || REEL_CATEGORY_DEFS[0];
+  }
+
+  function loadSelectedReelCategories() {
+    let list = [];
+    let hasSaved = false;
+    try {
+      const raw = localStorage.getItem(REEL_CATEGORIES_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed)) {
+          list = [...new Set(parsed.map(normalizeReelCategoryKey).filter(Boolean))];
+          if (list.length > 0) hasSaved = true;
+        }
+      }
+    } catch { /* ignore */ }
+    if (!hasSaved && state.sessionClient && Array.isArray(state.sessionClient.reelCategories)) {
+      list = [...new Set(state.sessionClient.reelCategories.map(normalizeReelCategoryKey).filter(Boolean))];
+      if (list.length > 0) hasSaved = true;
+    }
+    state.reel.selectedCategories = list;
+    state.reel.hasSavedCategoryPrefs = hasSaved;
+    if (hasSaved) state.reel.onboardingPending = false;
+    return [...state.reel.selectedCategories];
+  }
+
+  function getSelectedReelCategories() {
+    if (Array.isArray(state.reel.selectedCategories) && state.reel.selectedCategories.length > 0) {
+      return [...state.reel.selectedCategories];
+    }
+    return REEL_CATEGORY_DEFS.map((c) => c.key);
+  }
+
+  function renderCategoryChipsGrid(containerEl, selectedKeys, dataAttrName) {
+    if (!containerEl) return;
+    const selSet = new Set(Array.isArray(selectedKeys) ? selectedKeys : []);
+    containerEl.innerHTML = REEL_CATEGORY_DEFS.map((cat) => {
+      const isSelected = selSet.has(cat.key);
+      return `
+        <button type="button" class="ben-cat-chip${isSelected ? ' is-selected' : ''}" ${dataAttrName}="${escapeHtml(cat.key)}" aria-pressed="${isSelected ? 'true' : 'false'}">
+          <span class="ben-cat-chip-ico">${cat.icon}</span>
+          <span class="ben-cat-chip-lbl">${escapeHtml(cat.label)}</span>
+          <span class="ben-cat-chip-chk">✓</span>
+        </button>
+      `;
+    }).join('');
+  }
+
+  function renderOnboardingCategories() {
+    const gridEl = document.getElementById('ben-onboard-cats-grid');
+    const countEl = document.getElementById('ben-onboard-count');
+    const allBtn = document.getElementById('btn-ben-onboard-all');
+    const selected = Array.isArray(state.reel.selectedCategories) ? state.reel.selectedCategories : [];
+    renderCategoryChipsGrid(gridEl, selected, 'data-onboard-cat');
+    if (countEl) {
+      countEl.textContent = selected.length === 1 ? '1 elegida' : `${selected.length} elegidas`;
+    }
+    if (allBtn) {
+      allBtn.textContent = selected.length === REEL_CATEGORY_DEFS.length ? '↺ Limpiar selección' : '✨ Seleccionar todas';
+    }
+    const hideAuthActions = isClientAuthenticated();
+    const authActionsEl = document.getElementById('ben-onboard-auth-actions');
+    if (authActionsEl) authActionsEl.hidden = hideAuthActions;
+    const onbLoginBtn = document.getElementById('btn-ben-onboard-login');
+    if (onbLoginBtn) onbLoginBtn.hidden = hideAuthActions;
+    const onbRegBtn = document.getElementById('btn-ben-onboard-register');
+    if (onbRegBtn) onbRegBtn.hidden = hideAuthActions;
+  }
+
+  function toggleOnboardingCategory(catKey) {
+    const norm = normalizeReelCategoryKey(catKey);
+    if (!norm) return state.reel.selectedCategories;
+    const next = new Set(state.reel.selectedCategories || []);
+    if (next.has(norm)) next.delete(norm);
+    else next.add(norm);
+    state.reel.selectedCategories = REEL_CATEGORY_DEFS.map((c) => c.key).filter((k) => next.has(k));
+    renderOnboardingCategories();
+    return [...state.reel.selectedCategories];
+  }
+
+  function hasSeenReelTutorial() {
+    try {
+      return localStorage.getItem(REEL_TUTORIAL_SEEN_KEY) === '1';
+    } catch {
+      return false;
+    }
+  }
+
+  function syncReelSwipeTutorial() {
+    if (typeof document === 'undefined') return;
+    const tapOverlay = document.getElementById('ben-reel-tap-to-start');
+    const tutEl = document.getElementById('ben-reel-swipe-tutorial');
+    const inInicio = state.activeTab === 'inicio'
+      && !state.reel.onboardingPending
+      && (!document.getElementById('ben-app-view') || !document.getElementById('ben-app-view').hidden);
+
+    if (!inInicio) {
+      if (tapOverlay) tapOverlay.hidden = true;
+      if (tutEl) tutEl.hidden = true;
+      return;
+    }
+
+    if (!state.reel.tapStarted) {
+      if (tapOverlay) tapOverlay.hidden = false;
+      if (tutEl) tutEl.hidden = true;
+      return;
+    }
+
+    if (tapOverlay) tapOverlay.hidden = true;
+    if (tutEl) tutEl.hidden = hasSeenReelTutorial();
+  }
+
+  function startReelWithTap() {
+    state.reel.tapStarted = true;
+    reelMusicCtrl.unlocked = true;
+    syncReelSwipeTutorial();
+    if (!reelMusicCtrl.trackChecked) {
+      resolveReelMusicTrack().then(() => syncReelMusicPlayback()).catch(() => {});
+    }
+    syncReelMusicPlayback();
+    syncReelVideoPlayback();
+    return true;
+  }
+
+  function dismissReelSwipeTutorial() {
+    try { localStorage.setItem(REEL_TUTORIAL_SEEN_KEY, '1'); } catch { /* ignore */ }
+    if (typeof document !== 'undefined') {
+      const tutEl = document.getElementById('ben-reel-swipe-tutorial');
+      if (typeof document !== 'undefined') {
+      const tapOverlay = document.getElementById('ben-reel-tap-to-start');
+      if (tapOverlay) tapOverlay.hidden = true;
+    }
+    if (tutEl) tutEl.hidden = true;
+    }
+  }
+
+  function openCategoryOnboarding() {
+    state.reel.onboardingPending = true;
+    const onboardEl = document.getElementById('ben-prefs-onboarding');
     const authView = document.getElementById('ben-auth-view');
     const appView = document.getElementById('ben-app-view');
-    if (state.sessionClient && state.sessionClient.phoneNormalized) {
-      authView.hidden = true;
-      appView.hidden = false;
-      renderDashboard();
-    } else {
-      authView.hidden = false;
-      appView.hidden = true;
+    const tutEl = document.getElementById('ben-reel-swipe-tutorial');
+    if (typeof document !== 'undefined') {
+      const tapOverlay = document.getElementById('ben-reel-tap-to-start');
+      if (tapOverlay) tapOverlay.hidden = true;
     }
+    if (tutEl) tutEl.hidden = true;
+    if (onboardEl) onboardEl.hidden = false;
+    if (authView) authView.hidden = true;
+    if (appView) appView.hidden = true;
+    pauseAllReelVideos();
+    syncReelMusicPlayback();
+    renderOnboardingCategories();
+  }
+
+  function setSelectedReelCategories(keys, options = {}) {
+    const normalized = [...new Set((Array.isArray(keys) ? keys : []).map(normalizeReelCategoryKey).filter(Boolean))];
+    if (normalized.length === 0) {
+      return { ok: false, error: 'Selecciona al menos una categoría.' };
+    }
+    state.reel.selectedCategories = normalized;
+    state.reel.draftDrawerCategories = [...normalized];
+    state.reel.hasSavedCategoryPrefs = true;
+    state.reel.onboardingPending = false;
+    try { localStorage.setItem(REEL_CATEGORIES_KEY, JSON.stringify(normalized)); } catch { /* ignore */ }
+    if (state.sessionClient) {
+      state.sessionClient.reelCategories = [...normalized];
+      saveCrmRecordLocally(state.sessionClient);
+      saveClientSession(state.sessionClient);
+    }
+    if (!options.skipApply) {
+      if (state.reel.loaded) {
+        applyReelCategoryFilter();
+      } else {
+        loadReelFeedItems().catch(() => {});
+      }
+    }
+    return { ok: true, categories: [...normalized] };
+  }
+
+  function completeOnboardingCategories() {
+    if (!Array.isArray(state.reel.selectedCategories) || state.reel.selectedCategories.length === 0) {
+      showToast('Elige al menos 1 categoría que te guste ✨', 'info', 2800);
+      return { ok: false, error: 'Elige al menos 1 categoría.' };
+    }
+    setSelectedReelCategories(state.reel.selectedCategories, { skipApply: true });
+    state.activeTab = 'inicio';
+    showAuthOrDashboard();
+    if (state.reel.loaded) {
+      applyReelCategoryFilter();
+    } else {
+      loadReelFeedItems().catch(() => {});
+    }
+    return { ok: true, categories: getSelectedReelCategories() };
+  }
+
+  function showAuthOrDashboard() {
+    const onboardEl = document.getElementById('ben-prefs-onboarding');
+    const authView = document.getElementById('ben-auth-view');
+    const appView = document.getElementById('ben-app-view');
+
+    if (state.reel.onboardingPending && !state.reel.hasSavedCategoryPrefs && !isClientAuthenticated()) {
+      openCategoryOnboarding();
+      return;
+    }
+
+    if (onboardEl) onboardEl.hidden = true;
+    if (authView) authView.hidden = true;
+    if (appView) appView.hidden = false;
+
+    loadReelUserPrefs();
+    syncBottomNavAuthState();
+    if (isClientAuthenticated()) {
+      renderDashboard();
+      switchDashboardTab(state.activeTab || 'inicio');
+    } else {
+      switchDashboardTab('inicio');
+    }
+    if (!state.reel.loaded) {
+      loadReelFeedItems().catch(() => {});
+    }
+  }
+
+  // ============================================================================
+  // FEED ESTILO TIKTOK (CARPETA reel/) + ME GUSTA + FAVORITOS / GUARDADOS
+  // ============================================================================
+
+  function shuffleReelArray(arr) {
+    const copy = Array.isArray(arr) ? arr.slice() : [];
+    for (let i = copy.length - 1; i > 0; i -= 1) {
+      const j = Math.floor(Math.random() * (i + 1));
+      const tmp = copy[i];
+      copy[i] = copy[j];
+      copy[j] = tmp;
+    }
+    return copy;
+  }
+
+  function getReelPrefsStorageKey() {
+    const phone = normalizePhoneKey((state.sessionClient && (state.sessionClient.phoneNormalized || state.sessionClient.phone)) || '');
+    return `${REEL_PREFS_PREFIX}${phone || 'guest'}`;
+  }
+
+  function updateReelBadgeCounts() {
+    const savedSet = new Set(state.reel.favorites);
+    const likedSet = new Set(state.reel.likes);
+    const totalUnique = new Set([...savedSet, ...likedSet]).size;
+
+    const menuBadge = document.getElementById('ben-reel-menu-badge');
+    if (menuBadge) {
+      menuBadge.textContent = String(totalUnique);
+      menuBadge.hidden = totalUnique === 0;
+    }
+    const savedCnt = document.getElementById('ben-reel-saved-count');
+    if (savedCnt) savedCnt.textContent = String(savedSet.size);
+    const likedCnt = document.getElementById('ben-reel-liked-count');
+    if (likedCnt) likedCnt.textContent = String(likedSet.size);
+  }
+
+  function loadReelUserPrefs() {
+    if (!isClientAuthenticated()) {
+      state.reel.likes = [];
+      state.reel.favorites = [];
+      updateReelBadgeCounts();
+      return { likes: [], favorites: [] };
+    }
+    let likes = [];
+    let favorites = [];
+    try {
+      const raw = localStorage.getItem(getReelPrefsStorageKey());
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (parsed && Array.isArray(parsed.likes)) likes = parsed.likes.map(String);
+        if (parsed && Array.isArray(parsed.favorites)) favorites = parsed.favorites.map(String);
+      }
+    } catch { /* ignore */ }
+    if (state.sessionClient) {
+      if (likes.length === 0 && Array.isArray(state.sessionClient.reelLikes)) {
+        likes = state.sessionClient.reelLikes.map(String);
+      }
+      if (favorites.length === 0 && Array.isArray(state.sessionClient.reelFavorites)) {
+        favorites = state.sessionClient.reelFavorites.map(String);
+      }
+    }
+    state.reel.likes = [...new Set(likes)];
+    state.reel.favorites = [...new Set(favorites)];
+    updateReelBadgeCounts();
+    return { likes: state.reel.likes, favorites: state.reel.favorites };
+  }
+
+  function saveReelUserPrefs() {
+    state.reel.likes = [...new Set(state.reel.likes.map(String))];
+    state.reel.favorites = [...new Set(state.reel.favorites.map(String))];
+    try {
+      localStorage.setItem(getReelPrefsStorageKey(), JSON.stringify({
+        likes: state.reel.likes,
+        favorites: state.reel.favorites,
+      }));
+    } catch { /* ignore */ }
+    if (state.sessionClient) {
+      state.sessionClient.reelLikes = [...state.reel.likes];
+      state.sessionClient.reelFavorites = [...state.reel.favorites];
+      saveCrmRecordLocally(state.sessionClient);
+      saveClientSession(state.sessionClient);
+    }
+    updateReelBadgeCounts();
+  }
+
+  function getReelUserPrefs() {
+    return {
+      likes: [...state.reel.likes],
+      favorites: [...state.reel.favorites],
+    };
+  }
+
+  function inferReelTitleFromFilename(fileName) {
+    const clean = String(fileName || '')
+      .split('/')
+      .pop()
+      .split('?')[0]
+      .replace(/\.[a-z0-9]+$/i, '')
+      .replace(/[-_]+/g, ' ')
+      .trim();
+    if (!clean) return 'Servicio Total Beauty';
+    return clean.replace(/\b([a-záéíóúñ])/gi, (m) => m.toUpperCase());
+  }
+
+  function detectReelMediaType(src, explicitType = '') {
+    const exp = String(explicitType || '').toLowerCase();
+    if (exp === 'video' || REEL_VIDEO_EXT_RE.test(String(src || ''))) return 'video';
+    return 'image';
+  }
+
+  function normalizeReelEntry(entry, baseDir = './reel/', forcedCategoryKey = '', defaultCategoryLabel = '') {
+    if (!entry) return null;
+    const obj = typeof entry === 'string' ? { file: entry } : entry;
+    const rawFile = String(obj.file || obj.src || obj.url || '').trim();
+    if (!rawFile) return null;
+    const isMedia = REEL_IMAGE_EXT_RE.test(rawFile) || REEL_VIDEO_EXT_RE.test(rawFile) || obj.mediaType === 'video' || obj.mediaType === 'image';
+    if (!isMedia) return null;
+    const resolvedRawSrc = /^(https?:\/\/|data:|blob:|\.{0,2}\/)/i.test(rawFile)
+      ? rawFile
+      : `${baseDir}${rawFile.replace(/^\/+/, '')}`;
+    const resolvedSrc = /^(data:|blob:)/i.test(resolvedRawSrc)
+      ? resolvedRawSrc
+      : (resolvedRawSrc.includes('%') ? resolvedRawSrc : encodeURI(resolvedRawSrc));
+    const mediaType = detectReelMediaType(resolvedSrc, obj.mediaType || obj.type);
+    const title = String(obj.title || '').trim() || inferReelTitleFromFilename(rawFile);
+    const inferredKey = normalizeReelCategoryKey(
+      forcedCategoryKey || obj.categoryKey || obj.category || obj.folder || obj.serviceName || rawFile
+    ) || 'unas';
+    const catDef = getReelCategoryDef(inferredKey);
+    const category = String(obj.category || defaultCategoryLabel || catDef.label || 'Total Beauty').trim();
+    const serviceName = String(obj.serviceName || obj.service || '').trim();
+    const caption = String(obj.caption || 'Inspírate y aparta tu espacio en segundos ✨').trim();
+    const id = String(obj.id || `reel_${resolvedSrc.replace(/[^a-zA-Z0-9]/g, '_').slice(-48)}`);
+    return {
+      id,
+      src: resolvedSrc,
+      mediaType,
+      title,
+      category,
+      categoryKey: inferredKey,
+      serviceName,
+      serviceId: String(obj.serviceId || ''),
+      caption,
+      isShowcase: false,
+    };
+  }
+
+  function buildShowcaseReelFallbackItems(selectedKeys = null) {
+    const activeCatSet = new Set(
+      Array.isArray(selectedKeys) && selectedKeys.length > 0
+        ? selectedKeys
+        : getSelectedReelCategories()
+    );
+    const curatedDefaults = [
+      { id: 'showcase_unas', src: '', mediaType: 'showcase', icon: '💅', title: 'Diseño de Uñas & Gelish', category: 'Uñas', categoryKey: 'unas', serviceName: 'Uñas', serviceId: '', caption: 'Tonos de temporada, brillo espejo y acabado perfecto.', isShowcase: true },
+      { id: 'showcase_cejas', src: '', mediaType: 'showcase', icon: '✨', title: 'Laminado & Diseño de Cejas', category: 'Cejas', categoryKey: 'cejas', serviceName: 'Cejas', serviceId: '', caption: 'Definición elegante que enmarca tu rostro.', isShowcase: true },
+      { id: 'showcase_lash', src: '', mediaType: 'showcase', icon: '👁️', title: 'Lifting & Extensiones VIP', category: 'Pestañas', categoryKey: 'pestanas', serviceName: 'Pestañas', serviceId: '', caption: 'Mirada impactante y curvatura natural sin esfuerzo.', isShowcase: true },
+      { id: 'showcase_makeup', src: '', mediaType: 'showcase', icon: '💄', title: 'Maquillaje Social & Novias', category: 'Maquillaje', categoryKey: 'maquillaje', serviceName: 'Maquillaje', serviceId: '', caption: 'Piel luminosa y larga duración para tus eventos.', isShowcase: true },
+      { id: 'showcase_pedicure', src: '', mediaType: 'showcase', icon: '🦶', title: 'Pedicure Spa & Gel', category: 'Pedicure', categoryKey: 'pedicure', serviceName: 'Pedicure', serviceId: '', caption: 'Cuidado profundo, hidratación y esmaltado impecable.', isShowcase: true },
+      { id: 'showcase_hair', src: '', mediaType: 'showcase', icon: '💇‍♀️', title: 'Tratamientos Capilares & Balayage', category: 'Tratamientos capilares y balayage', categoryKey: 'cabello', serviceName: 'Cabello', serviceId: '', caption: 'Brillo radiante y diseño de color con especialistas.', isShowcase: true },
+      { id: 'showcase_academia', src: '', mediaType: 'showcase', icon: '🎓', title: 'Academia Total Beauty', category: 'Academia', categoryKey: 'academia', serviceName: 'Academia', serviceId: '', caption: 'Cursos y talleres profesionales en belleza.', isShowcase: true },
+    ];
+
+    const services = getActiveBookingServices();
+    const serviceCards = services.map((sv, idx) => {
+      const catKey = normalizeReelCategoryKey(`${sv.category || ''} ${sv.name || ''}`) || 'unas';
+      const catDef = getReelCategoryDef(catKey);
+      return {
+        id: `showcase_srv_${sv.id || idx}`,
+        src: '',
+        mediaType: 'showcase',
+        icon: catDef.icon,
+        title: sv.name || 'Servicio Total Beauty',
+        category: sv.category || catDef.label,
+        categoryKey: catKey,
+        serviceName: sv.name || '',
+        serviceId: String(sv.id || ''),
+        caption: sv.requiresEvaluation
+          ? 'Valoración sin costo disponible · Aparta tu cita hoy'
+          : `Desde ${formatMoney(getServiceDisplayPrice(sv))} · Duración aprox. ${getServiceDurationMin(sv)} min`,
+        isShowcase: true,
+      };
+    }).filter((card) => activeCatSet.has(card.categoryKey));
+
+    const coveredKeys = new Set(serviceCards.map((c) => c.categoryKey));
+    const missingCurated = curatedDefaults.filter((d) => activeCatSet.has(d.categoryKey) && !coveredKeys.has(d.categoryKey));
+    const combined = [...serviceCards, ...missingCurated];
+    return combined.length > 0 ? combined : curatedDefaults.filter((d) => activeCatSet.has(d.categoryKey));
+  }
+
+  async function fetchGitHubReelFolderEntries() {
+    if (typeof fetch !== 'function') return [];
+    const isNodeEnv = typeof navigator !== 'undefined' && navigator.userAgent === 'node';
+    if (isNodeEnv) return [];
+    try {
+      const cachedRaw = localStorage.getItem(REEL_GH_CACHE_KEY);
+      if (cachedRaw) {
+        const cached = JSON.parse(cachedRaw);
+        if (cached && Array.isArray(cached.items) && cached.items.length > 0 && (Date.now() - Number(cached.savedAt || 0)) < 5 * 60 * 1000) {
+          return cached.items;
+        }
+      }
+    } catch { /* ignore */ }
+
+    const endpoints = [
+      { url: 'https://api.github.com/repos/cortesavilafrancisco9-crypto/kuboapp/contents/appclientes/reel', baseDir: './reel/' },
+      { url: 'https://api.github.com/repos/totalbeautysalon/web-Total-Beauty/contents/sistematotalb/appclientes/reel', baseDir: './reel/' },
+      { url: 'https://api.github.com/repos/totalbeautysalon/web-Total-Beauty/contents/sistematotalb/reel', baseDir: '../reel/' },
+    ];
+    const discovered = [];
+    for (const ep of endpoints) {
+      try {
+        const res = await withTimeout(fetch(ep.url), 2500, null);
+        if (!res || !res.ok) continue;
+        const list = await res.json().catch(() => []);
+        if (!Array.isArray(list)) continue;
+        for (const f of list) {
+          if (!f || !f.name) continue;
+          if (f.type === 'file') {
+            if (!REEL_IMAGE_EXT_RE.test(f.name) && !REEL_VIDEO_EXT_RE.test(f.name)) continue;
+            const item = normalizeReelEntry({ file: f.name }, ep.baseDir);
+            if (item) discovered.push(item);
+          } else if (f.type === 'dir' && f.url) {
+            const folderCatKey = normalizeReelCategoryKey(f.name);
+            const catDef = folderCatKey ? getReelCategoryDef(folderCatKey) : null;
+            try {
+              const subRes = await withTimeout(fetch(f.url), 2200, null);
+              if (!subRes || !subRes.ok) continue;
+              const subList = await subRes.json().catch(() => []);
+              if (!Array.isArray(subList)) continue;
+              subList.forEach((sf) => {
+                if (!sf || sf.type !== 'file' || !sf.name) return;
+                if (!REEL_IMAGE_EXT_RE.test(sf.name) && !REEL_VIDEO_EXT_RE.test(sf.name)) return;
+                const item = normalizeReelEntry(
+                  { file: sf.name },
+                  `${ep.baseDir}${f.name}/`,
+                  folderCatKey,
+                  catDef ? catDef.label : f.name
+                );
+                if (item) discovered.push(item);
+              });
+            } catch { /* ignore */ }
+          }
+        }
+      } catch { /* ignore */ }
+    }
+    if (discovered.length > 0) {
+      try {
+        localStorage.setItem(REEL_GH_CACHE_KEY, JSON.stringify({ savedAt: Date.now(), items: discovered }));
+      } catch { /* ignore */ }
+    }
+    return discovered;
+  }
+
+  function applyReelCategoryFilter() {
+    const selectedKeys = getSelectedReelCategories();
+    const selSet = new Set(selectedKeys);
+    const matchingMedia = (Array.isArray(state.reel.allItems) ? state.reel.allItems : [])
+      .filter((it) => it && selSet.has(it.categoryKey));
+    const finalList = matchingMedia.length > 0
+      ? matchingMedia
+      : buildShowcaseReelFallbackItems(selectedKeys);
+    state.reel.items = shuffleReelArray(finalList);
+    state.reel.activeIndex = 0;
+    renderReelFeed();
+    const feedEl = document.getElementById('ben-reel-feed');
+    if (feedEl) feedEl.scrollTop = 0;
+    if (state.reel.drawerOpen) renderReelDrawer();
+    return state.reel.items;
+  }
+
+  async function loadReelFeedItems() {
+    loadReelUserPrefs();
+    const collected = [];
+    const seenSrc = new Set();
+    const addItem = (item) => {
+      if (!item || !item.src || seenSrc.has(item.src)) return;
+      seenSrc.add(item.src);
+      collected.push(item);
+    };
+
+    const pageProtocol = String((typeof window !== 'undefined' && window.location && window.location.protocol) || '').toLowerCase();
+    const isFileProtocol = pageProtocol === 'file:';
+
+    if (typeof fetch === 'function' && !isFileProtocol) {
+      // 1) Cargar manifests dentro de cada subcarpeta de categoría en reel/
+      for (const cat of REEL_CATEGORY_DEFS) {
+        const folderVariants = Array.isArray(cat.folders) && cat.folders.length > 0 ? cat.folders : [cat.folder];
+        for (const folderName of folderVariants) {
+          const encFolder = encodeURIComponent(folderName);
+          const urls = folderName === encFolder
+            ? [
+                { url: `./reel/${folderName}/manifest.json`, baseDir: `./reel/${folderName}/` },
+                { url: `../reel/${folderName}/manifest.json`, baseDir: `../reel/${folderName}/` },
+              ]
+            : [
+                { url: `./reel/${folderName}/manifest.json`, baseDir: `./reel/${folderName}/` },
+                { url: `./reel/${encFolder}/manifest.json`, baseDir: `./reel/${folderName}/` },
+                { url: `../reel/${folderName}/manifest.json`, baseDir: `../reel/${folderName}/` },
+              ];
+          let loadedFromFolder = false;
+          for (const smf of urls) {
+            try {
+              const res = await withTimeout(fetch(smf.url), 1800, null);
+              if (!res || !res.ok) continue;
+              const data = await res.json().catch(() => null);
+              const list = Array.isArray(data) ? data : (data && Array.isArray(data.items) ? data.items : []);
+              list.forEach((entry) => addItem(normalizeReelEntry(entry, smf.baseDir, cat.key, cat.label)));
+              if (list.length > 0) {
+                loadedFromFolder = true;
+                break;
+              }
+            } catch { /* ignore */ }
+          }
+          if (loadedFromFolder) break;
+        }
+      }
+
+      // 2) Cargar manifest raíz ./reel/manifest.json como respaldo adicional
+      const manifests = [
+        { url: './reel/manifest.json', baseDir: './reel/' },
+        { url: '../reel/manifest.json', baseDir: '../reel/' },
+      ];
+      for (const mf of manifests) {
+        try {
+          const res = await withTimeout(fetch(mf.url), 2000, null);
+          if (!res || !res.ok) continue;
+          const data = await res.json().catch(() => null);
+          const list = Array.isArray(data) ? data : (data && Array.isArray(data.items) ? data.items : []);
+          list.forEach((entry) => addItem(normalizeReelEntry(entry, mf.baseDir)));
+          if (list.length > 0) break;
+        } catch { /* ignore */ }
+      }
+    }
+
+    // 3) Respaldo embebido para entorno local file:// y carpetas sin fetch disponible
+    const localBundle = typeof window !== 'undefined' && window.TB_REEL_LOCAL_DATA && typeof window.TB_REEL_LOCAL_DATA === 'object'
+      ? window.TB_REEL_LOCAL_DATA
+      : null;
+    if (localBundle) {
+      for (const cat of REEL_CATEGORY_DEFS) {
+        const folderVariants = Array.isArray(cat.folders) && cat.folders.length > 0 ? cat.folders : [cat.folder];
+        for (const folderName of folderVariants) {
+          const list = localBundle[folderName];
+          if (!Array.isArray(list) || list.length === 0) continue;
+          list.forEach((entry) => addItem(normalizeReelEntry(entry, `./reel/${folderName}/`, cat.key, cat.label)));
+        }
+      }
+    }
+
+    // 4) Si falta contenido en alguna carpeta seleccionada o no hay manifests llenos, complementar vía GitHub Contents API
+    if (typeof fetch === 'function' && !isFileProtocol) {
+      const loadedCatKeys = new Set(collected.map((it) => it && it.categoryKey).filter(Boolean));
+      const anyFolderMissing = REEL_CATEGORY_DEFS.some((c) => !loadedCatKeys.has(c.key));
+      if (collected.length === 0 || anyFolderMissing) {
+        const ghItems = await fetchGitHubReelFolderEntries();
+        ghItems.forEach(addItem);
+      }
+    }
+
+    state.reel.allItems = collected;
+    state.reel.loaded = true;
+    return applyReelCategoryFilter();
+  }
+
+  function shuffleReelItems() {
+    state.reel.items = shuffleReelArray(state.reel.items);
+    state.reel.activeIndex = 0;
+    renderReelFeed();
+    const feedEl = document.getElementById('ben-reel-feed');
+    if (feedEl) feedEl.scrollTop = 0;
+    showToast('🔀 Orden aleatorio actualizado', 'info', 2200);
+    return state.reel.items;
+  }
+
+  function pauseAllReelVideos() {
+    if (typeof document === 'undefined') return;
+    document.querySelectorAll('#ben-reel-feed video').forEach((v) => {
+      try { v.pause(); } catch { /* ignore */ }
+    });
+  }
+
+  function syncReelVideoPlayback() {
+    if (typeof document === 'undefined' || state.activeTab !== 'inicio') return;
+    const slides = document.querySelectorAll('#ben-reel-feed .ben-reel-slide');
+    slides.forEach((slide, idx) => {
+      const vid = slide.querySelector ? slide.querySelector('video') : null;
+      if (!vid) return;
+      vid.muted = state.reel.muted !== false;
+      if (idx === state.reel.activeIndex) {
+        try {
+          const p = vid.play();
+          if (p && typeof p.catch === 'function') p.catch(() => {});
+        } catch { /* ignore */ }
+      } else {
+        try { vid.pause(); } catch { /* ignore */ }
+      }
+    });
+  }
+
+  function syncReelSlideButtonsInDom(itemId) {
+    if (typeof document === 'undefined') return;
+    const isLiked = state.reel.likes.includes(itemId);
+    const isFav = state.reel.favorites.includes(itemId);
+    document.querySelectorAll(`[data-reel-like-id="${itemId}"]`).forEach((btn) => {
+      btn.classList.toggle('is-liked', isLiked);
+      btn.textContent = isLiked ? '❤️' : '🤍';
+      const itemWrap = btn.parentElement;
+      const lbl = itemWrap && itemWrap.querySelector ? itemWrap.querySelector('.ben-reel-act-lbl') : null;
+      if (lbl) lbl.textContent = isLiked ? 'Te gusta' : 'Me gusta';
+    });
+    document.querySelectorAll(`[data-reel-fav-id="${itemId}"]`).forEach((btn) => {
+      btn.classList.toggle('is-fav', isFav);
+      btn.textContent = isFav ? '⭐' : '🔖';
+      const itemWrap = btn.parentElement;
+      const lbl = itemWrap && itemWrap.querySelector ? itemWrap.querySelector('.ben-reel-act-lbl') : null;
+      if (lbl) lbl.textContent = isFav ? 'Guardado' : 'Favoritos';
+    });
+  }
+
+  function toggleReelLike(itemId, forceOn = false) {
+    if (!isClientAuthenticated()) {
+      showToast('🔐 Inicia sesión o crea tu cuenta para dar Me gusta', 'info', 3200);
+      openAuthScreen('login');
+      return false;
+    }
+    const id = String(itemId || '');
+    if (!id) return false;
+    const idx = state.reel.likes.indexOf(id);
+    let nextLiked = false;
+    if (idx === -1) {
+      state.reel.likes.push(id);
+      nextLiked = true;
+    } else if (!forceOn) {
+      state.reel.likes.splice(idx, 1);
+      nextLiked = false;
+    } else {
+      nextLiked = true;
+    }
+    saveReelUserPrefs();
+    syncReelSlideButtonsInDom(id);
+    if (state.reel.drawerOpen) renderReelDrawer();
+    return nextLiked;
+  }
+
+  function toggleReelFavorite(itemId) {
+    if (!isClientAuthenticated()) {
+      showToast('🔐 Inicia sesión o crea tu cuenta para guardar en Favoritos', 'info', 3200);
+      openAuthScreen('login');
+      return false;
+    }
+    const id = String(itemId || '');
+    if (!id) return false;
+    const idx = state.reel.favorites.indexOf(id);
+    const nextFav = idx === -1;
+    if (nextFav) state.reel.favorites.push(id);
+    else state.reel.favorites.splice(idx, 1);
+    saveReelUserPrefs();
+    syncReelSlideButtonsInDom(id);
+    if (state.reel.drawerOpen) renderReelDrawer();
+    showToast(nextFav ? '⭐ Guardado en Favoritos' : 'Quitado de Favoritos', 'info', 2000);
+    return nextFav;
+  }
+
+  const REEL_BUILTIN_TRACKS = [
+    {
+      id: 'trk_1',
+      title: 'Velvet Glam',
+      genre: 'Pop-House',
+      bpm: 124,
+      kickSteps: [0, 4, 8, 12],
+      snareSteps: [4, 12],
+      hatSteps: [2, 6, 10, 14],
+      bassSteps: [0, 3, 6, 10, 14],
+      chordSteps: [0, 3, 6, 11, 14],
+      melSteps: [0, 2, 4, 7, 10, 12],
+      wave: 'triangle',
+      leadWave: 'sine',
+      snareFreq: 1750,
+      bassDecay: 0.19,
+      chordDecay: 0.22,
+      bars: [
+        { bass: 65.41, chord: [261.63, 329.63, 392.0, 493.88], lead: [523.25, 659.25, 783.99, 659.25, 587.33, 523.25] },
+        { bass: 55.00, chord: [220.00, 261.63, 329.63, 392.00], lead: [523.25, 659.25, 880.00, 783.99, 659.25, 523.25] },
+        { bass: 43.65, chord: [174.61, 220.00, 261.63, 329.63], lead: [698.46, 659.25, 587.33, 523.25, 587.33, 659.25] },
+        { bass: 49.00, chord: [196.00, 246.94, 293.66, 392.00], lead: [783.99, 659.25, 587.33, 493.88, 587.33, 659.25] },
+      ],
+    },
+    {
+      id: 'trk_2',
+      title: 'Perreo Pink',
+      genre: 'Reggaetón Chic',
+      bpm: 94,
+      kickSteps: [0, 4, 8, 12],
+      snareSteps: [3, 6, 11, 14], // Auténtico patrón Dembow
+      hatSteps: [0, 2, 4, 6, 8, 10, 12, 14],
+      bassSteps: [0, 6, 8, 14],
+      chordSteps: [0, 6, 8, 14],
+      melSteps: [0, 3, 6, 8, 11, 14],
+      wave: 'sawtooth',
+      leadWave: 'triangle',
+      snareFreq: 1180,
+      kickPitch: 118,
+      bassDecay: 0.34,
+      chordDecay: 0.14,
+      bars: [
+        { bass: 58.27, chord: [233.08, 277.18, 349.23], lead: [466.16, 554.37, 698.46, 554.37, 523.25, 466.16] },
+        { bass: 46.25, chord: [185.00, 233.08, 277.18], lead: [554.37, 523.25, 466.16, 415.30, 466.16, 554.37] },
+        { bass: 51.91, chord: [207.65, 261.63, 311.13], lead: [622.25, 554.37, 523.25, 466.16, 523.25, 622.25] },
+        { bass: 43.65, chord: [174.61, 207.65, 261.63], lead: [698.46, 622.25, 554.37, 523.25, 466.16, 415.30] },
+      ],
+    },
+    {
+      id: 'trk_3',
+      title: 'Lofi Café',
+      genre: 'Lo-Fi Chillhop',
+      bpm: 84,
+      kickSteps: [0, 7, 10],
+      snareSteps: [4, 12],
+      hatSteps: [0, 2, 4, 6, 8, 10, 12, 14],
+      bassSteps: [0, 7, 10],
+      chordSteps: [0, 8],
+      melSteps: [0, 3, 5, 9, 12, 15],
+      wave: 'sine',
+      leadWave: 'sine',
+      snareFreq: 950,
+      kickPitch: 95,
+      bassDecay: 0.42,
+      chordDecay: 0.65,
+      bars: [
+        { bass: 65.41, chord: [261.63, 329.63, 392.00, 493.88], lead: [659.25, 587.33, 523.25, 493.88, 523.25, 659.25] },
+        { bass: 55.00, chord: [220.00, 261.63, 329.63, 392.00], lead: [523.25, 493.88, 440.00, 392.00, 440.00, 523.25] },
+        { bass: 43.65, chord: [174.61, 220.00, 261.63, 329.63], lead: [659.25, 587.33, 523.25, 440.00, 523.25, 587.33] },
+        { bass: 49.00, chord: [196.00, 246.94, 293.66, 349.23], lead: [587.33, 523.25, 493.88, 440.00, 392.00, 493.88] },
+      ],
+    },
+    {
+      id: 'trk_4',
+      title: 'Diamond Trap',
+      genre: 'Trap Luxe',
+      bpm: 136,
+      kickSteps: [0, 6, 11],
+      snareSteps: [8], // Half-time trap clap
+      hatSteps: [0, 2, 4, 6, 8, 9, 10, 11, 12, 14, 15], // Hi-hat trap rolls
+      bassSteps: [0, 6, 11],
+      chordSteps: [0, 8],
+      melSteps: [0, 4, 8, 11, 14],
+      wave: 'triangle',
+      leadWave: 'triangle',
+      snareFreq: 2100,
+      kickPitch: 110,
+      bassDecay: 0.45,
+      chordDecay: 0.48,
+      bars: [
+        { bass: 49.00, chord: [196.00, 233.08, 293.66], lead: [783.99, 739.99, 698.46, 587.33, 783.99] },
+        { bass: 41.20, chord: [164.81, 196.00, 246.94], lead: [659.25, 587.33, 523.25, 493.88, 659.25] },
+        { bass: 43.65, chord: [174.61, 207.65, 261.63], lead: [698.46, 622.25, 587.33, 523.25, 698.46] },
+        { bass: 46.25, chord: [185.00, 220.00, 277.18], lead: [739.99, 659.25, 587.33, 554.37, 739.99] },
+      ],
+    },
+    {
+      id: 'trk_5',
+      title: 'Studio 80s',
+      genre: 'Nu-Disco Funk',
+      bpm: 118,
+      kickSteps: [0, 4, 8, 12],
+      snareSteps: [4, 12],
+      hatSteps: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15],
+      bassSteps: [0, 2, 4, 6, 8, 10, 12, 14], // Bajo slap en octavas
+      bassOctaveSteps: [2, 6, 10, 14],
+      chordSteps: [2, 6, 10, 14], // Acordes disco a contratiempo
+      melSteps: [0, 3, 6, 8, 10, 13],
+      wave: 'sawtooth',
+      leadWave: 'sawtooth',
+      snareFreq: 1650,
+      kickPitch: 145,
+      bassDecay: 0.14,
+      chordDecay: 0.15,
+      bars: [
+        { bass: 55.00, chord: [220.00, 261.63, 329.63, 392.00], lead: [880.00, 783.99, 659.25, 523.25, 659.25, 783.99] },
+        { bass: 73.42, chord: [293.66, 349.23, 440.00, 523.25], lead: [1046.5, 880.00, 783.99, 698.46, 783.99, 880.00] },
+        { bass: 49.00, chord: [196.00, 246.94, 293.66, 349.23], lead: [783.99, 698.46, 587.33, 493.88, 587.33, 698.46] },
+        { bass: 65.41, chord: [261.63, 329.63, 392.00, 493.88], lead: [987.77, 880.00, 783.99, 659.25, 783.99, 880.00] },
+      ],
+    },
+    {
+      id: 'trk_6',
+      title: 'Bossa Rosa',
+      genre: 'Bossa Nova',
+      bpm: 102,
+      kickSteps: [0, 6, 8, 14], // Bajo brasileño
+      snareSteps: [0, 3, 6, 10, 12], // Clave de Bossa Nova
+      hatSteps: [0, 2, 4, 6, 8, 10, 12, 14],
+      bassSteps: [0, 6, 8, 14],
+      chordSteps: [0, 3, 6, 10, 12],
+      melSteps: [0, 2, 5, 7, 10, 13],
+      wave: 'sine',
+      leadWave: 'triangle',
+      snareFreq: 2600, // Rimshot suave de madera
+      kickPitch: 88,
+      bassDecay: 0.28,
+      chordDecay: 0.26,
+      bars: [
+        { bass: 69.30, chord: [277.18, 329.63, 415.30, 493.88], lead: [554.37, 659.25, 739.99, 659.25, 554.37, 493.88] },
+        { bass: 61.74, chord: [246.94, 311.13, 369.99, 440.00], lead: [493.88, 622.25, 698.46, 622.25, 554.37, 493.88] },
+        { bass: 82.41, chord: [329.63, 415.30, 493.88, 622.25], lead: [659.25, 739.99, 830.61, 739.99, 659.25, 554.37] },
+        { bass: 55.00, chord: [220.00, 277.18, 329.63, 415.30], lead: [554.37, 622.25, 659.25, 554.37, 493.88, 440.00] },
+      ],
+    },
+    {
+      id: 'trk_7',
+      title: 'Sunset Afro',
+      genre: 'Afrobeats Glow',
+      bpm: 108,
+      kickSteps: [0, 3, 8, 11],
+      snareSteps: [4, 7, 12, 14],
+      hatSteps: [1, 3, 5, 7, 9, 11, 13, 15], // Shaker africano
+      bassSteps: [0, 3, 8, 11, 14],
+      chordSteps: [0, 4, 7, 11],
+      melSteps: [0, 3, 6, 9, 12, 14], // Kalimba/Marimba
+      wave: 'triangle',
+      leadWave: 'sine',
+      snareFreq: 1450,
+      kickPitch: 112,
+      bassDecay: 0.26,
+      chordDecay: 0.16,
+      bars: [
+        { bass: 73.42, chord: [293.66, 369.99, 440.00], lead: [587.33, 739.99, 880.00, 739.99, 659.25, 587.33] },
+        { bass: 55.00, chord: [220.00, 277.18, 329.63], lead: [659.25, 739.99, 880.00, 830.61, 739.99, 659.25] },
+        { bass: 61.74, chord: [246.94, 293.66, 369.99], lead: [739.99, 880.00, 987.77, 880.00, 739.99, 659.25] },
+        { bass: 49.00, chord: [196.00, 246.94, 293.66], lead: [783.99, 739.99, 659.25, 587.33, 659.25, 739.99] },
+      ],
+    },
+    {
+      id: 'trk_8',
+      title: 'Cumbia Chic',
+      genre: 'Cumbia Pop',
+      bpm: 98,
+      kickSteps: [0, 4, 8, 12],
+      snareSteps: [4, 12],
+      hatSteps: [2, 3, 6, 7, 10, 11, 14, 15], // Ritmo güiro / guacharaca
+      bassSteps: [0, 4, 6, 8, 12, 14], // Bajo tumbado de cumbia
+      chordSteps: [2, 6, 10, 14],
+      melSteps: [0, 2, 4, 6, 8, 10, 12, 14], // Acordeón brillante
+      wave: 'sawtooth',
+      leadWave: 'sawtooth',
+      snareFreq: 1950,
+      kickPitch: 128,
+      bassDecay: 0.22,
+      chordDecay: 0.12,
+      bars: [
+        { bass: 65.41, chord: [261.63, 329.63, 392.00], lead: [523.25, 659.25, 783.99, 659.25, 523.25, 659.25, 783.99, 880.00] },
+        { bass: 49.00, chord: [196.00, 246.94, 293.66], lead: [587.33, 698.46, 783.99, 698.46, 587.33, 493.88, 587.33, 698.46] },
+        { bass: 43.65, chord: [174.61, 220.00, 261.63], lead: [523.25, 659.25, 698.46, 659.25, 523.25, 440.00, 523.25, 659.25] },
+        { bass: 49.00, chord: [196.00, 246.94, 293.66], lead: [783.99, 698.46, 587.33, 493.88, 587.33, 698.46, 783.99, 659.25] },
+      ],
+    },
+    {
+      id: 'trk_9',
+      title: 'Neon 1984',
+      genre: 'Synthwave Retro',
+      bpm: 112,
+      kickSteps: [0, 4, 8, 12],
+      snareSteps: [4, 12],
+      hatSteps: [0, 2, 4, 6, 8, 10, 12, 14],
+      bassSteps: [0, 2, 4, 6, 8, 10, 12, 14], // Bajo arpegiado de los 80s
+      chordSteps: [0, 8],
+      melSteps: [0, 4, 6, 10, 12, 14],
+      wave: 'sawtooth',
+      leadWave: 'square',
+      snareFreq: 1320,
+      kickPitch: 150,
+      bassDecay: 0.16,
+      chordDecay: 0.45,
+      bars: [
+        { bass: 55.00, chord: [220.00, 261.63, 329.63], lead: [440.00, 523.25, 659.25, 587.33, 523.25, 493.88] },
+        { bass: 43.65, chord: [174.61, 220.00, 261.63], lead: [523.25, 587.33, 659.25, 698.46, 659.25, 587.33] },
+        { bass: 65.41, chord: [261.63, 329.63, 392.00], lead: [783.99, 659.25, 587.33, 523.25, 587.33, 659.25] },
+        { bass: 49.00, chord: [196.00, 246.94, 293.66], lead: [659.25, 587.33, 493.88, 587.33, 659.25, 783.99] },
+      ],
+    },
+    {
+      id: 'trk_10',
+      title: 'Crystal 2-Step',
+      genre: 'UK Garage 2-Step',
+      bpm: 130,
+      kickSteps: [0, 10], // Sincopado UK Garage
+      snareSteps: [4, 12],
+      hatSteps: [2, 5, 6, 10, 13, 14], // Hats skippy 2-step
+      bassSteps: [0, 5, 10, 14],
+      chordSteps: [0, 3, 7, 10, 14],
+      melSteps: [0, 3, 7, 11, 14],
+      wave: 'triangle',
+      leadWave: 'sine',
+      snareFreq: 2050,
+      kickPitch: 125,
+      bassDecay: 0.25,
+      chordDecay: 0.14,
+      bars: [
+        { bass: 58.27, chord: [233.08, 277.18, 349.23, 415.30], lead: [466.16, 554.37, 698.46, 830.61, 698.46] },
+        { bass: 69.30, chord: [277.18, 329.63, 415.30, 493.88], lead: [554.37, 698.46, 830.61, 932.33, 830.61] },
+        { bass: 46.25, chord: [185.00, 233.08, 277.18, 349.23], lead: [739.99, 698.46, 622.25, 554.37, 698.46] },
+        { bass: 51.91, chord: [207.65, 261.63, 311.13, 392.00], lead: [830.61, 739.99, 698.46, 554.37, 622.25] },
+      ],
+    },
+    {
+      id: 'trk_11',
+      title: 'Satin Soul',
+      genre: 'R&B Neo-Soul',
+      bpm: 88,
+      kickSteps: [0, 5, 10],
+      snareSteps: [4, 12],
+      hatSteps: [0, 2, 4, 6, 8, 10, 12, 14],
+      bassSteps: [0, 5, 10, 15],
+      chordSteps: [0, 6, 12],
+      melSteps: [0, 2, 5, 8, 11, 14],
+      wave: 'sine',
+      leadWave: 'triangle',
+      snareFreq: 1600,
+      kickPitch: 96,
+      bassDecay: 0.36,
+      chordDecay: 0.52,
+      bars: [
+        { bass: 77.78, chord: [311.13, 392.00, 466.16, 587.33], lead: [622.25, 698.46, 783.99, 932.33, 783.99, 698.46] },
+        { bass: 65.41, chord: [261.63, 311.13, 392.00, 466.16], lead: [783.99, 698.46, 622.25, 587.33, 622.25, 698.46] },
+        { bass: 51.91, chord: [207.65, 261.63, 311.13, 392.00], lead: [830.61, 783.99, 698.46, 622.25, 698.46, 783.99] },
+        { bass: 58.27, chord: [233.08, 293.66, 349.23, 466.16], lead: [932.33, 830.61, 783.99, 698.46, 622.25, 587.33] },
+      ],
+    },
+    {
+      id: 'trk_12',
+      title: 'Paris Runway',
+      genre: 'Tech-House',
+      bpm: 128,
+      kickSteps: [0, 4, 8, 12],
+      snareSteps: [4, 12],
+      hatSteps: [2, 6, 10, 14, 15],
+      bassSteps: [0, 2, 4, 7, 8, 10, 12, 15], // Acid/Tech bassline
+      chordSteps: [3, 11],
+      melSteps: [0, 6, 12, 15],
+      wave: 'sawtooth',
+      leadWave: 'square',
+      snareFreq: 2250,
+      kickPitch: 152,
+      bassDecay: 0.14,
+      chordDecay: 0.14,
+      bars: [
+        { bass: 61.74, chord: [246.94, 293.66, 369.99], lead: [493.88, 587.33, 659.25, 739.99] },
+        { bass: 61.74, chord: [246.94, 329.63, 392.00], lead: [587.33, 659.25, 739.99, 880.00] },
+        { bass: 55.00, chord: [220.00, 261.63, 329.63], lead: [659.25, 587.33, 523.25, 493.88] },
+        { bass: 58.27, chord: [233.08, 293.66, 349.23], lead: [698.46, 659.25, 587.33, 493.88] },
+      ],
+    },
+    {
+      id: 'trk_13',
+      title: 'Beach Glow',
+      genre: 'Tropical House',
+      bpm: 114,
+      kickSteps: [0, 4, 8, 12],
+      snareSteps: [4, 12],
+      hatSteps: [2, 6, 10, 14],
+      bassSteps: [0, 6, 8, 14],
+      chordSteps: [0, 3, 6, 10, 14],
+      melSteps: [0, 2, 4, 6, 9, 12, 14], // Flauta / Marimba tropical
+      wave: 'triangle',
+      leadWave: 'sine',
+      snareFreq: 1950,
+      kickPitch: 120,
+      bassDecay: 0.28,
+      chordDecay: 0.2,
+      bars: [
+        { bass: 82.41, chord: [329.63, 415.30, 493.88], lead: [659.25, 830.61, 987.77, 830.61, 739.99, 659.25, 830.61] },
+        { bass: 61.74, chord: [246.94, 311.13, 369.99], lead: [739.99, 659.25, 622.25, 493.88, 622.25, 659.25, 739.99] },
+        { bass: 69.30, chord: [277.18, 329.63, 415.30], lead: [830.61, 739.99, 659.25, 554.37, 659.25, 739.99, 830.61] },
+        { bass: 55.00, chord: [220.00, 277.18, 329.63], lead: [880.00, 830.61, 739.99, 659.25, 554.37, 659.25, 739.99] },
+      ],
+    },
+    {
+      id: 'trk_14',
+      title: 'Peach Bounce',
+      genre: 'Dancehall Pop',
+      bpm: 105,
+      kickSteps: [0, 3, 8, 12],
+      snareSteps: [3, 6, 11, 14],
+      hatSteps: [0, 2, 4, 6, 8, 10, 12, 14],
+      bassSteps: [0, 3, 8, 10, 14],
+      chordSteps: [0, 6, 10],
+      melSteps: [0, 3, 6, 8, 11, 14],
+      wave: 'square',
+      leadWave: 'triangle',
+      snareFreq: 1520,
+      kickPitch: 116,
+      bassDecay: 0.3,
+      chordDecay: 0.16,
+      bars: [
+        { bass: 43.65, chord: [174.61, 220.00, 261.63], lead: [698.46, 659.25, 587.33, 523.25, 659.25, 698.46] },
+        { bass: 49.00, chord: [196.00, 233.08, 293.66], lead: [587.33, 698.46, 783.99, 698.46, 587.33, 523.25] },
+        { bass: 65.41, chord: [261.63, 329.63, 392.00], lead: [783.99, 698.46, 659.25, 587.33, 659.25, 783.99] },
+        { bass: 55.00, chord: [220.00, 261.63, 329.63], lead: [880.00, 783.99, 698.46, 659.25, 587.33, 659.25] },
+      ],
+    },
+    {
+      id: 'trk_15',
+      title: 'Fuego Glam',
+      genre: 'Latin Pop',
+      bpm: 100,
+      kickSteps: [0, 6, 8, 14],
+      snareSteps: [0, 3, 4, 6, 8, 11, 12, 14], // Palmas rítmicas
+      hatSteps: [2, 6, 10, 14],
+      bassSteps: [0, 6, 8, 14],
+      chordSteps: [0, 3, 6, 8, 12],
+      melSteps: [0, 2, 4, 7, 10, 12, 14],
+      wave: 'triangle',
+      leadWave: 'triangle',
+      snareFreq: 2150,
+      kickPitch: 122,
+      bassDecay: 0.28,
+      chordDecay: 0.22,
+      bars: [
+        { bass: 55.00, chord: [220.00, 261.63, 329.63], lead: [659.25, 698.46, 659.25, 587.33, 523.25, 587.33, 659.25] }, // Am
+        { bass: 49.00, chord: [196.00, 246.94, 293.66], lead: [587.33, 659.25, 587.33, 523.25, 493.88, 523.25, 587.33] }, // G
+        { bass: 43.65, chord: [174.61, 220.00, 261.63], lead: [523.25, 587.33, 523.25, 493.88, 440.00, 493.88, 523.25] }, // F
+        { bass: 41.20, chord: [164.81, 207.65, 246.94], lead: [493.88, 523.25, 587.33, 659.25, 587.33, 523.25, 493.88] }, // E
+      ],
+    },
+    {
+      id: 'trk_16',
+      title: 'Champagne Electro',
+      genre: 'French Electro-Disco',
+      bpm: 122,
+      kickSteps: [0, 4, 8, 12],
+      snareSteps: [4, 12],
+      hatSteps: [1, 2, 5, 6, 9, 10, 13, 14],
+      bassSteps: [0, 2, 6, 8, 10, 14],
+      chordSteps: [0, 4, 8, 12],
+      melSteps: [1, 3, 7, 9, 11, 15], // Melodía sincopada French Touch
+      wave: 'sawtooth',
+      leadWave: 'sine',
+      snareFreq: 1800,
+      kickPitch: 138,
+      bassDecay: 0.2,
+      chordDecay: 0.26,
+      bars: [
+        { bass: 65.41, chord: [261.63, 329.63, 392.00, 493.88], lead: [783.99, 739.99, 659.25, 523.25, 587.33, 659.25] },
+        { bass: 49.00, chord: [196.00, 246.94, 293.66, 392.00], lead: [659.25, 587.33, 493.88, 440.00, 493.88, 587.33] },
+        { bass: 55.00, chord: [220.00, 261.63, 329.63, 440.00], lead: [659.25, 783.99, 880.00, 783.99, 659.25, 523.25] },
+        { bass: 43.65, chord: [174.61, 220.00, 261.63, 329.63], lead: [698.46, 659.25, 587.33, 523.25, 659.25, 783.99] },
+      ],
+    },
+  ];
+
+  const REEL_TRACK_AUTO_ROTATE_MS = 2 * 60 * 1000; // Cambia de canción automáticamente cada 2 minutos
+
+  const reelMusicCtrl = {
+    audioEl: null,
+    audioCtx: null,
+    masterGain: null,
+    chordTimer: null,
+    autoRotateTimer: null,
+    chordIndex: 0,
+    activeTimerStepMs: 0,
+    trackActiveMs: 0,
+    customTracks: [],
+    trackChecked: false,
+    unlocked: false,
+    webkitUnlocked: false,
+    noiseBuffer: null,
+  };
+  let reelEdgeBounceTimer = null;
+  let reelEdgePillTimer = null;
+  let reelEdgeCatTimer = null;
+  let lastReelEdgeAt = 0;
+  let lastTrackSwipeAt = 0;
+
+  const REEL_REAL_MP3_CATALOG = [
+    { id: 'trk_1', title: 'Carefree', artist: 'Kevin MacLeod', genre: 'Pop Acústico', src: 'https://incompetech.com/music/royalty-free/mp3-royaltyfree/Carefree.mp3' },
+    { id: 'trk_2', title: 'Beauty Flow', artist: 'Kevin MacLeod', genre: 'Glam Lounge', src: 'https://incompetech.com/music/royalty-free/mp3-royaltyfree/Beauty%20Flow.mp3' },
+    { id: 'trk_3', title: 'Casa Bossa Nova', artist: 'Kevin MacLeod', genre: 'Bossa Nova', src: 'https://incompetech.com/music/royalty-free/mp3-royaltyfree/Casa%20Bossa%20Nova.mp3' },
+    { id: 'trk_4', title: 'Funkorama', artist: 'Kevin MacLeod', genre: 'Funk Groove', src: 'https://incompetech.com/music/royalty-free/mp3-royaltyfree/Funkorama.mp3' },
+    { id: 'trk_5', title: 'Neon Laser Horizon', artist: 'Kevin MacLeod', genre: 'Synthwave 80s', src: 'https://incompetech.com/music/royalty-free/mp3-royaltyfree/Neon%20Laser%20Horizon.mp3' },
+    { id: 'trk_6', title: 'Cipher', artist: 'Kevin MacLeod', genre: 'Electro Pop', src: 'https://incompetech.com/music/royalty-free/mp3-royaltyfree/Cipher.mp3' },
+    { id: 'trk_7', title: 'Vibing Over Venus', artist: 'Kevin MacLeod', genre: 'R&B Chill', src: 'https://incompetech.com/music/royalty-free/mp3-royaltyfree/Vibing%20Over%20Venus.mp3' },
+    { id: 'trk_8', title: 'Beach Party', artist: 'Kevin MacLeod', genre: 'Latin Tropical', src: 'https://incompetech.com/music/royalty-free/mp3-royaltyfree/Beach%20Party.mp3' },
+    { id: 'trk_9', title: 'Loopster', artist: 'Kevin MacLeod', genre: 'Nu-Disco Dance', src: 'https://incompetech.com/music/royalty-free/mp3-royaltyfree/Loopster.mp3' },
+    { id: 'trk_10', title: 'Wallpaper', artist: 'Kevin MacLeod', genre: 'Dance Pop', src: 'https://incompetech.com/music/royalty-free/mp3-royaltyfree/Wallpaper.mp3' },
+    { id: 'trk_11', title: 'Bossa Antigua', artist: 'Kevin MacLeod', genre: 'Latin Jazz', src: 'https://incompetech.com/music/royalty-free/mp3-royaltyfree/Bossa%20Antigua.mp3' },
+    { id: 'trk_12', title: 'Groove Grove', artist: 'Kevin MacLeod', genre: 'Groovy Soul', src: 'https://incompetech.com/music/royalty-free/mp3-royaltyfree/Groove%20Grove.mp3' },
+    { id: 'trk_13', title: 'Airport Lounge', artist: 'Kevin MacLeod', genre: 'Lounge Chic', src: 'https://incompetech.com/music/royalty-free/mp3-royaltyfree/Airport%20Lounge.mp3' },
+    { id: 'trk_14', title: 'Local Forecast - Elevator', artist: 'Kevin MacLeod', genre: 'Bossa Lounge', src: 'https://incompetech.com/music/royalty-free/mp3-royaltyfree/Local%20Forecast%20-%20Elevator.mp3' },
+    { id: 'trk_15', title: 'Lobby Time', artist: 'Kevin MacLeod', genre: 'Smooth Jazz', src: 'https://incompetech.com/music/royalty-free/mp3-royaltyfree/Lobby%20Time.mp3' },
+    { id: 'trk_16', title: 'Autumn Day', artist: 'Kevin MacLeod', genre: 'Acoustic Chill', src: 'https://incompetech.com/music/royalty-free/mp3-royaltyfree/Autumn%20Day.mp3' },
+  ];
+  const REEL_FAILED_MP3_IDS = new Set();
+
+  function getReelMusicPlaylist() {
+    const custom = Array.isArray(reelMusicCtrl.customTracks) ? reelMusicCtrl.customTracks : [];
+    const realBuiltins = REEL_BUILTIN_TRACKS.map((trk, idx) => {
+      const mp3 = REEL_REAL_MP3_CATALOG[idx];
+      if (!mp3) return trk;
+      return {
+        ...trk,
+        title: mp3.title,
+        artist: mp3.artist,
+        genre: mp3.genre,
+        src: mp3.src,
+        isAudioFile: true,
+        mp3Failed: REEL_FAILED_MP3_IDS.has(trk.id),
+      };
+    });
+    return [...custom, ...realBuiltins];
+  }
+
+  function getCurrentReelTrack() {
+    const playlist = getReelMusicPlaylist();
+    const len = playlist.length || 1;
+    const idx = ((Number(state.reel.trackIndex || 0) % len) + len) % len;
+    state.reel.trackIndex = idx;
+    return { track: playlist[idx] || REEL_BUILTIN_TRACKS[0], index: idx, total: playlist.length };
+  }
+
+  async function resolveReelMusicTrack() {
+    if (reelMusicCtrl.trackChecked) return getReelMusicPlaylist();
+    reelMusicCtrl.trackChecked = true;
+    const collected = [];
+    const pushCustom = (entry, idx) => {
+      const name = typeof entry === 'string' ? entry : (entry && (entry.file || entry.src || entry.url));
+      if (!name) return;
+      const src = /^(https?:|data:|blob:|\.{0,2}\/)/i.test(name) ? name : encodeURI(`./reel/musica/${name}`);
+      const title = (entry && entry.title) || inferReelTitleFromFilename(name) || `Pista ${idx + 1}`;
+      collected.push({ id: `custom_trk_${idx}`, title, src, isAudioFile: true, bpm: 120 });
+    };
+
+    const localData = typeof window !== 'undefined' && window.TB_REEL_LOCAL_DATA && typeof window.TB_REEL_LOCAL_DATA === 'object'
+      ? window.TB_REEL_LOCAL_DATA
+      : null;
+    if (localData && Array.isArray(localData.musica) && localData.musica.length > 0) {
+      localData.musica.forEach(pushCustom);
+    }
+
+    const proto = String((typeof window !== 'undefined' && window.location && window.location.protocol) || '').toLowerCase();
+    const isNodeEnv = typeof navigator !== 'undefined' && navigator.userAgent === 'node';
+    if (!isNodeEnv && proto !== 'file:' && typeof fetch === 'function') {
+      try {
+        const res = await withTimeout(fetch('./reel/musica/manifest.json'), 1800, null);
+        if (res && res.ok) {
+          const data = await res.json().catch(() => null);
+          const list = Array.isArray(data) ? data : (data && Array.isArray(data.items) ? data.items : []);
+          list.forEach(pushCustom);
+        }
+      } catch { /* ignore */ }
+    }
+    reelMusicCtrl.customTracks = collected;
+    return getReelMusicPlaylist();
+  }
+
+  function getReelNoiseBuffer(ctx) {
+    if (reelMusicCtrl.noiseBuffer && reelMusicCtrl.noiseBuffer.sampleRate === ctx.sampleRate) {
+      return reelMusicCtrl.noiseBuffer;
+    }
+    const len = Math.floor(ctx.sampleRate * 0.25);
+    const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+    const data = buf.getChannelData(0);
+    for (let i = 0; i < len; i += 1) {
+      data[i] = Math.random() * 2 - 1;
+    }
+    reelMusicCtrl.noiseBuffer = buf;
+    return buf;
+  }
+
+  function playAmbientChordStep() {
+    if (!reelMusicCtrl.audioCtx || !reelMusicCtrl.masterGain || !state.reel.musicPlaying) return;
+    const ctx = reelMusicCtrl.audioCtx;
+    if (ctx.state === 'suspended') return;
+
+    const { track } = getCurrentReelTrack();
+    if (!track || track.isAudioFile || !Array.isArray(track.bars)) return;
+
+    reelMusicCtrl.trackActiveMs += Number(reelMusicCtrl.activeTimerStepMs || 125);
+    if (reelMusicCtrl.trackActiveMs >= REEL_TRACK_AUTO_ROTATE_MS) {
+      nextReelTrack({ auto: true });
+      return;
+    }
+
+    const step = reelMusicCtrl.chordIndex % 64;
+    const bar = Math.floor(step / 16);
+    const beatStep = step % 16;
+    reelMusicCtrl.chordIndex += 1;
+    const now = ctx.currentTime;
+    const cur = track.bars[bar % track.bars.length] || track.bars[0];
+    const synthWave = track.wave || 'triangle';
+    const leadWave = track.leadWave || 'sine';
+    const kickSteps = Array.isArray(track.kickSteps) ? track.kickSteps : [0, 4, 8, 12];
+    const snareSteps = Array.isArray(track.snareSteps) ? track.snareSteps : [4, 12];
+    const hatSteps = Array.isArray(track.hatSteps) ? track.hatSteps : [2, 6, 10, 14];
+    const bassSteps = Array.isArray(track.bassSteps) ? track.bassSteps : [0, 6, 10];
+    const bassOctSteps = Array.isArray(track.bassOctaveSteps) ? track.bassOctaveSteps : [14];
+    const chordSteps = Array.isArray(track.chordSteps) ? track.chordSteps : [0, 6, 12];
+    const melSteps = Array.isArray(track.melSteps) ? track.melSteps : [0, 4, 8, 12];
+    const bassDecay = Number(track.bassDecay || 0.22);
+    const chordDecay = Number(track.chordDecay || 0.22);
+    const kickPitch = Number(track.kickPitch || 132);
+    const snareFreq = Number(track.snareFreq || 1750);
+
+    try {
+      if (kickSteps.includes(beatStep)) {
+        const kick = ctx.createOscillator();
+        const kg = ctx.createGain();
+        kick.type = 'sine';
+        kick.frequency.setValueAtTime(kickPitch, now);
+        kick.frequency.exponentialRampToValueAtTime(42, now + 0.09);
+        kg.gain.setValueAtTime(0.36, now);
+        kg.gain.exponentialRampToValueAtTime(0.001, now + 0.17);
+        kick.connect(kg);
+        kg.connect(reelMusicCtrl.masterGain);
+        kick.start(now);
+        kick.stop(now + 0.18);
+      }
+
+      if (hatSteps.includes(beatStep)) {
+        const src = ctx.createBufferSource();
+        src.buffer = getReelNoiseBuffer(ctx);
+        const hp = ctx.createBiquadFilter();
+        hp.type = 'highpass';
+        hp.frequency.value = 6800;
+        const hg = ctx.createGain();
+        const isAccent = beatStep % 4 === 2 || beatStep % 2 === 1;
+        hg.gain.setValueAtTime(isAccent ? 0.07 : 0.032, now);
+        hg.gain.exponentialRampToValueAtTime(0.0005, now + (isAccent ? 0.07 : 0.035));
+        src.connect(hp);
+        hp.connect(hg);
+        hg.connect(reelMusicCtrl.masterGain);
+        src.start(now);
+        src.stop(now + 0.08);
+      }
+
+      if (snareSteps.includes(beatStep)) {
+        const snap = ctx.createBufferSource();
+        snap.buffer = getReelNoiseBuffer(ctx);
+        const bp = ctx.createBiquadFilter();
+        bp.type = 'bandpass';
+        bp.frequency.value = snareFreq;
+        bp.Q.value = snareFreq > 2000 ? 2.2 : 1.4;
+        const sg = ctx.createGain();
+        sg.gain.setValueAtTime(snareFreq > 2000 ? 0.11 : 0.14, now);
+        sg.gain.exponentialRampToValueAtTime(0.001, now + (snareFreq < 1200 ? 0.11 : 0.085));
+        snap.connect(bp);
+        bp.connect(sg);
+        sg.connect(reelMusicCtrl.masterGain);
+        snap.start(now);
+        snap.stop(now + 0.12);
+      }
+
+      if (bassSteps.includes(beatStep)) {
+        const bass = ctx.createOscillator();
+        const bg = ctx.createGain();
+        bass.type = bassDecay > 0.35 ? 'sine' : 'triangle';
+        const oct = bassOctSteps.includes(beatStep) ? 2 : 1;
+        bass.frequency.setValueAtTime(cur.bass * oct, now);
+        bg.gain.setValueAtTime(0.24, now);
+        bg.gain.exponentialRampToValueAtTime(0.001, now + bassDecay);
+        bass.connect(bg);
+        bg.connect(reelMusicCtrl.masterGain);
+        bass.start(now);
+        bass.stop(now + bassDecay + 0.02);
+      }
+
+      if (chordSteps.includes(beatStep)) {
+        cur.chord.forEach((freq) => {
+          const osc = ctx.createOscillator();
+          const cg = ctx.createGain();
+          osc.type = synthWave;
+          osc.frequency.setValueAtTime(freq, now);
+          const lvl = synthWave === 'sawtooth' || synthWave === 'square' ? 0.036 : 0.068;
+          cg.gain.setValueAtTime(lvl, now);
+          cg.gain.exponentialRampToValueAtTime(0.0005, now + chordDecay);
+          osc.connect(cg);
+          cg.connect(reelMusicCtrl.masterGain);
+          osc.start(now);
+          osc.stop(now + chordDecay + 0.02);
+        });
+      }
+
+      const melPos = melSteps.indexOf(beatStep);
+      if (melPos !== -1) {
+        const lead = ctx.createOscillator();
+        const lg = ctx.createGain();
+        lead.type = leadWave;
+        lead.frequency.setValueAtTime(cur.lead[melPos % cur.lead.length], now);
+        const leadLvl = leadWave === 'sawtooth' || leadWave === 'square' ? 0.048 : 0.095;
+        lg.gain.setValueAtTime(leadLvl, now);
+        lg.gain.exponentialRampToValueAtTime(0.0005, now + 0.21);
+        lead.connect(lg);
+        lg.connect(reelMusicCtrl.masterGain);
+        lead.start(now);
+        lead.stop(now + 0.22);
+      }
+    } catch { /* ignore */ }
+  }
+
+  function stopAmbientMusicLoop() {
+    if (reelMusicCtrl.chordTimer) {
+      clearInterval(reelMusicCtrl.chordTimer);
+      reelMusicCtrl.chordTimer = null;
+    }
+    if (reelMusicCtrl.autoRotateTimer) {
+      clearTimeout(reelMusicCtrl.autoRotateTimer);
+      reelMusicCtrl.autoRotateTimer = null;
+    }
+    if (reelMusicCtrl.audioEl) {
+      try { reelMusicCtrl.audioEl.pause(); } catch { /* ignore */ }
+    }
+    if (reelMusicCtrl.audioCtx && reelMusicCtrl.audioCtx.state === 'running' && typeof reelMusicCtrl.audioCtx.suspend === 'function') {
+      try { reelMusicCtrl.audioCtx.suspend().catch(() => {}); } catch { /* ignore */ }
+    }
+  }
+
+  function canCreateOrResumeAudioContext() {
+    if (typeof navigator !== 'undefined' && navigator.userActivation) {
+      return Boolean(navigator.userActivation.isActive || navigator.userActivation.hasBeenActive);
+    }
+    return true;
+  }
+
+  function ensureReelAudioCtx(unlockNow = false) {
+    const AudioCtx = typeof window !== 'undefined' ? (window.AudioContext || window.webkitAudioContext) : null;
+    if (!AudioCtx) return null;
+    try {
+      if (!reelMusicCtrl.audioCtx) {
+        if (!unlockNow || !canCreateOrResumeAudioContext()) return null;
+        const ctx = new AudioCtx();
+        const filter = ctx.createBiquadFilter();
+        filter.type = 'lowpass';
+        filter.frequency.value = 5800;
+        const gain = ctx.createGain();
+        gain.gain.value = 0.88;
+        filter.connect(gain);
+        gain.connect(ctx.destination);
+        reelMusicCtrl.audioCtx = ctx;
+        reelMusicCtrl.masterGain = filter;
+      }
+      const ctx = reelMusicCtrl.audioCtx;
+      if (unlockNow && ctx && canCreateOrResumeAudioContext()) {
+        if (ctx.state === 'suspended' && typeof ctx.resume === 'function') {
+          ctx.resume().catch(() => {});
+        }
+        // Desbloqueo silencioso para iOS Safari / Android WebView
+        if (!reelMusicCtrl.webkitUnlocked && typeof ctx.createBuffer === 'function') {
+          try {
+            const silentBuf = ctx.createBuffer(1, 1, 22050);
+            const silentSrc = ctx.createBufferSource();
+            silentSrc.buffer = silentBuf;
+            silentSrc.connect(ctx.destination);
+            silentSrc.start(0);
+            reelMusicCtrl.webkitUnlocked = true;
+          } catch { /* ignore */ }
+        }
+      }
+      return ctx;
+    } catch {
+      return null;
+    }
+  }
+
+  function syncReelMusicPlayback() {
+    const appEl = typeof document !== 'undefined' ? document.getElementById('ben-app-view') : null;
+    const shouldPlay = state.activeTab === 'inicio'
+      && !state.reel.onboardingPending
+      && !state.reel.musicMuted
+      && (!appEl || !appEl.hidden);
+
+    state.reel.musicPlaying = shouldPlay;
+    if (typeof document !== 'undefined') {
+      const musicBtn = document.getElementById('btn-ben-reel-music');
+      if (musicBtn) {
+        musicBtn.textContent = state.reel.musicMuted ? '🔇' : '🔊';
+        if (musicBtn.classList) musicBtn.classList.toggle('is-muted', state.reel.musicMuted);
+      }
+    }
+
+    if (!shouldPlay) {
+      stopAmbientMusicLoop();
+      return false;
+    }
+
+    const { track } = getCurrentReelTrack();
+    if (track && track.isAudioFile && track.src && !track.mp3Failed && typeof Audio === 'function') {
+      if (reelMusicCtrl.chordTimer) {
+        clearInterval(reelMusicCtrl.chordTimer);
+        reelMusicCtrl.chordTimer = null;
+      }
+      if (!reelMusicCtrl.unlocked) return shouldPlay;
+      if (!reelMusicCtrl.audioEl) {
+        reelMusicCtrl.audioEl = new Audio(track.src);
+        reelMusicCtrl.audioEl.volume = 0.42;
+        reelMusicCtrl.audioEl.onended = () => nextReelTrack({ auto: true });
+        reelMusicCtrl.audioEl.onerror = () => {
+          const cur = getCurrentReelTrack();
+          if (cur && cur.track && cur.track.id) {
+            REEL_FAILED_MP3_IDS.add(cur.track.id);
+          }
+          syncReelMusicPlayback();
+        };
+      }
+      reelMusicCtrl.audioEl.loop = getReelMusicPlaylist().length <= 1;
+      if (reelMusicCtrl.audioEl.src !== track.src) {
+        reelMusicCtrl.audioEl.src = track.src;
+        try { reelMusicCtrl.audioEl.currentTime = 0; } catch { /* ignore */ }
+      }
+      if (!reelMusicCtrl.autoRotateTimer) {
+        reelMusicCtrl.autoRotateTimer = setTimeout(() => {
+          reelMusicCtrl.autoRotateTimer = null;
+          if (state.reel.musicPlaying) nextReelTrack({ auto: true });
+        }, REEL_TRACK_AUTO_ROTATE_MS);
+        if (reelMusicCtrl.autoRotateTimer && typeof reelMusicCtrl.autoRotateTimer.unref === 'function') {
+          reelMusicCtrl.autoRotateTimer.unref();
+        }
+      }
+      try {
+        const p = reelMusicCtrl.audioEl.play();
+        if (p && typeof p.catch === 'function') {
+          p.catch(() => {
+            if (!reelMusicCtrl.unlocked) return;
+            if (track && track.id && typeof navigator !== 'undefined' && navigator.onLine === false) {
+              REEL_FAILED_MP3_IDS.add(track.id);
+              syncReelMusicPlayback();
+            }
+          });
+        }
+      } catch { /* ignore */ }
+      return true;
+    }
+
+    if (reelMusicCtrl.audioEl) {
+      try { reelMusicCtrl.audioEl.pause(); } catch { /* ignore */ }
+    }
+
+    if (!reelMusicCtrl.unlocked) {
+      return true;
+    }
+    const ctx = ensureReelAudioCtx(true);
+    if (!ctx) return true;
+    if (ctx.state === 'suspended') {
+      return true;
+    }
+    const targetStepMs = Math.max(95, Math.min(180, Math.round(60000 / Number((track && track.bpm) || 120) / 4)));
+    if (reelMusicCtrl.chordTimer && reelMusicCtrl.activeTimerStepMs !== targetStepMs) {
+      clearInterval(reelMusicCtrl.chordTimer);
+      reelMusicCtrl.chordTimer = null;
+    }
+    if (!reelMusicCtrl.chordTimer) {
+      reelMusicCtrl.activeTimerStepMs = targetStepMs;
+      playAmbientChordStep();
+      reelMusicCtrl.chordTimer = setInterval(playAmbientChordStep, targetStepMs);
+      if (reelMusicCtrl.chordTimer && typeof reelMusicCtrl.chordTimer.unref === 'function') {
+        reelMusicCtrl.chordTimer.unref();
+      }
+    }
+    return true;
+  }
+
+  function showMusicTrackBanner(prefixIcon, trackInfo) {
+    if (typeof document === 'undefined') return;
+    const edgePill = document.getElementById('ben-reel-edge-pill');
+    const artistLabel = trackInfo.track.artist ? ` — ${trackInfo.track.artist}` : '';
+    const genreLabel = trackInfo.track.genre ? ` (${trackInfo.track.genre})` : '';
+    const text = `${prefixIcon} Canción ${trackInfo.index + 1}/${trackInfo.total} · ${trackInfo.track.title}${artistLabel}${genreLabel}`;
+    if (edgePill) {
+      if (reelEdgePillTimer) clearTimeout(reelEdgePillTimer);
+      edgePill.className = 'ben-reel-edge-pill is-music';
+      edgePill.textContent = text;
+      edgePill.hidden = false;
+      reelEdgePillTimer = setTimeout(() => {
+        if (edgePill) edgePill.hidden = true;
+        reelEdgePillTimer = null;
+      }, 2200);
+      if (reelEdgePillTimer && typeof reelEdgePillTimer.unref === 'function') reelEdgePillTimer.unref();
+    }
+    showToast(text, 'info', 2000);
+  }
+
+  function setReelTrackIndex(nextIdx, directionIcon = '🎵') {
+    const playlist = getReelMusicPlaylist();
+    const total = playlist.length || 1;
+    state.reel.trackIndex = ((Number(nextIdx) % total) + total) % total;
+    reelMusicCtrl.chordIndex = 0;
+    reelMusicCtrl.trackActiveMs = 0;
+    if (canCreateOrResumeAudioContext()) {
+      reelMusicCtrl.unlocked = true;
+    }
+    state.reel.musicMuted = false;
+    if (reelMusicCtrl.chordTimer) {
+      clearInterval(reelMusicCtrl.chordTimer);
+      reelMusicCtrl.chordTimer = null;
+    }
+    if (reelMusicCtrl.autoRotateTimer) {
+      clearTimeout(reelMusicCtrl.autoRotateTimer);
+      reelMusicCtrl.autoRotateTimer = null;
+    }
+    syncReelMusicPlayback();
+    const info = getCurrentReelTrack();
+    showMusicTrackBanner(directionIcon, info);
+    return info;
+  }
+
+  function advanceReelMusicClock(elapsedMs) {
+    if (!state.reel.musicPlaying) return false;
+    reelMusicCtrl.trackActiveMs += Math.max(0, Number(elapsedMs || 0));
+    if (reelMusicCtrl.trackActiveMs >= REEL_TRACK_AUTO_ROTATE_MS) {
+      nextReelTrack({ auto: true });
+      return true;
+    }
+    return false;
+  }
+
+  function nextReelTrack(options = {}) {
+    const icon = options && options.auto ? '🎵' : '⏭️';
+    return setReelTrackIndex(Number(state.reel.trackIndex || 0) + 1, icon);
+  }
+
+  function prevReelTrack() {
+    return setReelTrackIndex(Number(state.reel.trackIndex || 0) - 1, '⏮️');
+  }
+
+  function unlockAndSyncReelMusic() {
+    if (!canCreateOrResumeAudioContext()) return;
+    reelMusicCtrl.unlocked = true;
+    ensureReelAudioCtx(true);
+    if (!reelMusicCtrl.trackChecked) {
+      resolveReelMusicTrack().then(() => syncReelMusicPlayback()).catch(() => {});
+    }
+    syncReelMusicPlayback();
+  }
+
+  function toggleReelMusicMuted() {
+    state.reel.musicMuted = !state.reel.musicMuted;
+    reelMusicCtrl.unlocked = true;
+    syncReelMusicPlayback();
+    showToast(state.reel.musicMuted ? '🔇 Música de fondo silenciada' : '🔊 Música de fondo activada', 'info', 2000);
+    return !state.reel.musicMuted;
+  }
+
+  function triggerReelBoundary(edge, options = {}) {
+    const now = Date.now();
+    if (!options.immediate && (now - lastReelEdgeAt) < 650) return false;
+    lastReelEdgeAt = now;
+
+    const feedEl = typeof document !== 'undefined' ? document.getElementById('ben-reel-feed') : null;
+    const edgePill = typeof document !== 'undefined' ? document.getElementById('ben-reel-edge-pill') : null;
+    const isTop = edge === 'top';
+
+    if (reelEdgeBounceTimer) clearTimeout(reelEdgeBounceTimer);
+    if (reelEdgePillTimer) clearTimeout(reelEdgePillTimer);
+    if (reelEdgeCatTimer) clearTimeout(reelEdgeCatTimer);
+
+    if (feedEl && feedEl.classList) {
+      feedEl.classList.remove('is-bouncing-top', 'is-bouncing-bottom');
+      feedEl.classList.add(isTop ? 'is-bouncing-top' : 'is-bouncing-bottom');
+      reelEdgeBounceTimer = setTimeout(() => {
+        if (feedEl && feedEl.classList) feedEl.classList.remove('is-bouncing-top', 'is-bouncing-bottom');
+        reelEdgeBounceTimer = null;
+      }, 360);
+      if (reelEdgeBounceTimer && typeof reelEdgeBounceTimer.unref === 'function') reelEdgeBounceTimer.unref();
+    }
+
+    if (edgePill) {
+      edgePill.className = `ben-reel-edge-pill ${isTop ? 'is-top' : 'is-bottom'}`;
+      edgePill.textContent = isTop
+        ? '🔍 Buscando arriba... No hay más looks arriba'
+        : '✨ No hay más looks abajo · Elige tus gustos';
+      edgePill.hidden = false;
+      reelEdgePillTimer = setTimeout(() => {
+        if (edgePill) edgePill.hidden = true;
+        reelEdgePillTimer = null;
+      }, 2400);
+      if (reelEdgePillTimer && typeof reelEdgePillTimer.unref === 'function') reelEdgePillTimer.unref();
+    }
+
+    if (isTop) {
+      showToast('👆 Ya estás arriba, no hay más looks arriba', 'info', 2500);
+      return true;
+    }
+
+    showToast('✨ Llegaste al último look · Elige qué categorías ver', 'info', 2800);
+    if (options.immediate) {
+      openCategoryOnboarding();
+    } else {
+      reelEdgeCatTimer = setTimeout(() => {
+        reelEdgeCatTimer = null;
+        openCategoryOnboarding();
+      }, 380);
+      if (reelEdgeCatTimer && typeof reelEdgeCatTimer.unref === 'function') reelEdgeCatTimer.unref();
+    }
+    return true;
+  }
+
+  function bookFromReelItem(itemOrId) {
+    if (!isClientAuthenticated()) {
+      showToast('🔐 Inicia sesión o regístrate para agendar tu cita', 'info', 3200);
+      closeReelDrawer();
+      openAuthScreen('login');
+      return false;
+    }
+    const item = typeof itemOrId === 'string'
+      ? (state.reel.items.find((x) => x && x.id === itemOrId) || state.reel.allItems.find((x) => x && x.id === itemOrId))
+      : itemOrId;
+    const services = getActiveBookingServices();
+    if (item && services.length > 0) {
+      let matched = null;
+      if (item.serviceId) {
+        matched = services.find((s) => String(s.id) === String(item.serviceId));
+      }
+      if (!matched) {
+        const needle = `${item.serviceName || ''} ${item.title || ''} ${item.category || ''}`.toLowerCase();
+        matched = services.find((s) => {
+          const sn = String(s.name || '').toLowerCase();
+          const sc = String(s.category || '').toLowerCase();
+          return (sn && needle.includes(sn)) || (sc && needle.includes(sc));
+        }) || null;
+      }
+      if (matched) {
+        state.booking.selectedServiceIds = [matched.id];
+        state.booking.items = [];
+        state.booking.step = 1;
+        state.booking.lastResult = null;
+      }
+    }
+    closeReelDrawer();
+    switchDashboardTab('agendar');
+  }
+
+  function scrollToReelIndex(nextIdx) {
+    const items = state.reel.items;
+    if (items.length === 0) return;
+    const clamped = Math.max(0, Math.min(items.length - 1, nextIdx));
+    state.reel.activeIndex = clamped;
+    const feedEl = document.getElementById('ben-reel-feed');
+    if (feedEl) {
+      const h = feedEl.clientHeight || 640;
+      if (typeof feedEl.scrollTo === 'function') {
+        feedEl.scrollTo({ top: clamped * h, behavior: 'smooth' });
+      } else {
+        feedEl.scrollTop = clamped * h;
+      }
+    }
+    syncReelVideoPlayback();
+  }
+
+  function renderReelFeed() {
+    const feedEl = document.getElementById('ben-reel-feed');
+    if (!feedEl) return;
+    const items = state.reel.items;
+    if (!Array.isArray(items) || items.length === 0) {
+      feedEl.innerHTML = '';
+      return;
+    }
+
+    feedEl.innerHTML = items.map((item, idx) => {
+      const isLiked = state.reel.likes.includes(item.id);
+      const isFav = state.reel.favorites.includes(item.id);
+      const mediaHtml = item.mediaType === 'video'
+        ? `<video class="ben-reel-media" src="${escapeHtml(item.src)}" autoplay playsinline loop ${state.reel.muted ? 'muted' : ''} preload="${idx <= 1 ? 'auto' : 'metadata'}"></video>`
+        : (item.mediaType === 'showcase'
+          ? `<div class="ben-reel-showcase-bg"><div class="ben-reel-showcase-ico">${escapeHtml(item.icon || '✨')}</div><h4>${escapeHtml(item.title)}</h4><p>${escapeHtml(item.caption)}</p></div>`
+          : `<img class="ben-reel-media" src="${escapeHtml(item.src)}" alt="${escapeHtml(item.title)}" loading="${idx <= 1 ? 'eager' : 'lazy'}" />`);
+
+      return `
+        <article class="ben-reel-slide" data-reel-slide-id="${escapeHtml(item.id)}" data-reel-index="${idx}">
+          ${mediaHtml}
+          <div class="ben-reel-actions">
+            <div class="ben-reel-act-item">
+              <button type="button" class="ben-reel-act-btn${isLiked ? ' is-liked' : ''}" data-reel-like-id="${escapeHtml(item.id)}" aria-label="Me gusta">${isLiked ? '❤️' : '🤍'}</button>
+              <span class="ben-reel-act-lbl">${isLiked ? 'Te gusta' : 'Me gusta'}</span>
+            </div>
+            <div class="ben-reel-act-item">
+              <button type="button" class="ben-reel-act-btn${isFav ? ' is-fav' : ''}" data-reel-fav-id="${escapeHtml(item.id)}" aria-label="Guardar en favoritos">${isFav ? '⭐' : '🔖'}</button>
+              <span class="ben-reel-act-lbl">${isFav ? 'Guardado' : 'Favoritos'}</span>
+            </div>
+          </div>
+        </article>
+      `;
+    }).join('');
+
+    syncReelVideoPlayback();
+  }
+
+  function renderReelDrawer() {
+    const gridEl = document.getElementById('ben-reel-drawer-grid');
+    const prefsWrap = document.getElementById('ben-reel-drawer-prefs-wrap');
+    const prefsChipsEl = document.getElementById('ben-reel-drawer-prefs-chips');
+    const savedTabBtn = document.getElementById('btn-reel-drawer-saved');
+    const likedTabBtn = document.getElementById('btn-reel-drawer-liked');
+    const prefsTabBtn = document.getElementById('btn-reel-drawer-prefs');
+    const drawerBookBtn = document.getElementById('btn-ben-reel-drawer-book');
+    updateReelBadgeCounts();
+
+    const activeDrawerTab = ['saved', 'liked', 'prefs'].includes(state.reel.drawerTab)
+      ? state.reel.drawerTab
+      : 'saved';
+    if (savedTabBtn && savedTabBtn.classList) savedTabBtn.classList.toggle('active', activeDrawerTab === 'saved');
+    if (likedTabBtn && likedTabBtn.classList) likedTabBtn.classList.toggle('active', activeDrawerTab === 'liked');
+    if (prefsTabBtn && prefsTabBtn.classList) prefsTabBtn.classList.toggle('active', activeDrawerTab === 'prefs');
+
+    if (activeDrawerTab === 'prefs') {
+      if (gridEl) gridEl.hidden = true;
+      if (prefsWrap) prefsWrap.hidden = false;
+      if (drawerBookBtn) drawerBookBtn.hidden = true;
+      const draft = (Array.isArray(state.reel.draftDrawerCategories) && state.reel.draftDrawerCategories.length > 0)
+        ? state.reel.draftDrawerCategories
+        : getSelectedReelCategories();
+      renderCategoryChipsGrid(prefsChipsEl, draft, 'data-drawer-pref-cat');
+      return;
+    }
+
+    if (gridEl) gridEl.hidden = false;
+    if (prefsWrap) prefsWrap.hidden = true;
+    if (drawerBookBtn) drawerBookBtn.hidden = false;
+    if (!gridEl) return;
+
+    if (!isClientAuthenticated()) {
+      gridEl.innerHTML = `<div class="ben-reel-drawer-empty">Inicia sesión o crea tu cuenta para guardar tus looks en Favoritos ⭐ y Me gusta ❤️.</div>`;
+      return;
+    }
+
+    const targetIds = activeDrawerTab === 'liked' ? state.reel.likes : state.reel.favorites;
+    const idSet = new Set(targetIds.map(String));
+    const pool = [...state.reel.allItems, ...state.reel.items];
+    const seen = new Set();
+    const matchedItems = pool.filter((it) => {
+      if (!it || !idSet.has(String(it.id)) || seen.has(String(it.id))) return false;
+      seen.add(String(it.id));
+      return true;
+    });
+
+    if (matchedItems.length === 0) {
+      gridEl.innerHTML = `<div class="ben-reel-drawer-empty">${activeDrawerTab === 'liked'
+        ? 'Aún no das Me gusta ❤️ a ningún servicio. Toca el corazón en el inicio para guardar tus favoritos aquí.'
+        : 'Aún no guardas looks en Favoritos ⭐. Toca Guardar en cualquier imagen o video del inicio para verlo aquí.'}</div>`;
+      return;
+    }
+
+    gridEl.innerHTML = matchedItems.map((it) => {
+      const thumbMedia = it.mediaType === 'video'
+        ? `<video src="${escapeHtml(it.src)}" muted playsinline preload="metadata"></video>`
+        : (it.mediaType === 'showcase'
+          ? `<div style="width:100%;height:100%;display:flex;align-items:center;justify-content:center;font-size:38px;background:linear-gradient(135deg,#3d0f28,#8c1c53);">${escapeHtml(it.icon || '✨')}</div>`
+          : `<img src="${escapeHtml(it.src)}" alt="${escapeHtml(it.title)}" loading="lazy" />`);
+      return `
+        <div class="ben-reel-drawer-card" data-drawer-item-id="${escapeHtml(it.id)}">
+          <button type="button" class="ben-reel-drawer-thumb" data-drawer-jump-id="${escapeHtml(it.id)}" aria-label="Ver ${escapeHtml(it.title)}">
+            ${thumbMedia}
+          </button>
+          <div class="ben-reel-drawer-meta">
+            <strong>${escapeHtml(it.title)}</strong>
+            <div class="ben-reel-drawer-btns">
+              <button type="button" class="ben-reel-mini-pill is-gold" data-drawer-book-id="${escapeHtml(it.id)}">📅 Agendar</button>
+              <button type="button" class="ben-reel-mini-pill" data-drawer-remove-id="${escapeHtml(it.id)}" aria-label="Quitar">✕</button>
+            </div>
+          </div>
+        </div>
+      `;
+    }).join('');
+  }
+
+  function openReelDrawer(tabKey = null) {
+    if (tabKey === 'saved' || tabKey === 'liked' || tabKey === 'prefs') state.reel.drawerTab = tabKey;
+    state.reel.draftDrawerCategories = getSelectedReelCategories();
+    state.reel.drawerOpen = true;
+    const backdrop = document.getElementById('ben-reel-drawer-backdrop');
+    if (backdrop) backdrop.hidden = false;
+    renderReelDrawer();
+  }
+
+  function closeReelDrawer() {
+    state.reel.drawerOpen = false;
+    const backdrop = document.getElementById('ben-reel-drawer-backdrop');
+    if (backdrop) backdrop.hidden = true;
   }
 
   async function handleRegisterSubmit(e) {
@@ -1890,6 +3915,7 @@
             beneficiosRegisteredAt: nowIso,
             beneficiosPasswordHash: hashCredential(pin),
             accountVerified: false,
+            reelCategories: state.reel.hasSavedCategoryPrefs ? [...state.reel.selectedCategories] : [],
             createdAt: nowIso,
             updatedAt: nowIso,
             updatedBy: 'App Beneficios VIP',
@@ -1991,6 +4017,7 @@
 
       state.sessionClient = found;
       saveClientSession(found);
+      loadSelectedReelCategories();
       await ensureBirthdayCouponForClient(found);
       showAuthOrDashboard();
       showToast(`¡Hola de nuevo, ${found.fullName}! ✨`, 'success');
@@ -2101,12 +4128,293 @@
       }
       setInlineFeedback('ben-dashboard-alert', '');
       state.sessionClient = null;
+      state.activeTab = 'inicio';
+      state.reel.onboardingPending = false;
+      closeReelDrawer();
       showAuthOrDashboard();
     });
+
+    const authBackBtn = document.getElementById('btn-ben-auth-back-inicio');
+    if (authBackBtn) {
+      authBackBtn.addEventListener('click', () => {
+        state.activeTab = 'inicio';
+        if (!state.reel.hasSavedCategoryPrefs && !isClientAuthenticated()) {
+          state.reel.onboardingPending = true;
+        }
+        showAuthOrDashboard();
+      });
+    }
+
+    const onboardGrid = document.getElementById('ben-onboard-cats-grid');
+    if (onboardGrid) {
+      onboardGrid.addEventListener('click', (e) => {
+        const chip = e.target && e.target.closest ? e.target.closest('[data-onboard-cat]') : null;
+        if (chip) toggleOnboardingCategory(chip.dataset.onboardCat);
+      });
+    }
+    const onboardAllBtn = document.getElementById('btn-ben-onboard-all');
+    if (onboardAllBtn) {
+      onboardAllBtn.addEventListener('click', () => {
+        const allSelected = Array.isArray(state.reel.selectedCategories)
+          && state.reel.selectedCategories.length === REEL_CATEGORY_DEFS.length;
+        state.reel.selectedCategories = allSelected ? [] : REEL_CATEGORY_DEFS.map((c) => c.key);
+        renderOnboardingCategories();
+      });
+    }
+    const onboardContinueBtn = document.getElementById('btn-ben-onboard-continue');
+    if (onboardContinueBtn) {
+      onboardContinueBtn.addEventListener('click', completeOnboardingCategories);
+    }
+    const onboardLoginBtn = document.getElementById('btn-ben-onboard-login');
+    if (onboardLoginBtn) {
+      onboardLoginBtn.addEventListener('click', () => openAuthScreen('login'));
+    }
+    const onboardRegBtn = document.getElementById('btn-ben-onboard-register');
+    if (onboardRegBtn) {
+      onboardRegBtn.addEventListener('click', () => openAuthScreen('register'));
+    }
 
     document.querySelectorAll('[data-ben-tab]').forEach((btn) => {
       btn.addEventListener('click', () => switchDashboardTab(btn.dataset.benTab));
     });
+
+    // Eventos del Inicio estilo TikTok + Menú Hamburguesa + Música + Tutorial + Rebote superior/inferior
+    const reelMenuBtn = document.getElementById('btn-ben-reel-menu');
+    if (reelMenuBtn) reelMenuBtn.addEventListener('click', () => openReelDrawer());
+    const reelMusicBtn = document.getElementById('btn-ben-reel-music');
+    if (reelMusicBtn) reelMusicBtn.addEventListener('click', toggleReelMusicMuted);
+    const tapStartOverlay = document.getElementById('ben-reel-tap-to-start');
+    const tapStartBtn = document.getElementById('btn-ben-reel-tap-start');
+    if (tapStartBtn) tapStartBtn.addEventListener('click', startReelWithTap);
+    if (tapStartOverlay) {
+      tapStartOverlay.addEventListener('click', (e) => {
+        if (e.target === tapStartOverlay) startReelWithTap();
+      });
+    }
+
+    if (typeof document !== 'undefined' && document.addEventListener) {
+      ['touchstart', 'touchend', 'pointerdown', 'pointerup', 'mousedown', 'click', 'keydown'].forEach((evName) => {
+        document.addEventListener(evName, unlockAndSyncReelMusic, { capture: true, passive: true });
+      });
+    }
+
+    const reelFeedEl = document.getElementById('ben-reel-feed');
+    if (reelFeedEl) {
+      let lastTapTime = 0;
+      let lastTapId = '';
+      let touchStartY = null;
+      let touchStartX = null;
+      let touchHorizHandled = false;
+      reelFeedEl.addEventListener('touchstart', (e) => {
+        unlockAndSyncReelMusic();
+        const t = e && e.touches && e.touches[0];
+        touchStartY = t ? Number(t.clientY) : null;
+        touchStartX = t ? Number(t.clientX) : null;
+        touchHorizHandled = false;
+      }, { passive: true });
+      reelFeedEl.addEventListener('touchmove', (e) => {
+        if (touchStartY == null && touchStartX == null) return;
+        const t = e && e.touches && e.touches[0];
+        if (!t) return;
+        const deltaY = touchStartY != null ? Number(t.clientY) - touchStartY : 0;
+        const deltaX = touchStartX != null ? Number(t.clientX) - touchStartX : 0;
+        if (Math.abs(deltaY) > 18 || Math.abs(deltaX) > 22) {
+          dismissReelSwipeTutorial();
+        }
+        // Swipe horizontal para música: derecha->izquierda = siguiente, izquierda->derecha = anterior
+        if (!touchHorizHandled && Math.abs(deltaX) > 48 && Math.abs(deltaX) > Math.abs(deltaY) * 1.25) {
+          touchHorizHandled = true;
+          lastTrackSwipeAt = Date.now();
+          if (deltaX < 0) nextReelTrack();
+          else prevReelTrack();
+          return;
+        }
+        const st = Number(reelFeedEl.scrollTop || 0);
+        const h = Number(reelFeedEl.clientHeight || 640);
+        const sh = Number(reelFeedEl.scrollHeight || 0);
+        const atTop = state.reel.activeIndex <= 0 && st <= 4;
+        const atBottom = state.reel.items.length > 0 && (state.reel.activeIndex >= state.reel.items.length - 1 || (sh > 0 && st + h >= sh - 6));
+        if (atTop && deltaY > 28 && Math.abs(deltaY) > Math.abs(deltaX)) {
+          triggerReelBoundary('top');
+          touchStartY = null;
+        } else if (atBottom && deltaY < -28 && Math.abs(deltaY) > Math.abs(deltaX)) {
+          triggerReelBoundary('bottom');
+          touchStartY = null;
+        }
+      }, { passive: true });
+      reelFeedEl.addEventListener('touchend', () => {
+        unlockAndSyncReelMusic();
+        touchStartY = null;
+        touchStartX = null;
+        touchHorizHandled = false;
+      }, { passive: true });
+      reelFeedEl.addEventListener('wheel', (e) => {
+        const dy = Number((e && e.deltaY) || 0);
+        const dx = Number((e && e.deltaX) || 0);
+        if (Math.abs(dy) > 8 || Math.abs(dx) > 16) {
+          dismissReelSwipeTutorial();
+        }
+        if (Math.abs(dx) > 36 && Math.abs(dx) > Math.abs(dy) * 1.3 && (Date.now() - lastTrackSwipeAt) > 550) {
+          lastTrackSwipeAt = Date.now();
+          if (dx > 0) nextReelTrack();
+          else prevReelTrack();
+          return;
+        }
+        const st = Number(reelFeedEl.scrollTop || 0);
+        const h = Number(reelFeedEl.clientHeight || 640);
+        const sh = Number(reelFeedEl.scrollHeight || 0);
+        const atTop = state.reel.activeIndex <= 0 && st <= 4;
+        const atBottom = state.reel.items.length > 0 && (state.reel.activeIndex >= state.reel.items.length - 1 || (sh > 0 && st + h >= sh - 6));
+        if (atTop && dy < -14) {
+          triggerReelBoundary('top');
+        } else if (atBottom && dy > 14) {
+          triggerReelBoundary('bottom');
+        }
+      }, { passive: true });
+      reelFeedEl.addEventListener('click', (e) => {
+        const likeBtn = e.target && e.target.closest ? e.target.closest('[data-reel-like-id]') : null;
+        if (likeBtn) {
+          toggleReelLike(likeBtn.dataset.reelLikeId);
+          return;
+        }
+        const favBtn = e.target && e.target.closest ? e.target.closest('[data-reel-fav-id]') : null;
+        if (favBtn) {
+          toggleReelFavorite(favBtn.dataset.reelFavId);
+          return;
+        }
+        const slideEl = e.target && e.target.closest ? e.target.closest('[data-reel-slide-id]') : null;
+        if (slideEl) {
+          const slideId = slideEl.dataset.reelSlideId;
+          const nowTap = Date.now();
+          if (lastTapId === slideId && (nowTap - lastTapTime) < 320) {
+            const likedNow = toggleReelLike(slideId, true);
+            if (likedNow && typeof document !== 'undefined' && slideEl.appendChild) {
+              const heart = document.createElement('div');
+              heart.className = 'ben-reel-heart-pop';
+              heart.textContent = '❤️';
+              slideEl.appendChild(heart);
+              setTimeout(() => { if (heart.parentNode) heart.parentNode.removeChild(heart); }, 700);
+            }
+            lastTapTime = 0;
+          } else {
+            lastTapId = slideId;
+            lastTapTime = nowTap;
+            const vid = slideEl.querySelector ? slideEl.querySelector('video') : null;
+            if (vid) {
+              if (vid.paused) vid.play().catch(() => {});
+              else vid.pause();
+            }
+          }
+        }
+      });
+
+      reelFeedEl.addEventListener('scroll', () => {
+        const st = Number(reelFeedEl.scrollTop || 0);
+        if (st > 18) {
+          dismissReelSwipeTutorial();
+        }
+        const h = reelFeedEl.clientHeight || 640;
+        const nextIdx = Math.round(st / h);
+        if (nextIdx !== state.reel.activeIndex && nextIdx >= 0 && nextIdx < state.reel.items.length) {
+          state.reel.activeIndex = nextIdx;
+          dismissReelSwipeTutorial();
+          syncReelVideoPlayback();
+        }
+      }, { passive: true });
+    }
+
+    const drawerBackdrop = document.getElementById('ben-reel-drawer-backdrop');
+    if (drawerBackdrop) {
+      drawerBackdrop.addEventListener('click', (e) => {
+        if (e.target === drawerBackdrop) closeReelDrawer();
+      });
+    }
+    const drawerCloseBtn = document.getElementById('btn-ben-reel-drawer-close');
+    if (drawerCloseBtn) drawerCloseBtn.addEventListener('click', closeReelDrawer);
+    const drawerSavedBtn = document.getElementById('btn-reel-drawer-saved');
+    if (drawerSavedBtn) {
+      drawerSavedBtn.addEventListener('click', () => {
+        state.reel.drawerTab = 'saved';
+        renderReelDrawer();
+      });
+    }
+    const drawerLikedBtn = document.getElementById('btn-reel-drawer-liked');
+    if (drawerLikedBtn) {
+      drawerLikedBtn.addEventListener('click', () => {
+        state.reel.drawerTab = 'liked';
+        renderReelDrawer();
+      });
+    }
+    const drawerPrefsBtn = document.getElementById('btn-reel-drawer-prefs');
+    if (drawerPrefsBtn) {
+      drawerPrefsBtn.addEventListener('click', () => {
+        state.reel.drawerTab = 'prefs';
+        state.reel.draftDrawerCategories = getSelectedReelCategories();
+        renderReelDrawer();
+      });
+    }
+    const drawerPrefsChips = document.getElementById('ben-reel-drawer-prefs-chips');
+    if (drawerPrefsChips) {
+      drawerPrefsChips.addEventListener('click', (e) => {
+        const chip = e.target && e.target.closest ? e.target.closest('[data-drawer-pref-cat]') : null;
+        if (!chip) return;
+        const key = normalizeReelCategoryKey(chip.dataset.drawerPrefCat);
+        if (!key) return;
+        const draftSet = new Set(
+          Array.isArray(state.reel.draftDrawerCategories) && state.reel.draftDrawerCategories.length > 0
+            ? state.reel.draftDrawerCategories
+            : getSelectedReelCategories()
+        );
+        if (draftSet.has(key)) draftSet.delete(key);
+        else draftSet.add(key);
+        state.reel.draftDrawerCategories = REEL_CATEGORY_DEFS.map((c) => c.key).filter((k) => draftSet.has(k));
+        renderReelDrawer();
+      });
+    }
+    const drawerSavePrefsBtn = document.getElementById('btn-ben-reel-save-prefs');
+    if (drawerSavePrefsBtn) {
+      drawerSavePrefsBtn.addEventListener('click', () => {
+        const nextCats = Array.isArray(state.reel.draftDrawerCategories) ? state.reel.draftDrawerCategories : [];
+        if (nextCats.length === 0) {
+          showToast('Elige al menos 1 categoría para tu Inicio ✨', 'info', 2600);
+          return;
+        }
+        setSelectedReelCategories(nextCats);
+        closeReelDrawer();
+        switchDashboardTab('inicio');
+        showToast('✨ Feed actualizado con tus categorías favoritas', 'success', 2600);
+      });
+    }
+    const drawerBookBtn = document.getElementById('btn-ben-reel-drawer-book');
+    if (drawerBookBtn) {
+      drawerBookBtn.addEventListener('click', () => {
+        closeReelDrawer();
+        switchDashboardTab('agendar');
+      });
+    }
+    const drawerGrid = document.getElementById('ben-reel-drawer-grid');
+    if (drawerGrid) {
+      drawerGrid.addEventListener('click', (e) => {
+        const jumpBtn = e.target && e.target.closest ? e.target.closest('[data-drawer-jump-id]') : null;
+        if (jumpBtn) {
+          const jIdx = state.reel.items.findIndex((it) => it && it.id === jumpBtn.dataset.drawerJumpId);
+          closeReelDrawer();
+          switchDashboardTab('inicio');
+          if (jIdx >= 0) scrollToReelIndex(jIdx);
+          return;
+        }
+        const bkBtn = e.target && e.target.closest ? e.target.closest('[data-drawer-book-id]') : null;
+        if (bkBtn) {
+          bookFromReelItem(bkBtn.dataset.drawerBookId);
+          return;
+        }
+        const rmBtn = e.target && e.target.closest ? e.target.closest('[data-drawer-remove-id]') : null;
+        if (rmBtn) {
+          if (state.reel.drawerTab === 'liked') toggleReelLike(rmBtn.dataset.drawerRemoveId);
+          else toggleReelFavorite(rmBtn.dataset.drawerRemoveId);
+        }
+      });
+    }
 
     bindBookingWizardEvents();
 
@@ -2240,6 +4548,10 @@
     if (savedSess && savedSess.phoneNormalized) {
       state.sessionClient = findCrmRecordByPhone(savedSess.phoneNormalized) || savedSess.clientSnapshot || null;
     }
+    loadSelectedReelCategories();
+    if (!state.reel.hasSavedCategoryPrefs && !isClientAuthenticated()) {
+      state.reel.onboardingPending = true;
+    }
     prefillClientBookingContact();
     showAuthOrDashboard();
 
@@ -2277,6 +4589,39 @@
       handleMercadoPagoReturn,
       renderBookingWizard,
       getBookingState: () => state.booking,
+      loadReelFeedItems,
+      getReelItems: () => state.reel.items,
+      getAllReelItems: () => state.reel.allItems,
+      shuffleReelItems,
+      toggleReelLike,
+      toggleReelFavorite,
+      getReelUserPrefs,
+      openReelDrawer,
+      closeReelDrawer,
+      bookFromReelItem,
+      REEL_CATEGORY_DEFS,
+      openAuthScreen,
+      syncBottomNavAuthState,
+      openCategoryOnboarding,
+      toggleOnboardingCategory,
+      completeOnboardingCategories,
+      getSelectedReelCategories,
+      setSelectedReelCategories,
+      applyReelCategoryFilter,
+      dismissReelSwipeTutorial,
+      syncReelSwipeTutorial,
+      hasSeenReelTutorial,
+      triggerReelBoundary,
+      toggleReelMusicMuted,
+      syncReelMusicPlayback,
+      isReelMusicPlaying: () => state.reel.musicPlaying === true,
+      getReelMusicPlaylist,
+      getCurrentReelTrack,
+      nextReelTrack,
+      prevReelTrack,
+      advanceReelMusicClock,
+      REEL_TRACK_AUTO_ROTATE_MS,
+      startReelWithTap,
     };
 
     if (typeof navigator !== 'undefined' && typeof navigator.getInstalledRelatedApps === 'function') {

@@ -35,8 +35,8 @@
       <div class="ben-logo-circle">
         <img src="../imagenes/logo.png" alt="Total Beauty Salon" />
       </div>
-      <span class="ben-pill-kicker">📱 Exclusivo para Celular</span>
-      <h1>App de Beneficios Total Beauty</h1>
+      <span class="ben-pill-kicker">✦ Club Privé · Celular ✦</span>
+      <h1>App VIP Total Beauty</h1>
       <p>
         Esta aplicación web está diseñada únicamente para tu teléfono <strong>Android</strong> o <strong>iPhone</strong> para consultar tus visitas, historial, cupones y regalos de cumpleaños.
       </p>
@@ -68,14 +68,50 @@
       </div>
     </div>
 
+    <!-- Pantalla inicial de Preferencias de Contenido (Antes del feed) -->
+    <section class="ben-onboard-screen" id="ben-prefs-onboarding" hidden>
+      <div class="ben-onboard-card">
+        <div class="ben-onboard-brand">
+          <div class="ben-logo-circle ben-logo-circle-sm">
+            <img src="../imagenes/logo.png" alt="Total Beauty Salon" />
+          </div>
+          <span class="ben-pill-kicker">✦ Total Beauty Inspiration ✦</span>
+        </div>
+        <h2>¿Qué categorías te gustan?</h2>
+        <p class="ben-onboard-sub">Elige tus estilos favoritos y personalizaremos tu feed de inspiración al instante.</p>
+        <div class="ben-onboard-toolbar">
+          <button type="button" class="ben-link-chip" id="btn-ben-onboard-all">✨ Seleccionar todas</button>
+          <span class="ben-onboard-count" id="ben-onboard-count">0 elegidas</span>
+        </div>
+        <div class="ben-cat-chip-grid" id="ben-onboard-cats-grid"></div>
+        <button type="button" class="ben-btn ben-btn-primary ben-btn-sheen" id="btn-ben-onboard-continue">
+          ✨ Explorar Inspiración →
+        </button>
+        <div class="ben-onboard-auth-actions" id="ben-onboard-auth-actions">
+          <div class="ben-onboard-auth-divider"><span>o si prefieres</span></div>
+          <div class="ben-onboard-auth-row">
+            <button type="button" class="ben-btn ben-btn-onboard-ghost" id="btn-ben-onboard-login">
+              🔐 Ya tengo cuenta · Iniciar Sesión
+            </button>
+            <button type="button" class="ben-btn ben-btn-onboard-outline" id="btn-ben-onboard-register">
+              ✨ Crear cuenta VIP
+            </button>
+          </div>
+        </div>
+      </div>
+    </section>
+
     <!-- Vista 1: Inicio de Sesión & Crear Cuenta -->
     <section class="ben-auth-screen" id="ben-auth-view">
+      <div class="ben-auth-top-row">
+        <button type="button" class="ben-btn-back-reel" id="btn-ben-auth-back-inicio">← Ver Inicio (Reels)</button>
+      </div>
       <header class="ben-auth-hero">
         <div class="ben-logo-circle">
           <img src="../imagenes/logo.png" alt="Total Beauty Salon" />
         </div>
-        <span class="ben-pill-kicker">✦ Club VIP Total Beauty ✦</span>
-        <h1>Total Beauty VIP</h1>
+        <span class="ben-pill-kicker">✦ Atelier Privé · Total Beauty ✦</span>
+        <h1>Club Privé VIP</h1>
         <p>Tu historial de citas, cupones, fotos y regalo de cumpleaños en un solo lugar.</p>
       </header>
 
@@ -151,12 +187,12 @@
 
     <!-- Vista 2: App Autenticada de la Clienta -->
     <section class="ben-app-screen" id="ben-app-view" hidden>
-      <header class="ben-topbar">
+      <header class="ben-topbar" id="ben-topbar" hidden>
         <div class="ben-brand-mini">
           <img src="../imagenes/logo.png" alt="Total Beauty Salon" />
           <div>
             <strong>Total Beauty</strong>
-            <span>Atelier Privé · VIP ✨</span>
+            <span>Club Privé · VIP ✨</span>
           </div>
         </div>
         <div class="ben-topbar-actions">
@@ -165,11 +201,61 @@
         </div>
       </header>
 
-      <div class="ben-app-scroll">
+      <div class="ben-app-scroll is-reel-mode" id="ben-app-scroll">
         <div class="ben-inline-alert success" id="ben-dashboard-alert" hidden></div>
 
-        <!-- Tab: Beneficios y Tarjeta VIP -->
-        <section class="ben-tab-pane ben-form-anim" id="ben-tab-beneficios">
+        <!-- Tab 1: Inicio estilo TikTok (Reels aleatorios de carpeta reel/) -->
+        <section class="ben-tab-pane ben-reel-pane" id="ben-tab-inicio">
+          <div class="ben-reel-topbar" id="ben-reel-topbar">
+            <button type="button" class="ben-reel-icon-btn" id="btn-ben-reel-menu" aria-label="Menú de Guardados y Favoritos">
+              <span aria-hidden="true">☰</span>
+              <span class="ben-reel-menu-badge tabular" id="ben-reel-menu-badge" hidden>0</span>
+            </button>
+            <div class="ben-reel-brand-pill">
+              <span class="ben-reel-dot"></span>
+              <strong>Total Beauty · Reels</strong>
+            </div>
+            <button type="button" class="ben-reel-icon-btn" id="btn-ben-reel-music" aria-label="Música de fondo" title="Activar / silenciar música">
+              <span aria-hidden="true">🔊</span>
+            </button>
+          </div>
+
+          <div class="ben-reel-stage" id="ben-reel-stage">
+            <div class="ben-reel-edge-pill" id="ben-reel-edge-pill" hidden></div>
+            <div class="ben-reel-feed" id="ben-reel-feed" aria-live="polite"></div>
+
+            <!-- Pantalla inicial siempre visible hasta que la clienta toque para activar música -->
+            <div class="ben-reel-tap-overlay" id="ben-reel-tap-to-start" hidden>
+              <button type="button" class="ben-reel-tap-btn" id="btn-ben-reel-tap-start">
+                <span class="ben-reel-tap-ico" aria-hidden="true">🎵</span>
+                <strong>Para comenzar, toca aquí</strong>
+                <span>Activa la música y explora nuestros looks ✨</span>
+              </button>
+            </div>
+
+            <!-- Tutorial único borroso al inicio -->
+            <div class="ben-reel-tutorial" id="ben-reel-swipe-tutorial" hidden>
+              <div class="ben-reel-tutorial-card">
+                <div class="ben-reel-tutorial-anim" aria-hidden="true">
+                  <span class="ben-tutorial-arrow up">↑</span>
+                  <span class="ben-tutorial-hand">👆</span>
+                  <span class="ben-tutorial-arrow down">↓</span>
+                </div>
+                <h3>Desliza para explorar</h3>
+                <div class="ben-reel-tutorial-steps">
+                  <p><strong>De abajo hacia arriba ↑</strong><span>Cambia al siguiente look</span></p>
+                  <p><strong>De arriba hacia abajo ↓</strong><span>Regresa al look anterior</span></p>
+                  <p><strong>De derecha a izquierda ←</strong><span>Avanza a la siguiente canción</span></p>
+                  <p><strong>De izquierda a derecha →</strong><span>Regresa a la canción anterior</span></p>
+                </div>
+                <span class="ben-reel-tutorial-hint">Desliza tu dedo para comenzar</span>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- Tab 2: Beneficios y Tarjeta VIP -->
+        <section class="ben-tab-pane ben-form-anim" id="ben-tab-beneficios" hidden>
           <div class="ben-bday-today-card" id="ben-birthday-today-banner" hidden></div>
 
           <article class="ben-vip-card">
@@ -416,25 +502,62 @@
         </section>
       </div>
 
-      <!-- Barra de navegación fija tipo App Móvil -->
-      <nav class="ben-bottom-nav" role="tablist" aria-label="Menú principal">
-        <button type="button" class="ben-nav-pill active" data-ben-tab="beneficios">
+      <!-- Barra de navegación fija tipo App Móvil (Inicio + Iniciar Sesión en invitado / 5 pestañas con sesión) -->
+      <nav class="ben-bottom-nav" id="ben-bottom-nav" role="tablist" aria-label="Menú principal">
+        <button type="button" class="ben-nav-pill active" data-ben-tab="inicio">
+          <span class="ben-nav-ico">🏠</span>
+          <span class="ben-nav-lbl">Inicio</span>
+        </button>
+        <button type="button" class="ben-nav-pill ben-nav-pill-login" id="btn-ben-nav-login" data-ben-tab="login" hidden>
+          <span class="ben-nav-ico">🔐</span>
+          <span class="ben-nav-lbl">Iniciar Sesión</span>
+        </button>
+        <button type="button" class="ben-nav-pill" data-ben-tab="beneficios">
           <span class="ben-nav-ico">🎁</span>
           <span class="ben-nav-lbl">Beneficios</span>
         </button>
-        <button type="button" class="ben-nav-pill" data-ben-tab="agendar">
+        <button type="button" class="ben-nav-pill ben-nav-pill-cta" data-ben-tab="agendar">
           <span class="ben-nav-ico">📅</span>
           <span class="ben-nav-lbl">Agendar</span>
         </button>
         <button type="button" class="ben-nav-pill" data-ben-tab="visitas">
           <span class="ben-nav-ico">🗓️</span>
-          <span class="ben-nav-lbl">Mis Visitas</span>
+          <span class="ben-nav-lbl">Visitas</span>
         </button>
         <button type="button" class="ben-nav-pill" data-ben-tab="perfil">
           <span class="ben-nav-ico">👤</span>
-          <span class="ben-nav-lbl">Mi Perfil</span>
+          <span class="ben-nav-lbl">Perfil</span>
         </button>
       </nav>
+
+      <!-- Menú Hamburguesa de Inicio (Guardados / Favoritos y Me gusta) -->
+      <div class="ben-reel-drawer-backdrop" id="ben-reel-drawer-backdrop" hidden>
+        <aside class="ben-reel-drawer" id="ben-reel-drawer" aria-label="Guardados y Favoritos">
+          <div class="ben-reel-drawer-head">
+            <div>
+              <strong>✨ Tu Colección</strong>
+              <span>Guardados, favoritos y me gusta</span>
+            </div>
+            <button type="button" class="ben-reel-icon-btn" id="btn-ben-reel-drawer-close" aria-label="Cerrar menú">✕</button>
+          </div>
+          <div class="ben-reel-drawer-tabs" role="tablist">
+            <button type="button" class="ben-reel-drawer-tab active" id="btn-reel-drawer-saved" data-reel-drawer-tab="saved">⭐ Favoritos (<span id="ben-reel-saved-count">0</span>)</button>
+            <button type="button" class="ben-reel-drawer-tab" id="btn-reel-drawer-liked" data-reel-drawer-tab="liked">❤️ Me gusta (<span id="ben-reel-liked-count">0</span>)</button>
+            <button type="button" class="ben-reel-drawer-tab" id="btn-reel-drawer-prefs" data-reel-drawer-tab="prefs">🎯 Gustos</button>
+          </div>
+          <div class="ben-reel-drawer-grid" id="ben-reel-drawer-grid"></div>
+          <div class="ben-reel-drawer-prefs-wrap" id="ben-reel-drawer-prefs-wrap" hidden>
+            <p class="ben-reel-prefs-hint">Elige las categorías de uñas, cabello y belleza que quieres ver en tu Inicio:</p>
+            <div class="ben-cat-chip-grid ben-cat-chip-grid-drawer" id="ben-reel-drawer-prefs-chips"></div>
+            <button type="button" class="ben-btn ben-btn-primary ben-btn-sheen" id="btn-ben-reel-save-prefs">
+              ✨ Guardar preferencias y actualizar feed
+            </button>
+          </div>
+          <button type="button" class="ben-btn ben-btn-primary ben-btn-sheen" id="btn-ben-reel-drawer-book" style="margin-top:auto;">
+            📅 Agendar mi Cita
+          </button>
+        </aside>
+      </div>
     </section>
   </main>
 
@@ -477,6 +600,7 @@
   <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
   <script src="../js/firebase-config.js"></script>
   <script src="../js/qr-generator.js"></script>
+  <script src="./reel/reel-manifest-data.js"></script>
   <script src="../js/beneficios.js"></script>
 </body>
 </html>

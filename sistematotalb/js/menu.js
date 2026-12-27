@@ -1307,13 +1307,66 @@
     }
   }
 
+  function renderClientSlotRequestsHistory() {
+    const histListEl = document.getElementById('menu-slot-requests-history-list');
+    const histBtn = document.getElementById('btn-menu-slot-history-toggle');
+    const allReqs = loadClientBookingRequests();
+    const histReqs = allReqs
+      .filter((r) => r && r.requestKind === 'appointment_only_slot' && (r.status === 'slot_rejected' || r.slotConsumed || r.status === 'slot_used'))
+      .sort((a, b) => String(b.updatedAt || b.createdAt || '').localeCompare(String(a.updatedAt || a.createdAt || '')));
+
+    if (histBtn) {
+      const isMobile = histBtn.textContent.includes('Historial Valoración');
+      histBtn.textContent = isMobile
+        ? `📋 Historial Valoración (${histReqs.length})`
+        : `📋 Historial Solicitudes Valoración (${histReqs.length})`;
+    }
+    if (!histListEl) return histReqs.length;
+
+    if (histReqs.length === 0) {
+      histListEl.innerHTML = '<div style="padding:10px 12px; border-radius:10px; background:#fff; color:#6b5b63; font-size:12.5px;">Aún no hay solicitudes rechazadas ni completadas en el historial.</div>';
+      return 0;
+    }
+
+    histListEl.innerHTML = histReqs.slice(0, 30).map((r) => {
+      const isRejected = r.status === 'slot_rejected';
+      const prefDate = String(r.preferredDate || '').slice(0, 10);
+      const prefTime = String(r.preferredTime || '');
+      const statusHtml = isRejected
+        ? `<span class="badge badge-neutral" style="background:#fee2e2; color:#991b1b;">❌ Rechazada${r.rejectedByName ? ` · ${escapeHtml(r.rejectedByName)}` : ''}</span>`
+        : `<span class="badge badge-success">✅ Horario utilizado / agendado</span>`;
+      const dateTag = r.updatedAt ? String(r.updatedAt).slice(0, 16).replace('T', ' ') : '';
+      return `
+        <div style="display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px; padding:10px 12px; border-radius:12px; border:1px solid ${isRejected ? '#fecaca' : '#bbf7d0'}; background:#fff;">
+          <div style="display:flex; flex-direction:column; gap:2px;">
+            <strong style="font-size:13px; color:#2b1521;">${escapeHtml(r.clientName || 'Clienta')} (${escapeHtml(r.requestFolio || r.id)})</strong>
+            <span style="font-size:11.5px; color:#614b57;">📱 ${escapeHtml(r.phone || '')} · 💅 <strong>${escapeHtml(r.serviceName || 'Valoración / Servicio')}</strong> · Solicitado: ${escapeHtml(prefDate)} ${escapeHtml(prefTime)}${dateTag ? ` · Actualizado: ${escapeHtml(dateTag)}` : ''}</span>
+          </div>
+          ${statusHtml}
+        </div>
+      `;
+    }).join('');
+    return histReqs.length;
+  }
+
+  function toggleClientSlotHistoryPanel(forceOpen = null) {
+    const panel = document.getElementById('menu-slot-history-panel');
+    if (!panel) return false;
+    const openNext = forceOpen === null ? Boolean(panel.hidden) : Boolean(forceOpen);
+    panel.hidden = !openNext;
+    panel.style.display = openNext ? 'block' : 'none';
+    if (openNext) renderClientSlotRequestsHistory();
+    return openNext;
+  }
+
   function renderClientSlotRequestsList() {
     const slotListEl = document.getElementById('menu-slot-requests-list');
+    renderClientSlotRequestsHistory();
     if (!slotListEl) return 0;
 
     const allReqs = loadClientBookingRequests();
     const slotReqs = allReqs
-      .filter((r) => r && r.requestKind === 'appointment_only_slot' && !r.slotConsumed)
+      .filter((r) => r && r.requestKind === 'appointment_only_slot' && !r.slotConsumed && r.status !== 'slot_rejected' && r.status !== 'slot_used')
       .sort((a, b) => {
         const rank = (s) => (s === 'pending_slot_approval' ? 0 : (s === 'slot_enabled' ? 1 : 2));
         const d = rank(a.status) - rank(b.status);
@@ -1446,8 +1499,16 @@
       await window.TBFirebaseSync.forceUpsertArrayItem('tb_client_booking_requests', updatedReq).catch(() => {});
     }
     renderClientTransferValidationCard();
-    showToast('Solicitud de horario rechazada.', 'info');
+    showToast('Solicitud rechazada y movida al historial de solicitudes de valoración.', 'info');
     return { ok: true, request: updatedReq };
+  }
+
+  let activeClientTransferTab = 'pending';
+
+  function setClientTransferTab(tabKey) {
+    const next = tabKey === 'rejected' || tabKey === 'approved' ? tabKey : 'pending';
+    activeClientTransferTab = next;
+    renderClientTransferValidationCard();
   }
 
   function renderClientTransferValidationCard() {
@@ -1482,30 +1543,54 @@
       localStorage.setItem('tb_client_booking_requests', JSON.stringify(normalizedAllReqs));
     }
 
-    const reqs = normalizedAllReqs
+    const transferReqs = normalizedAllReqs
       .filter((r) => r && r.paymentMethod === 'Transferencia')
-      .sort((a, b) => {
-        const ap = a.status === 'pending_transfer' ? 0 : 1;
-        const bp = b.status === 'pending_transfer' ? 0 : 1;
-        if (ap !== bp) return ap - bp;
-        return String(b.createdAt || '').localeCompare(String(a.createdAt || ''));
-      });
+      .sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')));
 
-    const pendingTransfersCount = reqs.filter((r) => r.status === 'pending_transfer').length;
+    const pendingReqs = transferReqs.filter((r) => r.status === 'pending_transfer');
+    const approvedReqs = transferReqs.filter((r) => r.status === 'confirmed_transfer');
+    const rejectedReqs = transferReqs.filter((r) => (
+      r.status === 'rejected_transfer' || r.status === 'cancelled_by_client' || r.status === 'cancelled_expired'
+    ));
+
+    const pendingBtn = document.getElementById('btn-transfer-tab-pending');
+    const rejectedBtn = document.getElementById('btn-transfer-tab-rejected');
+    const approvedBtn = document.getElementById('btn-transfer-tab-approved');
+    if (pendingBtn) {
+      pendingBtn.textContent = `⏳ Depósitos Pendientes de Revisión (${pendingReqs.length})`;
+      pendingBtn.className = `btn ${activeClientTransferTab === 'pending' ? 'btn-primary' : 'btn-outline'} btn-sm`;
+    }
+    if (rejectedBtn) {
+      rejectedBtn.textContent = `❌ Depósitos Rechazados (${rejectedReqs.length})`;
+      rejectedBtn.className = `btn ${activeClientTransferTab === 'rejected' ? 'btn-primary' : 'btn-outline'} btn-sm`;
+    }
+    if (approvedBtn) {
+      approvedBtn.textContent = `✅ Depósitos Aprobados (${approvedReqs.length})`;
+      approvedBtn.className = `btn ${activeClientTransferTab === 'approved' ? 'btn-primary' : 'btn-outline'} btn-sm`;
+    }
+
+    const pendingTransfersCount = pendingReqs.length;
     const totalPending = pendingTransfersCount + pendingSlotsCount;
     if (badge) {
       badge.textContent = totalPending > 0 ? `${totalPending} pendiente${totalPending === 1 ? '' : 's'}` : 'Al día';
       badge.className = `badge ${totalPending > 0 ? 'badge-warn' : 'badge-success'} tabular`;
     }
 
-    if (reqs.length === 0) {
-      listEl.innerHTML = pendingSlotsCount > 0
-        ? ''
-        : '<div style="padding:12px 14px; border-radius:12px; background:#f9f5f7; color:#6b5b63; font-size:13px;">No hay transferencias ni solicitudes de horario pendientes por ahora.</div>';
+    const visibleReqs = activeClientTransferTab === 'approved'
+      ? approvedReqs
+      : (activeClientTransferTab === 'rejected' ? rejectedReqs : pendingReqs);
+
+    if (visibleReqs.length === 0) {
+      const emptyMsg = activeClientTransferTab === 'approved'
+        ? 'No hay depósitos aprobados por ahora.'
+        : (activeClientTransferTab === 'rejected'
+          ? 'No hay depósitos rechazados o cancelados por ahora.'
+          : 'No hay depósitos pendientes de revisión por ahora.');
+      listEl.innerHTML = `<div style="padding:12px 14px; border-radius:12px; background:#f9f5f7; color:#6b5b63; font-size:13px;">${emptyMsg}</div>`;
       return;
     }
 
-    listEl.innerHTML = reqs.slice(0, 15).map((r) => {
+    listEl.innerHTML = visibleReqs.slice(0, 20).map((r) => {
       const isPending = r.status === 'pending_transfer';
       const isConfirmed = r.status === 'confirmed_transfer';
       const isCancelledOrExpired = r.status === 'cancelled_by_client' || r.status === 'cancelled_expired';
@@ -1679,6 +1764,11 @@
       });
     }
 
+    const histBtn = document.getElementById('btn-menu-slot-history-toggle');
+    if (histBtn) histBtn.addEventListener('click', () => toggleClientSlotHistoryPanel(null));
+    const histCloseBtn = document.getElementById('btn-menu-slot-history-close');
+    if (histCloseBtn) histCloseBtn.addEventListener('click', () => toggleClientSlotHistoryPanel(false));
+
     const saveCfgBtn = document.getElementById('btn-menu-save-pay-config');
     if (saveCfgBtn) saveCfgBtn.addEventListener('click', saveClientPayConfig);
 
@@ -1690,6 +1780,15 @@
         }
         renderClientTransferValidationCard();
         showToast('Lista de transferencias actualizada.');
+      });
+    }
+
+    const tabsWrap = document.getElementById('menu-transfer-filter-tabs');
+    if (tabsWrap) {
+      tabsWrap.addEventListener('click', (e) => {
+        const tabBtn = e.target && e.target.closest ? e.target.closest('[data-transfer-tab]') : null;
+        if (!tabBtn) return;
+        setClientTransferTab(tabBtn.dataset.transferTab);
       });
     }
 
@@ -1749,7 +1848,10 @@
     renderVipAccountVerificationCard,
     verifyVipClientAccount,
     renderClientTransferValidationCard,
+    setClientTransferTab,
     renderClientSlotRequestsList,
+    renderClientSlotRequestsHistory,
+    toggleClientSlotHistoryPanel,
     enableClientSlotRequest,
     rejectClientSlotRequest,
     confirmClientTransferBooking,

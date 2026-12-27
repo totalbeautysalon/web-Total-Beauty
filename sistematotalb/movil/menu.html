@@ -137,8 +137,17 @@
           </div>
           <div style="display:flex; gap:6px; flex-wrap:wrap;">
             <button type="button" class="btn btn-outline btn-sm" id="btn-menu-transfer-refresh">🔄 Actualizar</button>
+            <button type="button" class="btn btn-outline btn-sm" id="btn-menu-slot-history-toggle">📋 Historial Valoración (0)</button>
             <button type="button" class="btn btn-outline btn-sm" id="btn-menu-pay-config-toggle" hidden style="display:none;">⚙️ Banco / MP</button>
           </div>
+        </div>
+
+        <div id="menu-slot-history-panel" hidden style="display:none; margin-bottom:12px; padding:12px; border-radius:14px; background:#f9f5f7; border:1px solid #e7d5e0;">
+          <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; margin-bottom:8px;">
+            <strong style="font-size:13px; color:#5a1237;">📋 Historial Solicitudes Valoración / Por Citas</strong>
+            <button type="button" class="btn btn-outline btn-sm" id="btn-menu-slot-history-close">Cerrar</button>
+          </div>
+          <div id="menu-slot-requests-history-list" style="display:flex; flex-direction:column; gap:8px;"></div>
         </div>
 
         <div id="menu-client-pay-config-panel" hidden style="display:none; margin-bottom:12px; padding:12px; border-radius:14px; background:#fdf8fb; border:1px solid #e7d5e0;">
@@ -160,6 +169,11 @@
         </div>
 
         <div id="menu-slot-requests-list" style="display:flex; flex-direction:column; gap:10px; margin-bottom:12px;"></div>
+        <div id="menu-transfer-filter-tabs" style="display:flex; flex-wrap:wrap; gap:6px; margin-bottom:10px;" role="tablist" aria-label="Filtro de depósitos por transferencia">
+          <button type="button" class="btn btn-primary btn-sm" id="btn-transfer-tab-pending" data-transfer-tab="pending" style="flex:1 1 auto;">⏳ Depósitos Pendientes de Revisión (0)</button>
+          <button type="button" class="btn btn-outline btn-sm" id="btn-transfer-tab-rejected" data-transfer-tab="rejected" style="flex:1 1 auto;">❌ Depósitos Rechazados (0)</button>
+          <button type="button" class="btn btn-outline btn-sm" id="btn-transfer-tab-approved" data-transfer-tab="approved" style="flex:1 1 auto;">✅ Depósitos Aprobados (0)</button>
+        </div>
         <div id="menu-transfer-requests-list" style="display:flex; flex-direction:column; gap:10px;"></div>
       </section>
 
