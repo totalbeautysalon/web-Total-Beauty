@@ -1272,7 +1272,7 @@
       bankBeneficiary: val('cfg-pay-beneficiary') || 'Total Beauty Salon',
       bankClabe: val('cfg-pay-clabe'),
       whatsappNumber: val('cfg-pay-whatsapp').replace(/\D/g, '') || '5650560824',
-      mpApiBaseUrl: val('cfg-pay-mp-url').replace(/\/+$/, ''),
+      mpApiBaseUrl: val('cfg-pay-mp-url').replace(/\/api\/(mp-create-preference|mp-verify-payment)\/?$/i, '').replace(/\/+$/, ''),
       mpEnabled: Boolean(chk ? chk.checked : true),
       updatedAt: new Date().toISOString(),
       updatedBy: activeUser.name || activeUser.username,
@@ -1458,7 +1458,24 @@
 
     const pendingSlotsCount = renderClientSlotRequestsList();
 
-    const reqs = loadClientBookingRequests()
+    const nowMs = Date.now();
+    const rawAllReqs = loadClientBookingRequests();
+    let expiredAny = false;
+    const normalizedAllReqs = rawAllReqs.map((r) => {
+      if (r && r.status === 'pending_transfer' && r.expiresAt) {
+        const exp = Date.parse(r.expiresAt);
+        if (Number.isFinite(exp) && exp <= nowMs) {
+          expiredAny = true;
+          return { ...r, status: 'cancelled_expired', cancelledAt: new Date(nowMs).toISOString(), updatedAt: new Date(nowMs).toISOString() };
+        }
+      }
+      return r;
+    });
+    if (expiredAny) {
+      localStorage.setItem('tb_client_booking_requests', JSON.stringify(normalizedAllReqs));
+    }
+
+    const reqs = normalizedAllReqs
       .filter((r) => r && r.paymentMethod === 'Transferencia')
       .sort((a, b) => {
         const ap = a.status === 'pending_transfer' ? 0 : 1;
@@ -1484,20 +1501,24 @@
     listEl.innerHTML = reqs.slice(0, 15).map((r) => {
       const isPending = r.status === 'pending_transfer';
       const isConfirmed = r.status === 'confirmed_transfer';
+      const isCancelledOrExpired = r.status === 'cancelled_by_client' || r.status === 'cancelled_expired';
       const itemsTxt = (Array.isArray(r.items) ? r.items : []).map((i) => i && i.name).filter(Boolean).join(', ') || 'Servicio';
       const firstIt = (Array.isArray(r.items) && r.items[0]) || {};
       const specLabel = r.specialistName || firstIt.performedByName || 'Cualquier especialista';
+      const conceptTag = r.transferConcept ? ` · Concepto SPEI: <strong>${escapeHtml(r.transferConcept)}</strong>` : '';
       return `
         <div style="display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:10px; padding:12px 14px; border-radius:14px; border:1px solid ${isConfirmed ? '#bbf7d0' : (isPending ? '#fde68a' : '#fecaca')}; background:${isConfirmed ? '#f0fdf4' : (isPending ? '#fffbeb' : '#fef2f2')};">
           <div style="display:flex; flex-direction:column; gap:3px; min-width:220px; flex:1;">
             <strong style="font-size:14px; color:#2b1521;">${escapeHtml(r.clientName || 'Clienta')} · ${escapeHtml(r.requestFolio || r.id)}</strong>
-            <span style="font-size:12px; color:#614b57;">📱 ${escapeHtml(r.phone || '')} · 🗓️ ${escapeHtml(firstIt.date || r.scheduledDate || '')} ${escapeHtml(firstIt.time || r.scheduledTime || '')} · 👩‍🎨 ${escapeHtml(specLabel)}</span>
+            <span style="font-size:12px; color:#614b57;">📱 ${escapeHtml(r.phone || '')} · 🗓️ ${escapeHtml(firstIt.date || r.scheduledDate || '')} ${escapeHtml(firstIt.time || r.scheduledTime || '')} · 👩‍🎨 ${escapeHtml(specLabel)}${conceptTag}</span>
             <span style="font-size:12px; color:#4b3843;">Servicios: <strong>${escapeHtml(itemsTxt)}</strong> · Transfiere: <strong>${escapeHtml(formatMenuMoney(r.depositAmount || 0))}</strong> (de ${escapeHtml(formatMenuMoney(r.totalSale || 0))})</span>
             ${isConfirmed
               ? `<span style="font-size:11.5px; color:#15803d; font-weight:700;">✅ Transferencia validada${r.validatedByName ? ` por ${escapeHtml(r.validatedByName)}` : ''} · Apartada en calendario (${r.apartadoFolio ? `APT-${String(r.apartadoFolio).padStart(4, '0')}` : 'Confirmada'})</span>`
               : (isPending
-                  ? '<span style="font-size:11.5px; color:#b45309; font-weight:700;">⏳ Esperando confirmar llegada de transferencia</span>'
-                  : '<span style="font-size:11.5px; color:#b91c1c; font-weight:700;">❌ Transferencia no recibida / rechazada</span>')}
+                  ? '<span style="font-size:11.5px; color:#b45309; font-weight:700;">⏳ Esperando confirmar llegada de transferencia (límite 30 min)</span>'
+                  : (isCancelledOrExpired
+                      ? `<span style="font-size:11.5px; color:#b91c1c; font-weight:700;">🚫 ${r.status === 'cancelled_expired' ? 'Cancelada automáticamente (expiraron 30 min)' : 'Cancelada por la clienta'}</span>`
+                      : '<span style="font-size:11.5px; color:#b91c1c; font-weight:700;">❌ Transferencia no recibida / rechazada</span>'))}
           </div>
           ${isPending ? `
             <div style="display:flex; gap:6px; flex-wrap:wrap;">

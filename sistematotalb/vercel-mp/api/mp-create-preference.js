@@ -42,6 +42,8 @@ module.exports = async (req, res) => {
   const clientPhone = String(body.clientPhone || '').replace(/\D/g, '').slice(-10);
   const rawBackUrl = String(body.backUrl || body.returnUrl || 'https://totalbeautysalon.com.mx/sistematotalb/appclientes/index.html').trim();
   const cleanBackUrl = rawBackUrl.split('?')[0].split('#')[0];
+  const rawExpiresAt = body.expiresAt ? new Date(body.expiresAt) : null;
+  const hasValidExpiry = rawExpiresAt && !Number.isNaN(rawExpiresAt.getTime()) && rawExpiresAt.getTime() > Date.now();
 
   if (!draftId) {
     sendJson(res, 400, { ok: false, error: 'Falta draftId.' });
@@ -78,6 +80,7 @@ module.exports = async (req, res) => {
     },
     auto_return: 'approved',
     statement_descriptor: 'TOTAL BEAUTY',
+    ...(hasValidExpiry ? { expires: true, expiration_date_from: new Date().toISOString(), expiration_date_to: rawExpiresAt.toISOString() } : {}),
     metadata: {
       draftId,
       clientPhone,
