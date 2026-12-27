@@ -692,6 +692,10 @@
           currentStateImageAt: String((item && item.currentStateImageAt) || apt.currentStateImageAt || ''),
           referenceImage: String((item && item.referenceImage) || apt.referenceImage || ''),
           referenceImageAt: String((item && item.referenceImageAt) || apt.referenceImageAt || ''),
+          beforePhotoDataUrl: String((item && item.beforePhotoDataUrl) || apt.beforePhotoDataUrl || ''),
+          beforePhotoAt: String((item && item.beforePhotoAt) || apt.beforePhotoAt || ''),
+          afterPhotoDataUrl: String((item && item.afterPhotoDataUrl) || apt.afterPhotoDataUrl || ''),
+          afterPhotoAt: String((item && item.afterPhotoAt) || apt.afterPhotoAt || ''),
           rawRecord: apt,
         });
       });
@@ -733,6 +737,10 @@
         currentStateImageAt: String(ret.currentStateImageAt || ''),
         referenceImage: String(ret.referenceImage || ''),
         referenceImageAt: String(ret.referenceImageAt || ''),
+        beforePhotoDataUrl: String(ret.beforePhotoDataUrl || ''),
+        beforePhotoAt: String(ret.beforePhotoAt || ''),
+        afterPhotoDataUrl: String(ret.afterPhotoDataUrl || ''),
+        afterPhotoAt: String(ret.afterPhotoAt || ''),
         rawRecord: ret,
       });
     });
@@ -769,6 +777,10 @@
         currentStateImageAt: String(ev.currentStateImageAt || ''),
         referenceImage: String(ev.referenceImage || ''),
         referenceImageAt: String(ev.referenceImageAt || ''),
+        beforePhotoDataUrl: String(ev.beforePhotoDataUrl || ''),
+        beforePhotoAt: String(ev.beforePhotoAt || ''),
+        afterPhotoDataUrl: String(ev.afterPhotoDataUrl || ''),
+        afterPhotoAt: String(ev.afterPhotoAt || ''),
         rawRecord: ev,
       });
     });
@@ -1057,6 +1069,12 @@
                      <strong>🖼️ Imagen de Referencia</strong>
                      <span>Toca para ver en grande o en pantalla completa</span>
                    </div>
+                 </div>`
+              : ''}
+            ${e.beforePhotoDataUrl || e.afterPhotoDataUrl
+              ? `<div style="display:flex; gap:8px; flex-wrap:wrap; margin-top:6px;">
+                   ${e.beforePhotoDataUrl ? `<span style="display:inline-flex; align-items:center; gap:5px; padding:4px 9px; border-radius:999px; background:#eff6ff; border:1px solid #bfdbfe; color:#1d4ed8; font-size:11px; font-weight:700;">📸 Antes guardado</span>` : ''}
+                   ${e.afterPhotoDataUrl ? `<span style="display:inline-flex; align-items:center; gap:5px; padding:4px 9px; border-radius:999px; background:#f0fdf4; border:1px solid #bbf7d0; color:#15803d; font-size:11px; font-weight:700;">✨ Después guardado</span>` : ''}
                  </div>`
               : ''}
           </div>
@@ -2116,7 +2134,7 @@
     );
   }
 
-  async function updateServiceLifecycle(uid, stage) {
+  async function updateServiceLifecycle(uid, stage, extra = {}) {
     const entry = buildUnifiedEntries().find((e) => e.uid === uid);
     if (!entry || entry.status === 'cancelled') return;
     if (!entry.arrived) {
@@ -2124,9 +2142,22 @@
       return;
     }
     const nowIso = new Date().toISOString();
+    const beforePhoto = extra && extra.beforePhotoDataUrl ? String(extra.beforePhotoDataUrl) : '';
+    const afterPhoto = extra && extra.afterPhotoDataUrl ? String(extra.afterPhotoDataUrl) : '';
     const patch = stage === 'start'
-      ? { serviceStarted: true, serviceStartedAt: nowIso, updatedAt: nowIso }
-      : { serviceStarted: true, serviceFinished: true, serviceFinishedAt: nowIso, updatedAt: nowIso };
+      ? {
+          serviceStarted: true,
+          serviceStartedAt: nowIso,
+          updatedAt: nowIso,
+          ...(beforePhoto ? { beforePhotoDataUrl: beforePhoto, beforePhotoAt: nowIso } : {}),
+        }
+      : {
+          serviceStarted: true,
+          serviceFinished: true,
+          serviceFinishedAt: nowIso,
+          updatedAt: nowIso,
+          ...(afterPhoto ? { afterPhotoDataUrl: afterPhoto, afterPhotoAt: nowIso } : {}),
+        };
 
     const markLocalGuard = (colKey) => {
       try { localStorage.setItem(`tb_local_write_ts:${colKey}`, String(Date.now())); } catch { /* ignore */ }
@@ -2135,7 +2166,19 @@
     if (entry.kind === 'apartado') {
       const idx = state.apartados.findIndex((a) => String(a.id) === String(entry.sourceId));
       if (idx !== -1) {
-        const apt = { ...state.apartados[idx], ...patch };
+        const prevApt = state.apartados[idx];
+        const nextItems = Array.isArray(prevApt.items) ? prevApt.items.map((it) => ({ ...it })) : [];
+        if (nextItems[entry.itemIndex]) {
+          if (beforePhoto) {
+            nextItems[entry.itemIndex].beforePhotoDataUrl = beforePhoto;
+            nextItems[entry.itemIndex].beforePhotoAt = nowIso;
+          }
+          if (afterPhoto) {
+            nextItems[entry.itemIndex].afterPhotoDataUrl = afterPhoto;
+            nextItems[entry.itemIndex].afterPhotoAt = nowIso;
+          }
+        }
+        const apt = { ...prevApt, ...patch, items: nextItems };
         state.apartados[idx] = apt;
         markLocalGuard(STORAGE_KEYS.apartados);
         saveCollectionLocal(STORAGE_KEYS.apartados, state.apartados);
@@ -2162,15 +2205,149 @@
     }
 
     renderAll();
-    showToast(stage === 'start' ? '▶ Servicio iniciado.' : '✔ Servicio finalizado.');
+    showToast(stage === 'start' ? '▶ Servicio iniciado con foto del antes.' : '✔ Servicio finalizado con foto del después.');
   }
 
-  function startServiceEntry(uid) {
-    return updateServiceLifecycle(uid, 'start');
+  function compressServicePhotoFile(file) {
+    return new Promise((resolve, reject) => {
+      if (!file) {
+        reject(new Error('Sin archivo'));
+        return;
+      }
+      const reader = new FileReader();
+      reader.onload = () => {
+        const rawUrl = String(reader.result || '');
+        if (typeof Image === 'undefined') {
+          resolve(rawUrl);
+          return;
+        }
+        const img = new Image();
+        img.onload = () => {
+          const maxSide = 900;
+          let w = img.naturalWidth || img.width || 600;
+          let h = img.naturalHeight || img.height || 600;
+          if (w > maxSide || h > maxSide) {
+            if (w >= h) {
+              h = Math.round((h * maxSide) / w);
+              w = maxSide;
+            } else {
+              w = Math.round((w * maxSide) / h);
+              h = maxSide;
+            }
+          }
+          const canvas = document.createElement('canvas');
+          canvas.width = w;
+          canvas.height = h;
+          const ctx = canvas.getContext && canvas.getContext('2d');
+          if (ctx) {
+            ctx.drawImage(img, 0, 0, w, h);
+            resolve(canvas.toDataURL('image/jpeg', 0.74));
+          } else {
+            resolve(rawUrl);
+          }
+        };
+        img.onerror = () => resolve(rawUrl);
+        img.src = rawUrl;
+      };
+      reader.onerror = () => reject(new Error('No se pudo leer la imagen'));
+      reader.readAsDataURL(file);
+    });
   }
 
-  function finishServiceEntry(uid) {
-    return updateServiceLifecycle(uid, 'finish');
+  function ensureServicePhotoModal() {
+    let modal = document.getElementById('modal-service-photo');
+    if (modal || typeof document === 'undefined' || !document.body) return modal;
+    modal = document.createElement('div');
+    modal.className = 'cal-modal-backdrop';
+    modal.id = 'modal-service-photo';
+    modal.setAttribute('role', 'dialog');
+    modal.setAttribute('aria-modal', 'true');
+    modal.innerHTML = `
+      <div class="cal-modal-card" style="max-width:460px;">
+        <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:10px; margin-bottom:10px;">
+          <div>
+            <h3 id="srv-photo-title" style="margin:0; font-size:18px;">📸 Foto del Servicio</h3>
+            <p id="srv-photo-subtitle" style="margin:2px 0 0; font-size:12px; color:var(--cal-muted);">Toma o sube la fotografía para continuar</p>
+          </div>
+          <button type="button" class="cal-btn" id="btn-srv-photo-close" style="height:34px; padding:0 12px;">Cerrar</button>
+        </div>
+        <div id="srv-photo-preview-box" style="border:2px dashed var(--cal-border); border-radius:14px; min-height:170px; display:flex; align-items:center; justify-content:center; padding:10px; background:#fdf9fb; text-align:center; overflow:hidden; margin-bottom:12px;">
+          <span style="font-size:13px; color:var(--cal-muted);">Aún no se ha capturado fotografía</span>
+        </div>
+        <input type="file" id="srv-photo-file" accept="image/*" capture="environment" style="display:none;" />
+        <div style="display:flex; gap:8px; flex-wrap:wrap; margin-bottom:12px;">
+          <button type="button" class="cal-btn" id="btn-srv-photo-pick" style="flex:1; min-height:42px;">📸 Tomar / Subir Foto</button>
+        </div>
+        <div style="display:flex; gap:8px; justify-content:flex-end;">
+          <button type="button" class="cal-btn" id="btn-srv-photo-cancel">Cancelar</button>
+          <button type="button" class="cal-btn cal-btn-primary" id="btn-srv-photo-confirm" disabled>Confirmar</button>
+        </div>
+      </div>
+    `;
+    document.body.appendChild(modal);
+    return modal;
+  }
+
+  let activeServicePhotoState = { uid: '', stage: 'start', dataUrl: '' };
+
+  function openServicePhotoModal(uid, stage = 'start') {
+    const entry = buildUnifiedEntries().find((e) => e.uid === uid);
+    if (!entry || entry.status === 'cancelled') return;
+    if (!entry.arrived) {
+      showToast('Primero registra la entrada de la clienta.');
+      return;
+    }
+    const modal = ensureServicePhotoModal();
+    if (!modal) {
+      updateServiceLifecycle(uid, stage);
+      return;
+    }
+    const existingDataUrl = stage === 'start' ? (entry.beforePhotoDataUrl || '') : (entry.afterPhotoDataUrl || '');
+    activeServicePhotoState = { uid, stage, dataUrl: existingDataUrl };
+
+    const titleEl = document.getElementById('srv-photo-title');
+    const subEl = document.getElementById('srv-photo-subtitle');
+    const prevEl = document.getElementById('srv-photo-preview-box');
+    const fileEl = document.getElementById('srv-photo-file');
+    const confirmBtn = document.getElementById('btn-srv-photo-confirm');
+
+    if (titleEl) {
+      titleEl.textContent = stage === 'start' ? '📸 Foto del Antes (Iniciar Servicio)' : '✨ Foto del Después (Finalizar Servicio)';
+    }
+    if (subEl) {
+      subEl.textContent = `${entry.client || 'Clienta'} · ${entry.serviceTitle || 'Servicio'}`;
+    }
+    if (fileEl) fileEl.value = '';
+    if (prevEl) {
+      prevEl.innerHTML = existingDataUrl
+        ? `<img src="${escapeHtml(existingDataUrl)}" alt="Foto" style="max-width:100%; max-height:240px; border-radius:10px; object-fit:contain;" />`
+        : `<span style="font-size:13px; color:var(--cal-muted);">${stage === 'start' ? 'Toma o sube la foto del ANTES de comenzar' : 'Toma o sube la foto del DESPUÉS del resultado final'}</span>`;
+    }
+    if (confirmBtn) {
+      confirmBtn.textContent = stage === 'start' ? '▶ Guardar Foto e Iniciar' : '✔ Guardar Foto y Finalizar';
+      confirmBtn.disabled = !existingDataUrl;
+    }
+    modal.classList.add('open');
+  }
+
+  function setServicePhotoDataUrl(dataUrl) {
+    activeServicePhotoState.dataUrl = String(dataUrl || '');
+    const prevEl = document.getElementById('srv-photo-preview-box');
+    const confirmBtn = document.getElementById('btn-srv-photo-confirm');
+    if (prevEl) {
+      prevEl.innerHTML = activeServicePhotoState.dataUrl
+        ? `<img src="${escapeHtml(activeServicePhotoState.dataUrl)}" alt="Foto capturada" style="max-width:100%; max-height:240px; border-radius:10px; object-fit:contain;" />`
+        : `<span style="font-size:13px; color:var(--cal-muted);">Aún no se ha capturado fotografía</span>`;
+    }
+    if (confirmBtn) confirmBtn.disabled = !activeServicePhotoState.dataUrl;
+  }
+
+  function startServiceEntry(uid, extra = {}) {
+    return updateServiceLifecycle(uid, 'start', extra);
+  }
+
+  function finishServiceEntry(uid, extra = {}) {
+    return updateServiceLifecycle(uid, 'finish', extra);
   }
 
   function openRescheduleModal(uid, options = {}) {
@@ -3766,13 +3943,13 @@
 
       const startSrvBtn = e.target.closest('[data-start-service-uid]');
       if (startSrvBtn) {
-        await startServiceEntry(startSrvBtn.dataset.startServiceUid);
+        openServicePhotoModal(startSrvBtn.dataset.startServiceUid, 'start');
         return;
       }
 
       const finishSrvBtn = e.target.closest('[data-finish-service-uid]');
       if (finishSrvBtn) {
-        await finishServiceEntry(finishSrvBtn.dataset.finishServiceUid);
+        openServicePhotoModal(finishSrvBtn.dataset.finishServiceUid, 'finish');
         return;
       }
 
@@ -3856,6 +4033,43 @@
     ['btn-arrival-close', 'btn-arrival-cancel'].forEach((id) => {
       onEl(id, 'click', () => {
         const m = document.getElementById('modal-mark-arrival');
+        if (m) m.classList.remove('open');
+      });
+    });
+
+    // Modals: Foto del Antes / Después del Servicio
+    ensureServicePhotoModal();
+    onEl('btn-srv-photo-pick', 'click', () => {
+      const f = document.getElementById('srv-photo-file');
+      if (f) f.click();
+    });
+    onEl('srv-photo-file', 'change', async (e) => {
+      const file = e.target && e.target.files && e.target.files[0];
+      if (!file) return;
+      try {
+        const compressed = await compressServicePhotoFile(file);
+        setServicePhotoDataUrl(compressed);
+      } catch {
+        showToast('No se pudo procesar la fotografía.');
+      }
+    });
+    onEl('btn-srv-photo-confirm', 'click', async () => {
+      if (!activeServicePhotoState.uid || !activeServicePhotoState.dataUrl) {
+        showToast('Primero captura la fotografía obligatoria.');
+        return;
+      }
+      const { uid, stage, dataUrl } = activeServicePhotoState;
+      const m = document.getElementById('modal-service-photo');
+      if (m) m.classList.remove('open');
+      if (stage === 'start') {
+        await startServiceEntry(uid, { beforePhotoDataUrl: dataUrl });
+      } else {
+        await finishServiceEntry(uid, { afterPhotoDataUrl: dataUrl });
+      }
+    });
+    ['btn-srv-photo-close', 'btn-srv-photo-cancel'].forEach((id) => {
+      onEl(id, 'click', () => {
+        const m = document.getElementById('modal-service-photo');
         if (m) m.classList.remove('open');
       });
     });
@@ -4079,6 +4293,8 @@
       confirmCancelCita,
       openRescheduleModal,
       openRefImageModal,
+      openServicePhotoModal,
+      setServicePhotoDataUrl,
       openNewEventChoiceModal,
       openNewEventModal,
       getAvailableStartSlotsForSpecialist,

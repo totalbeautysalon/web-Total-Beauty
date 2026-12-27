@@ -83,6 +83,94 @@
       <!-- Aviso semanal de Caja de Apartados (cancelaciones para gastos de Productos, solo Admin/Gerente) -->
       <section id="menu-weekly-apt-transfer-alert" aria-live="polite" style="display:none; margin-bottom:10px; flex-direction:column; gap:10px;"></section>
 
+      <!-- Verificación de Cuentas App Beneficios VIP con INE (solo Admin/Gerente) -->
+      <section class="module-card" id="card-verify-vip-accounts" aria-label="Verificar Cuentas VIP con INE" hidden style="display:none; margin-bottom:12px; padding:18px 20px;">
+        <div class="retoques-card-header" style="margin-bottom:12px;">
+          <div class="retoques-card-title-group">
+            <div class="module-icon">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <rect width="20" height="14" x="2" y="5" rx="2" />
+                <circle cx="8" cy="12" r="2" />
+                <path d="M14 10h4" />
+                <path d="M14 14h4" />
+              </svg>
+            </div>
+            <div>
+              <div class="retoques-title-row">
+                <h2>Verificar Cuentas VIP (INE)</h2>
+                <span class="badge badge-neutral tabular" id="menu-verify-vip-badge">0 pendientes</span>
+              </div>
+              <p>Valida presencialmente el INE de la clienta para activar su cuenta como verificada (Solo Administrador o Gerente).</p>
+            </div>
+          </div>
+          <button type="button" class="btn btn-outline btn-sm" id="btn-menu-verify-vip-refresh">🔄 Actualizar</button>
+        </div>
+        <div style="margin-bottom:12px;">
+          <input type="search" class="cal-input" id="menu-verify-vip-search" placeholder="Buscar por nombre, WhatsApp o CURP/RFC..." autocomplete="off" style="width:100%;" />
+        </div>
+        <div id="menu-verify-vip-list" style="display:flex; flex-direction:column; gap:10px;"></div>
+      </section>
+
+      <!-- Validación de Transferencias App Clientas & Configuración de Pagos Online -->
+      <section class="module-card" id="card-client-transfer-validation" aria-label="Validar Transferencias de Citas App Clientas" style="margin-bottom:12px; padding:18px 20px;">
+        <div class="retoques-card-header" style="margin-bottom:12px;">
+          <div class="retoques-card-title-group">
+            <div class="module-icon">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <rect width="20" height="14" x="2" y="5" rx="2" />
+                <line x1="2" y1="10" x2="22" y2="10" />
+              </svg>
+            </div>
+            <div>
+              <div class="retoques-title-row">
+                <h2>Validar Transferencias (Citas Online)</h2>
+                <span class="badge badge-neutral tabular" id="menu-transfer-pending-badge">0 pendientes</span>
+              </div>
+              <p>Confirma si llegó la transferencia de la clienta para apartar su día y hora en el Calendario Total Beauty.</p>
+            </div>
+          </div>
+          <div style="display:flex; gap:6px; flex-wrap:wrap;">
+            <button type="button" class="btn btn-outline btn-sm" id="btn-menu-transfer-refresh">🔄 Actualizar</button>
+            <button type="button" class="btn btn-outline btn-sm" id="btn-menu-pay-config-toggle" hidden style="display:none;">⚙️ Configurar Banco / Mercado Pago</button>
+          </div>
+        </div>
+
+        <div id="menu-client-pay-config-panel" hidden style="display:none; margin-bottom:14px; padding:14px 16px; border-radius:14px; background:#fdf8fb; border:1px solid #e7d5e0;">
+          <strong style="display:block; font-size:13.5px; color:#5a1237; margin-bottom:10px;">⚙️ Configuración de Transferencia y Mercado Pago (Vercel)</strong>
+          <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(210px, 1fr)); gap:10px; margin-bottom:10px;">
+            <div>
+              <label for="cfg-pay-bank" style="display:block; font-size:11.5px; font-weight:700; margin-bottom:4px;">Banco</label>
+              <input type="text" class="cal-input" id="cfg-pay-bank" placeholder="Ej. Santander / BBVA" />
+            </div>
+            <div>
+              <label for="cfg-pay-beneficiary" style="display:block; font-size:11.5px; font-weight:700; margin-bottom:4px;">Beneficiario</label>
+              <input type="text" class="cal-input" id="cfg-pay-beneficiary" placeholder="Nombre del titular" />
+            </div>
+            <div>
+              <label for="cfg-pay-clabe" style="display:block; font-size:11.5px; font-weight:700; margin-bottom:4px;">CLABE / Tarjeta / Cuenta</label>
+              <input type="text" class="cal-input tabular" id="cfg-pay-clabe" placeholder="18 dígitos CLABE o 16 de tarjeta" />
+            </div>
+            <div>
+              <label for="cfg-pay-whatsapp" style="display:block; font-size:11.5px; font-weight:700; margin-bottom:4px;">WhatsApp Comprobantes</label>
+              <input type="tel" class="cal-input tabular" id="cfg-pay-whatsapp" placeholder="5650560824" />
+            </div>
+            <div style="grid-column:1 / -1;">
+              <label for="cfg-pay-mp-url" style="display:block; font-size:11.5px; font-weight:700; margin-bottom:4px;">URL de API Vercel (Mercado Pago)</label>
+              <input type="url" class="cal-input" id="cfg-pay-mp-url" placeholder="https://tu-proyecto.vercel.app" />
+            </div>
+          </div>
+          <label style="display:flex; align-items:center; gap:8px; font-size:12.5px; font-weight:700; margin-bottom:10px; cursor:pointer;">
+            <input type="checkbox" id="cfg-pay-mp-enabled" checked style="width:16px; height:16px;" />
+            Habilitar pago automático con tarjeta (Mercado Pago) en la App de Clientas
+          </label>
+          <div style="display:flex; justify-content:flex-end;">
+            <button type="button" class="btn btn-primary btn-sm" id="btn-menu-save-pay-config">💾 Guardar Configuración</button>
+          </div>
+        </div>
+
+        <div id="menu-transfer-requests-list" style="display:flex; flex-direction:column; gap:10px;"></div>
+      </section>
+
       <!-- 2. Banner Clientas que les toca retoque -->
       <section class="module-card retoques-menu-card" id="card-retoques" aria-label="Clientas próximas a retoque">
         <a href="retoque.html" style="text-decoration: none;"><div class="retoques-card-header">

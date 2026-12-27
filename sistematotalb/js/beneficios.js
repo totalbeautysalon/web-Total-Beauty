@@ -13,6 +13,7 @@
   const SIN_DATOS = 'Sin Datos';
 
   let welcomeHideTimer = null;
+  let curpDebounceTimer = null;
 
   const MILESTONES = [
     { visits: 10, title: '10 Visitas', reward: 'Laminado de cejas GRATIS' },
@@ -20,6 +21,18 @@
     { visits: 28, title: '28 Visitas', reward: '80% OFF en Lifting de pestañas' },
     { visits: 35, title: '35 Visitas', reward: '80% OFF en Uñas acrílicas' },
   ];
+
+  const BOOKING_REQUESTS_COLLECTION = 'tb_client_booking_requests';
+  const BOOKING_CONFIG_META_KEY = 'tb_client_booking_config';
+  const MP_PENDING_DRAFT_KEY = 'tb_client_mp_pending_draft_v1';
+  const DEFAULT_BOOKING_PAY_CONFIG = {
+    bankName: 'Santander',
+    bankBeneficiary: 'Total Beauty Salon',
+    bankClabe: '',
+    whatsappNumber: '5650560824',
+    mpApiBaseUrl: '',
+    mpEnabled: true,
+  };
 
   const state = {
     isMobile: false,
@@ -32,6 +45,24 @@
     apartados: [],
     manualVisits: [],
     coupons: [],
+    services: [],
+    users: [],
+    bookingRequests: [],
+    bookingConfig: { ...DEFAULT_BOOKING_PAY_CONFIG },
+    booking: {
+      step: 1,
+      selectedServiceIds: [],
+      items: [],
+      specialistId: '',
+      date: '',
+      time: '',
+      depositPreset: 'min50',
+      depositAmount: 50,
+      paymentMethod: 'Mercado Pago',
+      lastResult: null,
+    },
+    visitTicketsById: new Map(),
+    visitPhotosByKey: new Map(),
   };
 
   function isIosDevice() {
@@ -97,6 +128,11 @@
       .replaceAll("'", '&#39;');
   }
 
+  function formatMoney(n) {
+    const num = Number(n || 0);
+    return `$${(Number.isFinite(num) ? num : 0).toLocaleString('es-MX', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+  }
+
   function formatClientFullName(raw, options = {}) {
     const keepTrailingSpace = Boolean(options.keepTrailingSpace);
     const collapsed = String(raw || '').replace(/\s+/g, ' ');
@@ -118,6 +154,93 @@
     if (!digits) return '';
     if (digits.length >= 10) return digits.slice(-10);
     return digits.length >= 7 ? digits : '';
+  }
+
+  function parseBirthDateFromCurpOrRfc(raw) {
+    const clean = String(raw || '').toUpperCase().replace(/[^A-Z0-9Ñ&]/g, '').trim();
+    if (!clean) {
+      return { valid: false, reason: 'Ingresa tu CURP (18 caracteres) o RFC (10 a 13 caracteres).' };
+    }
+
+    let type = '';
+    let yy = 0;
+    let mm = 0;
+    let dd = 0;
+    let centuryChar = '';
+
+    const curpMatch = /^[A-ZÑ&]{4}(\d{2})(\d{2})(\d{2})[HMX][A-Z]{2}[A-Z0-9]{3}([0-9A-J])\d$/.exec(clean);
+    if (clean.length === 18 && curpMatch) {
+      type = 'CURP';
+      yy = Number(curpMatch[1]);
+      mm = Number(curpMatch[2]);
+      dd = Number(curpMatch[3]);
+      centuryChar = curpMatch[4];
+    } else {
+      const rfcMatch = /^[A-ZÑ&]{4}(\d{2})(\d{2})(\d{2})([A-Z0-9]{3})?$/.exec(clean);
+      if ((clean.length === 10 || clean.length === 13) && rfcMatch) {
+        type = 'RFC';
+        yy = Number(rfcMatch[1]);
+        mm = Number(rfcMatch[2]);
+        dd = Number(rfcMatch[3]);
+      } else {
+        return { valid: false, reason: 'CURP o RFC no válido. Verifica que incluya tu fecha (AAMMDD).' };
+      }
+    }
+
+    if (mm < 1 || mm > 12 || dd < 1 || dd > 31) {
+      return { valid: false, reason: 'La fecha dentro de tu CURP/RFC no es válida.' };
+    }
+
+    const currentYear = new Date().getFullYear();
+    let fullYear;
+    if (type === 'CURP') {
+      fullYear = /\d/.test(centuryChar) ? 1900 + yy : 2000 + yy;
+    } else {
+      fullYear = (2000 + yy) <= (currentYear - 5) ? (2000 + yy) : (1900 + yy);
+    }
+
+    const dt = new Date(fullYear, mm - 1, dd, 12, 0, 0, 0);
+    if (dt.getFullYear() !== fullYear || dt.getMonth() !== (mm - 1) || dt.getDate() !== dd) {
+      return { valid: false, reason: 'El día o mes detectado en tu CURP/RFC no existe en el calendario.' };
+    }
+    if (dt.getTime() > Date.now()) {
+      return { valid: false, reason: 'La fecha detectada no puede ser futura.' };
+    }
+
+    const birthday = `${String(fullYear).padStart(4, '0')}-${String(mm).padStart(2, '0')}-${String(dd).padStart(2, '0')}`;
+    const formattedDate = formatReadableDate(birthday) || birthday;
+    return { valid: true, type, code: clean, birthday, formattedDate };
+  }
+
+  function getBirthdayCouponCountdown(birthdayStr, nowDate = new Date()) {
+    const clean = String(birthdayStr || '').trim();
+    const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(clean);
+    if (!match) {
+      return { hasBirthday: false, availableNow: false, isBirthdayToday: false, daysToCoupon: null, daysToBday: null, birthdayYear: null, nextBirthdayDateKey: '' };
+    }
+    const bMonth = Number(match[2]);
+    const bDay = Number(match[3]);
+    const todayStart = new Date(nowDate.getFullYear(), nowDate.getMonth(), nowDate.getDate(), 0, 0, 0, 0);
+
+    const resolveYearBday = (yr) => {
+      const candidate = new Date(yr, bMonth - 1, bDay, 0, 0, 0, 0);
+      if (bMonth === 2 && bDay === 29 && candidate.getMonth() !== 1) {
+        return new Date(yr, 1, 28, 0, 0, 0, 0);
+      }
+      return candidate;
+    };
+
+    let nextBday = resolveYearBday(todayStart.getFullYear());
+    if (nextBday.getTime() < todayStart.getTime()) {
+      nextBday = resolveYearBday(todayStart.getFullYear() + 1);
+    }
+    const daysToBday = Math.round((nextBday.getTime() - todayStart.getTime()) / 86400000);
+    const availableNow = daysToBday <= 3;
+    const isBirthdayToday = daysToBday === 0;
+    const daysToCoupon = Math.max(0, daysToBday - 3);
+    const birthdayYear = nextBday.getFullYear();
+    const nextBirthdayDateKey = `${birthdayYear}-${String(nextBday.getMonth() + 1).padStart(2, '0')}-${String(nextBday.getDate()).padStart(2, '0')}`;
+    return { hasBirthday: true, availableNow, isBirthdayToday, daysToCoupon, daysToBday, birthdayYear, nextBirthdayDateKey, nextBdayDate: nextBday };
   }
 
   function hashCredential(str) {
@@ -345,7 +468,7 @@
   async function pushCrmViaRest(record) {
     const cfg = typeof window !== 'undefined' ? window.TB_FIREBASE_CONFIG : null;
     if (!cfg || !cfg.projectId || typeof fetch !== 'function') {
-      return { ok: false, errorMessage: 'Configuración de Firebase o fetch no disponible.' };
+      return { ok: false, errorMessage: 'Configuración de conexión no disponible.' };
     }
     try {
       const url = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(cfg.projectId)}/databases/(default)/documents/kubo_collections/${encodeURIComponent(CRM_COLLECTION)}/items/${encodeURIComponent(String(record.id))}`;
@@ -367,7 +490,7 @@
         null
       );
       if (!res) {
-        return { ok: false, errorMessage: 'Tiempo de espera agotado al conectar con Firestore (REST).' };
+        return { ok: false, errorMessage: 'Tiempo de espera agotado al conectar con el servidor.' };
       }
       if (!res.ok) {
         let errTxt = `HTTP ${res.status}`;
@@ -420,7 +543,7 @@
     return [...map.values()];
   }
 
-  async function pullCollection(key, timeoutMs = 2500) {
+  async function pullCollection(key, timeoutMs = 3000) {
     const localArr = loadJsonArray(key);
     const db = initFirebase();
     if (db) {
@@ -487,11 +610,11 @@
             if (typeof console !== 'undefined' && console.error) {
               console.error('[Beneficios VIP] Firestore SDK write error:', err);
             }
-            return { ok: false, errorMessage: (err && (err.message || err.code)) || 'Error de Firestore SDK' };
+            return { ok: false, errorMessage: (err && (err.message || err.code)) || 'Error de conexión SDK' };
           }
         })(),
         4500,
-        { ok: false, errorMessage: 'Tiempo de espera agotado con Firestore SDK.' }
+        { ok: false, errorMessage: 'Tiempo de espera agotado.' }
       );
       if (sdkRes && sdkRes.ok) {
         saveCrmRecordLocally(record);
@@ -499,7 +622,7 @@
       }
       sdkErrMsg = (sdkRes && sdkRes.errorMessage) || '';
     } else {
-      sdkErrMsg = 'Firebase SDK no inicializado.';
+      sdkErrMsg = 'Conexión no inicializada.';
     }
 
     const restRes = await pushCrmViaRest(record);
@@ -511,19 +634,280 @@
     return { ok: false, errorMessage: combinedErr };
   }
 
+  function formatLocalDateKey(d) {
+    const dt = d instanceof Date ? d : new Date();
+    return `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}-${String(dt.getDate()).padStart(2, '0')}`;
+  }
+
+  function generateBirthdayCouponCode(bdayYear, phoneNorm) {
+    const seed = `${bdayYear}:${phoneNorm}:cumple`;
+    const hash = hashCredential(seed).replace(/[^A-Za-z0-9]/g, '').toUpperCase();
+    const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+    let code = 'BD';
+    for (let i = 0; i < 4; i += 1) {
+      const hex = parseInt(hash.slice(i * 2, i * 2 + 2) || '1F', 16);
+      code += chars[hex % chars.length];
+    }
+    return code;
+  }
+
+  async function pushCouponToFirebase(coupon) {
+    const list = loadJsonArray('tb_pv_coupons');
+    const idx = list.findIndex((c) => c && (c.id === coupon.id || String(c.code || '').toUpperCase() === String(coupon.code || '').toUpperCase()));
+    if (idx !== -1) list[idx] = coupon;
+    else list.unshift(coupon);
+    saveJsonArray('tb_pv_coupons', list);
+
+    const stateIdx = state.coupons.findIndex((c) => c && (c.id === coupon.id || String(c.code || '').toUpperCase() === String(coupon.code || '').toUpperCase()));
+    if (stateIdx !== -1) state.coupons[stateIdx] = coupon;
+    else state.coupons.unshift(coupon);
+
+    const db = initFirebase();
+    if (db) {
+      const sdkOk = await withTimeout(
+        (async () => {
+          try {
+            const serverTs = firebase.firestore && firebase.firestore.FieldValue
+              ? firebase.firestore.FieldValue.serverTimestamp()
+              : new Date().toISOString();
+            await db.collection('kubo_collections').doc('tb_pv_coupons').collection('items').doc(String(coupon.id)).set({
+              payload: coupon,
+              orderIndex: 0,
+              updatedBy: 'beneficios_app',
+              updatedAt: serverTs,
+            });
+            return true;
+          } catch {
+            return false;
+          }
+        })(),
+        4000,
+        false
+      );
+      if (sdkOk) return true;
+    }
+
+    const cfg = typeof window !== 'undefined' ? window.TB_FIREBASE_CONFIG : null;
+    if (!cfg || !cfg.projectId || typeof fetch !== 'function') return false;
+    try {
+      const url = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(cfg.projectId)}/databases/(default)/documents/kubo_collections/tb_pv_coupons/items/${encodeURIComponent(String(coupon.id))}`;
+      const res = await withTimeout(
+        fetch(url, {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            fields: {
+              payload: toFirestoreValue(coupon),
+              orderIndex: { integerValue: '0' },
+              updatedBy: { stringValue: 'beneficios_app' },
+              updatedAt: { timestampValue: new Date().toISOString() },
+            },
+          }),
+        }),
+        4000,
+        null
+      );
+      return Boolean(res && res.ok);
+    } catch {
+      return false;
+    }
+  }
+
+  async function ensureBirthdayCouponForClient(client, nowDate = new Date()) {
+    if (!client || !client.phoneNormalized || !client.birthday) return null;
+    const cd = getBirthdayCouponCountdown(client.birthday, nowDate);
+    if (!cd.hasBirthday || !cd.availableNow || !cd.birthdayYear) return null;
+
+    const phoneNorm = normalizePhoneKey(client.phoneNormalized || client.phone);
+    if (!phoneNorm) return null;
+
+    const mergedPool = [...state.coupons, ...loadJsonArray('tb_pv_coupons')];
+    const existing = mergedPool.find((c) => {
+      if (!c) return false;
+      const cPhone = normalizePhoneKey(c.clientPhone || c.phoneNormalized);
+      if (cPhone !== phoneNorm) return false;
+      return c.couponType === 'cumpleanos_vip' && Number(c.birthdayYear) === cd.birthdayYear;
+    });
+    if (existing) {
+      if (!state.coupons.some((c) => c && c.id === existing.id)) {
+        state.coupons.unshift(existing);
+      }
+      return existing;
+    }
+
+    const issueDateKey = formatLocalDateKey(nowDate);
+    const expDate = new Date(cd.nextBdayDate.getTime() + 7 * 86400000);
+    const expiryDateKey = formatLocalDateKey(expDate);
+    const bdayCoupon = {
+      id: `cup_bday_${cd.birthdayYear}_${phoneNorm}`,
+      code: generateBirthdayCouponCode(cd.birthdayYear, phoneNorm),
+      couponType: 'cumpleanos_vip',
+      reasonTitle: 'Cupón de Cumpleaños VIP',
+      discountType: 'percent_all',
+      discountPercent: 15,
+      validityDays: 10,
+      reward: '15% OFF en cualquier servicio · Regalo de Cumpleaños VIP',
+      shortTitle: 'Regalo de Cumpleaños (15% OFF)',
+      clientName: client.fullName || '',
+      clientPhone: phoneNorm,
+      phoneNormalized: phoneNorm,
+      birthdayYear: cd.birthdayYear,
+      issueDateKey,
+      createdDateKey: issueDateKey,
+      expiryDateKey,
+      createdAt: new Date(nowDate.getTime()).toISOString(),
+      createdBy: 'Total Beauty VIP',
+      used: false,
+      usedAt: null,
+      usedDateKey: null,
+      usedByName: null,
+    };
+
+    await pushCouponToFirebase(bdayCoupon);
+    return bdayCoupon;
+  }
+
+  async function pullScalarMeta(metaKey, fallbackObj = null, timeoutMs = 3000) {
+    let localParsed = null;
+    try {
+      const raw = localStorage.getItem(metaKey);
+      if (raw) localParsed = JSON.parse(raw);
+    } catch {
+      localParsed = null;
+    }
+
+    const db = initFirebase();
+    if (db) {
+      const sdkPayload = await withTimeout(
+        (async () => {
+          try {
+            const snap = await db.collection('kubo_meta').doc(metaKey).get();
+            const data = snap && snap.exists && typeof snap.data === 'function' ? snap.data() : null;
+            return data && data.payload && typeof data.payload === 'object' ? data.payload : null;
+          } catch {
+            return null;
+          }
+        })(),
+        timeoutMs,
+        null
+      );
+      if (sdkPayload) {
+        const merged = fallbackObj ? { ...fallbackObj, ...sdkPayload } : sdkPayload;
+        try { localStorage.setItem(metaKey, JSON.stringify(merged)); } catch { /* ignore */ }
+        return merged;
+      }
+    }
+
+    const cfg = typeof window !== 'undefined' ? window.TB_FIREBASE_CONFIG : null;
+    if (cfg && cfg.projectId && typeof fetch === 'function') {
+      try {
+        const url = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(cfg.projectId)}/databases/(default)/documents/kubo_meta/${encodeURIComponent(metaKey)}`;
+        const res = await withTimeout(fetch(url), timeoutMs, null);
+        if (res && res.ok) {
+          const json = await res.json();
+          const payload = fromFirestoreValue(json && json.fields && json.fields.payload);
+          if (payload && typeof payload === 'object') {
+            const merged = fallbackObj ? { ...fallbackObj, ...payload } : payload;
+            try { localStorage.setItem(metaKey, JSON.stringify(merged)); } catch { /* ignore */ }
+            return merged;
+          }
+        }
+      } catch { /* ignore */ }
+    }
+
+    return fallbackObj ? { ...fallbackObj, ...(localParsed && typeof localParsed === 'object' ? localParsed : {}) } : localParsed;
+  }
+
+  async function pushArrayDocToFirebase(collectionKey, record) {
+    if (!record || typeof record !== 'object' || !record.id) {
+      return { ok: false, errorMessage: 'Registro inválido.' };
+    }
+    const list = loadJsonArray(collectionKey);
+    const idx = list.findIndex((item) => item && String(item.id) === String(record.id));
+    if (idx !== -1) list[idx] = record;
+    else list.unshift(record);
+    saveJsonArray(collectionKey, list);
+
+    if (collectionKey === 'tb_pv_apartados') state.apartados = list;
+    if (collectionKey === BOOKING_REQUESTS_COLLECTION) state.bookingRequests = list;
+
+    let sdkErrMsg = '';
+    const db = initFirebase();
+    if (db) {
+      const sdkRes = await withTimeout(
+        (async () => {
+          try {
+            const serverTs = firebase.firestore && firebase.firestore.FieldValue
+              ? firebase.firestore.FieldValue.serverTimestamp()
+              : new Date().toISOString();
+            await db.collection('kubo_collections').doc(collectionKey).collection('items').doc(String(record.id)).set({
+              payload: record,
+              orderIndex: 0,
+              updatedBy: 'beneficios_app',
+              updatedAt: serverTs,
+            });
+            return { ok: true, source: 'sdk' };
+          } catch (err) {
+            return { ok: false, errorMessage: (err && (err.message || err.code)) || 'Error de conexión SDK' };
+          }
+        })(),
+        4500,
+        { ok: false, errorMessage: 'Tiempo de espera agotado.' }
+      );
+      if (sdkRes && sdkRes.ok) return sdkRes;
+      sdkErrMsg = (sdkRes && sdkRes.errorMessage) || '';
+    }
+
+    const cfg = typeof window !== 'undefined' ? window.TB_FIREBASE_CONFIG : null;
+    if (cfg && cfg.projectId && typeof fetch === 'function') {
+      try {
+        const url = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(cfg.projectId)}/databases/(default)/documents/kubo_collections/${encodeURIComponent(collectionKey)}/items/${encodeURIComponent(String(record.id))}`;
+        const res = await withTimeout(
+          fetch(url, {
+            method: 'PATCH',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              fields: {
+                payload: toFirestoreValue(record),
+                orderIndex: { integerValue: '0' },
+                updatedBy: { stringValue: 'beneficios_app' },
+                updatedAt: { timestampValue: new Date().toISOString() },
+              },
+            }),
+          }),
+          4500,
+          null
+        );
+        if (res && res.ok) return { ok: true, source: 'rest' };
+        return { ok: false, errorMessage: res ? `HTTP ${res.status}` : (sdkErrMsg || 'No se pudo guardar en la nube.') };
+      } catch (err) {
+        return { ok: false, errorMessage: (err && err.message) || sdkErrMsg || 'Error de red REST' };
+      }
+    }
+    return { ok: false, errorMessage: sdkErrMsg || 'Configuración de conexión no disponible.' };
+  }
+
   async function syncAllClientData() {
-    const [crm, sales, apartados, manualVisits, coupons] = await Promise.all([
+    const [crm, sales, apartados, manualVisits, coupons, services, users, bookingRequests, bookingConfig] = await Promise.all([
       pullCollection(CRM_COLLECTION),
       pullCollection('tb_pv_sales'),
       pullCollection('tb_pv_apartados'),
       pullCollection('tb_client_manual_visits'),
       pullCollection('tb_pv_coupons'),
+      pullCollection('tb_pv_services'),
+      pullCollection('tb_users'),
+      pullCollection(BOOKING_REQUESTS_COLLECTION),
+      pullScalarMeta(BOOKING_CONFIG_META_KEY, DEFAULT_BOOKING_PAY_CONFIG),
     ]);
     state.crmRecords = crm;
     state.sales = sales;
     state.apartados = apartados;
     state.manualVisits = manualVisits;
     state.coupons = coupons;
+    state.services = services;
+    state.users = users;
+    state.bookingRequests = bookingRequests;
+    state.bookingConfig = { ...DEFAULT_BOOKING_PAY_CONFIG, ...(bookingConfig && typeof bookingConfig === 'object' ? bookingConfig : {}) };
   }
 
   function findCrmRecordByPhone(phoneNorm) {
@@ -532,7 +916,7 @@
   }
 
   function formatReadableDate(dateKey) {
-    const s = String(dateKey || '').trim();
+    const s = String(dateKey || '').trim().slice(0, 10);
     if (!/^\d{4}-\d{2}-\d{2}$/.test(s)) return '';
     const d = new Date(`${s}T12:00:00`);
     if (Number.isNaN(d.getTime())) return '';
@@ -559,51 +943,260 @@
     return `${h12}:${m} ${suffix}`;
   }
 
+  function findLinkedSaleForApartado(apt) {
+    if (!apt) return null;
+    return state.sales.find((s) => {
+      if (!s) return false;
+      if (apt.saleFolio != null && s.folio != null && String(s.folio) === String(apt.saleFolio)) return true;
+      if (s.apartadoId && String(s.apartadoId) === String(apt.id)) return true;
+      return false;
+    }) || null;
+  }
+
   function getClientVisitsAndCoupons(phoneNorm) {
     const visits = [];
+    const linkedSaleKeys = new Set();
     let salonVisitsCount = 0;
 
     state.sales.forEach((s) => {
       if (!s) return;
-      if (normalizePhoneKey(s.whatsapp || s.phone || s.phoneNormalized) !== phoneNorm) return;
-      salonVisitsCount += 1;
-      const items = Array.isArray(s.items) ? s.items : [];
-      visits.push({
-        dateKey: String(s.dateKey || '').slice(0, 10) || String(s.timestamp || '').slice(0, 10),
-        time: extractTime(s.timestamp),
-        title: items.map((i) => i && i.name).filter(Boolean).join(', ') || 'Servicio en salón',
-        stylist: [...new Set(items.map((i) => i && i.performedByName).filter(Boolean))].join(', '),
-        status: 'Visita confirmada',
-        badgeClass: 'is-green',
-      });
+      if (normalizePhoneKey(s.whatsapp || s.phone || s.phoneNormalized) === phoneNorm) {
+        salonVisitsCount += 1;
+      }
     });
-
     state.manualVisits.forEach((mv) => {
       if (!mv) return;
-      if (normalizePhoneKey(mv.phoneNormalized || mv.whatsapp || mv.phone) !== phoneNorm) return;
-      salonVisitsCount += 1;
-      visits.push({
-        dateKey: String(mv.dateKey || '').slice(0, 10),
-        time: extractTime(mv.createdAt),
-        title: mv.note || 'Visita registrada en salón',
-        stylist: mv.addedByName || '',
-        status: 'Visita registrada',
-        badgeClass: 'is-green',
-      });
+      if (normalizePhoneKey(mv.phoneNormalized || mv.whatsapp || mv.phone) === phoneNorm) {
+        salonVisitsCount += 1;
+      }
     });
 
+    // 1. Citas / Apartados con todo el histórico (agendado, abonos, día de servicio, liquidación, fotos antes/después)
     state.apartados.forEach((apt) => {
       if (!apt) return;
       if (normalizePhoneKey(apt.phone || apt.whatsapp || apt.phoneNormalized) !== phoneNorm) return;
+
       const items = Array.isArray(apt.items) ? apt.items : [];
       const first = items[0] || {};
+      const linkedSale = findLinkedSaleForApartado(apt);
+      if (linkedSale) {
+        linkedSaleKeys.add(String(linkedSale.id || linkedSale.folio || ''));
+      }
+
+      const bookedDate = String(apt.createdAt || '').slice(0, 10) || String(first.date || '');
+      const bookedTime = extractTime(apt.createdAt);
+      const serviceDate = String(first.date || String(apt.createdAt || '').slice(0, 10));
+      const serviceTime = String(first.time || extractTime(apt.checkinAt || apt.createdAt));
+
+      const rawPayments = Array.isArray(apt.payments) ? apt.payments : [];
+      const payments = rawPayments.map((p) => ({
+        amount: Number((p && p.amount) || 0),
+        method: String((p && p.method) || 'Efectivo'),
+        dateKey: String((p && (p.dateKey || p.timestamp)) || '').slice(0, 10),
+        time: extractTime((p && p.timestamp) || ''),
+      }));
+
+      const totalSale = Number(apt.totalSale || items.reduce((sum, i) => sum + Number((i && i.salePrice) || 0), 0) || 0);
+      const paidTotal = Number(apt.paidTotal != null ? apt.paidTotal : (apt.deposit || 0));
+      const remaining = Number(apt.remaining != null ? apt.remaining : Math.max(0, totalSale - paidTotal));
+
+      let liquidation = null;
+      const isLiquidated = apt.status === 'liquidated' || apt.status === 'completed' || (remaining <= 0 && totalSale > 0) || Boolean(linkedSale);
+      if (isLiquidated) {
+        const liqDate = String(
+          (linkedSale && (linkedSale.dateKey || linkedSale.timestamp)) ||
+          apt.settledAt ||
+          apt.completedAt ||
+          (payments.length > 0 ? payments[payments.length - 1].dateKey : '')
+        ).slice(0, 10);
+        const liqTime = extractTime(
+          (linkedSale && linkedSale.timestamp) ||
+          apt.settledAt ||
+          apt.completedAt ||
+          ''
+        );
+        const liqAmount = linkedSale
+          ? Number(linkedSale.liquidationPaidAmount != null ? linkedSale.liquidationPaidAmount : (linkedSale.totalSale != null ? linkedSale.totalSale : paidTotal))
+          : (payments.length > 0 ? Number(payments[payments.length - 1].amount || paidTotal) : paidTotal);
+        liquidation = {
+          dateKey: liqDate,
+          time: liqTime,
+          amount: liqAmount,
+          method: (linkedSale && linkedSale.paymentMethod) || (payments.length > 0 ? payments[payments.length - 1].method : ''),
+          saleFolio: (linkedSale && linkedSale.folio) || apt.saleFolio || null,
+        };
+      }
+
+      const beforePhotoDataUrl = String(
+        apt.beforePhotoDataUrl ||
+        (items.find((i) => i && i.beforePhotoDataUrl) || {}).beforePhotoDataUrl ||
+        ''
+      );
+      const afterPhotoDataUrl = String(
+        apt.afterPhotoDataUrl ||
+        (items.find((i) => i && i.afterPhotoDataUrl) || {}).afterPhotoDataUrl ||
+        ''
+      );
+
+      let statusLabel = 'Cita agendada';
+      let badgeClass = 'is-gold';
+      if (apt.status === 'cancelled' || apt.status === 'canceled') {
+        statusLabel = 'Cancelada';
+        badgeClass = 'is-red';
+      } else if (isLiquidated) {
+        statusLabel = 'Atendida y liquidada';
+        badgeClass = 'is-green';
+      } else if (apt.serviceFinished) {
+        statusLabel = 'Servicio finalizado';
+        badgeClass = 'is-green';
+      } else if (apt.serviceStarted) {
+        statusLabel = 'En servicio';
+        badgeClass = 'is-gold';
+      } else if (apt.withoutApartado) {
+        statusLabel = 'Sin apartado';
+        badgeClass = 'is-gold';
+      }
+
       visits.push({
-        dateKey: first.date || String(apt.createdAt || '').slice(0, 10),
-        time: first.time || extractTime(apt.checkinAt || apt.createdAt),
-        title: items.map((i) => i && i.name).filter(Boolean).join(', ') || 'Cita agendada',
-        stylist: apt.specialistName || '',
-        status: apt.status === 'liquidated' ? 'Atendida' : apt.status === 'cancelled' ? 'Cancelada' : 'Cita agendada',
-        badgeClass: apt.status === 'cancelled' ? '' : 'is-gold',
+        ticketId: `apt_${apt.id || visits.length}`,
+        kind: 'apartado',
+        folioLabel: apt.folio != null ? `APT-${String(apt.folio).padStart(4, '0')}` : 'Cita',
+        dateKey: serviceDate,
+        time: serviceTime,
+        bookedDate,
+        bookedTime,
+        serviceDate,
+        serviceTime,
+        title: items.map((i) => i && i.name).filter(Boolean).join(', ') || 'Servicio agendado',
+        stylist: apt.specialistName || [...new Set(items.map((i) => i && i.performedByName).filter(Boolean))].join(', ') || SIN_DATOS,
+        status: statusLabel,
+        badgeClass,
+        totalSale,
+        depositAmount: Number(apt.deposit || 0),
+        withoutApartado: Boolean(apt.withoutApartado),
+        paidTotal,
+        remaining,
+        payments,
+        liquidation,
+        beforePhotoDataUrl,
+        afterPhotoDataUrl,
+      });
+    });
+
+    // 2. Ventas directas en salón (que no vengan de un apartado ya listado)
+    state.sales.forEach((s, idx) => {
+      if (!s) return;
+      if (normalizePhoneKey(s.whatsapp || s.phone || s.phoneNormalized) !== phoneNorm) return;
+      const saleKey = String(s.id || s.folio || '');
+      if ((saleKey && linkedSaleKeys.has(saleKey)) || s.apartadoId) return;
+
+      const items = Array.isArray(s.items) ? s.items : [];
+      const dKey = String(s.dateKey || s.timestamp || '').slice(0, 10);
+      const tKey = extractTime(s.timestamp);
+      const total = Number(s.totalSale || 0);
+
+      visits.push({
+        ticketId: `sale_${s.id || idx}`,
+        kind: 'sale',
+        folioLabel: s.folio != null ? `Venta #${String(s.folio).padStart(4, '0')}` : 'Ticket Salón',
+        dateKey: dKey,
+        time: tKey,
+        bookedDate: dKey,
+        bookedTime: tKey,
+        serviceDate: dKey,
+        serviceTime: tKey,
+        title: items.map((i) => i && i.name).filter(Boolean).join(', ') || 'Servicio en salón',
+        stylist: [...new Set(items.map((i) => i && i.performedByName).filter(Boolean))].join(', ') || SIN_DATOS,
+        status: 'Servicio liquidado',
+        badgeClass: 'is-green',
+        totalSale: total,
+        depositAmount: 0,
+        withoutApartado: false,
+        paidTotal: total,
+        remaining: 0,
+        payments: [],
+        liquidation: {
+          dateKey: dKey,
+          time: tKey,
+          amount: total,
+          method: s.paymentMethod || 'Efectivo',
+          saleFolio: s.folio || null,
+        },
+        beforePhotoDataUrl: String(s.beforePhotoDataUrl || ''),
+        afterPhotoDataUrl: String(s.afterPhotoDataUrl || ''),
+      });
+    });
+
+    // 3. Solicitudes de agenda online por transferencia pendientes o rechazadas
+    state.bookingRequests.forEach((req, idx) => {
+      if (!req || req.paymentMethod !== 'Transferencia') return;
+      if (req.status !== 'pending_transfer' && req.status !== 'rejected_transfer') return;
+      if (normalizePhoneKey(req.phone || req.phoneNormalized) !== phoneNorm) return;
+
+      const items = Array.isArray(req.items) ? req.items : [];
+      const firstIt = items[0] || {};
+      const bookedDate = String(req.createdAt || '').slice(0, 10);
+      const bookedTime = extractTime(req.createdAt);
+      const serviceDate = String(firstIt.date || req.scheduledDate || bookedDate).slice(0, 10);
+      const serviceTime = String(firstIt.time || req.scheduledTime || bookedTime);
+      const totalSale = Number(req.totalSale || items.reduce((s, i) => s + Number((i && i.salePrice) || 0), 0) || 0);
+      const isRejected = req.status === 'rejected_transfer';
+
+      visits.push({
+        ticketId: `req_${req.id || idx}`,
+        kind: 'booking_request',
+        folioLabel: req.requestFolio || 'Solicitud Web',
+        dateKey: serviceDate,
+        time: serviceTime,
+        bookedDate,
+        bookedTime,
+        serviceDate,
+        serviceTime,
+        title: items.map((i) => i && i.name).filter(Boolean).join(', ') || 'Servicio solicitado',
+        stylist: req.specialistName || firstIt.performedByName || 'Por asignar',
+        status: isRejected ? 'Transferencia rechazada' : '⏳ Validando transferencia',
+        badgeClass: isRejected ? 'is-red' : 'is-gold',
+        totalSale,
+        depositAmount: Number(req.depositAmount || 0),
+        withoutApartado: false,
+        paidTotal: 0,
+        remaining: totalSale,
+        payments: [],
+        liquidation: null,
+        beforePhotoDataUrl: '',
+        afterPhotoDataUrl: '',
+      });
+    });
+
+    // 4. Visitas manuales
+    state.manualVisits.forEach((mv, idx) => {
+      if (!mv) return;
+      if (normalizePhoneKey(mv.phoneNormalized || mv.whatsapp || mv.phone) !== phoneNorm) return;
+      const dKey = String(mv.dateKey || '').slice(0, 10);
+      const tKey = extractTime(mv.createdAt);
+      visits.push({
+        ticketId: `mv_${mv.id || idx}`,
+        kind: 'manual',
+        folioLabel: 'Visita VIP',
+        dateKey: dKey,
+        time: tKey,
+        bookedDate: dKey,
+        bookedTime: tKey,
+        serviceDate: dKey,
+        serviceTime: tKey,
+        title: mv.note || 'Visita registrada en salón',
+        stylist: mv.addedByName || SIN_DATOS,
+        status: 'Visita registrada',
+        badgeClass: 'is-green',
+        totalSale: Number(mv.amount || 0),
+        depositAmount: 0,
+        withoutApartado: false,
+        paidTotal: Number(mv.amount || 0),
+        remaining: 0,
+        payments: [],
+        liquidation: mv.amount ? { dateKey: dKey, time: tKey, amount: Number(mv.amount), method: mv.method || '' } : null,
+        beforePhotoDataUrl: '',
+        afterPhotoDataUrl: '',
       });
     });
 
@@ -688,6 +1281,99 @@
     if (modal) modal.hidden = false;
   }
 
+  function openTicketModal(ticketId) {
+    const visit = state.visitTicketsById.get(String(ticketId));
+    const modal = document.getElementById('ben-ticket-modal');
+    const titleEl = document.getElementById('ben-ticket-modal-title');
+    const bodyEl = document.getElementById('ben-ticket-modal-body');
+    if (!visit || !modal || !bodyEl) return;
+
+    const clientName = (state.sessionClient && state.sessionClient.fullName) || 'Clienta VIP';
+    const dBooked = visit.bookedDate ? (formatReadableDate(visit.bookedDate) || visit.bookedDate) : SIN_DATOS;
+    const tBooked = visit.bookedTime ? (formatTime12h(visit.bookedTime) || visit.bookedTime) : '';
+    const dService = visit.serviceDate ? (formatReadableDate(visit.serviceDate) || visit.serviceDate) : SIN_DATOS;
+    const tService = visit.serviceTime ? (formatTime12h(visit.serviceTime) || visit.serviceTime) : '';
+
+    if (titleEl) titleEl.textContent = `🧾 Ticket · ${visit.folioLabel}`;
+
+    const abonosRows = (visit.payments || []).map((p, idx) => {
+      const pd = p.dateKey ? (formatReadableDate(p.dateKey) || p.dateKey) : SIN_DATOS;
+      const pt = p.time ? (formatTime12h(p.time) || p.time) : '';
+      return `
+        <div class="ben-ticket-line">
+          <span>Abono ${idx + 1} (${escapeHtml(pd)}${pt ? ` · ${escapeHtml(pt)}` : ''}${p.method ? ` · ${escapeHtml(p.method)}` : ''})</span>
+          <strong class="tabular">${escapeHtml(formatMoney(p.amount))}</strong>
+        </div>
+      `;
+    }).join('');
+
+    const liqHtml = visit.liquidation
+      ? `
+        <div class="ben-ticket-line">
+          <span>Liquidación (${escapeHtml(formatReadableDate(visit.liquidation.dateKey) || SIN_DATOS)}${visit.liquidation.time ? ` · ${escapeHtml(formatTime12h(visit.liquidation.time))}` : ''})</span>
+          <strong class="tabular">${escapeHtml(formatMoney(visit.liquidation.amount))}</strong>
+        </div>
+      `
+      : '';
+
+    bodyEl.innerHTML = `
+      <div class="ben-ticket-paper">
+        <div class="ben-ticket-brand">
+          <strong>Total Beauty Salon</strong>
+          <span>${escapeHtml(visit.folioLabel)} · ${escapeHtml(visit.status)}</span>
+        </div>
+        <div class="ben-ticket-line">
+          <span>Clienta</span>
+          <strong>${escapeHtml(clientName)}</strong>
+        </div>
+        <div class="ben-ticket-line">
+          <span>Servicio</span>
+          <strong>${escapeHtml(visit.title)}</strong>
+        </div>
+        <div class="ben-ticket-line">
+          <span>Especialista</span>
+          <strong>${escapeHtml(visit.stylist || SIN_DATOS)}</strong>
+        </div>
+        <div class="ben-ticket-line">
+          <span>Día que agendó</span>
+          <strong>${escapeHtml(dBooked)}${tBooked ? ` · ${escapeHtml(tBooked)}` : ''}</strong>
+        </div>
+        <div class="ben-ticket-line">
+          <span>Día de servicio</span>
+          <strong>${escapeHtml(dService)}${tService ? ` · ${escapeHtml(tService)}` : ''}</strong>
+        </div>
+        <div class="ben-ticket-line">
+          <span>Monto total del servicio</span>
+          <strong class="tabular">${escapeHtml(formatMoney(visit.totalSale))}</strong>
+        </div>
+        ${abonosRows}
+        ${liqHtml}
+        <div class="ben-ticket-total">
+          <span>Total pagado</span>
+          <span class="tabular">${escapeHtml(formatMoney(visit.paidTotal))}</span>
+        </div>
+        ${visit.remaining > 0 ? `
+          <div class="ben-ticket-line" style="color:#b45309;">
+            <span>Saldo pendiente</span>
+            <strong class="tabular">${escapeHtml(formatMoney(visit.remaining))}</strong>
+          </div>
+        ` : ''}
+      </div>
+    `;
+    modal.hidden = false;
+  }
+
+  function openPhotoModal(photoKey, label) {
+    const src = state.visitPhotosByKey.get(String(photoKey));
+    const modal = document.getElementById('ben-photo-modal');
+    const titleEl = document.getElementById('ben-photo-modal-title');
+    const imgEl = document.getElementById('ben-photo-modal-img');
+    if (!src || !modal || !imgEl) return;
+    if (titleEl) titleEl.textContent = label || '📸 Fotografía del Servicio';
+    imgEl.src = src;
+    modal.hidden = false;
+  }
+
   function switchAuthTab(mode = 'login') {
     const isReg = mode === 'register';
     document.getElementById('tab-ben-register').classList.toggle('active', isReg);
@@ -701,9 +1387,74 @@
     document.querySelectorAll('[data-ben-tab]').forEach((btn) => {
       btn.classList.toggle('active', btn.dataset.benTab === tab);
     });
-    document.getElementById('ben-tab-beneficios').hidden = tab !== 'beneficios';
-    document.getElementById('ben-tab-visitas').hidden = tab !== 'visitas';
-    document.getElementById('ben-tab-perfil').hidden = tab !== 'perfil';
+    const benEl = document.getElementById('ben-tab-beneficios');
+    const agEl = document.getElementById('ben-tab-agendar');
+    const visEl = document.getElementById('ben-tab-visitas');
+    const profEl = document.getElementById('ben-tab-perfil');
+    if (benEl) benEl.hidden = tab !== 'beneficios';
+    if (agEl) agEl.hidden = tab !== 'agendar';
+    if (visEl) visEl.hidden = tab !== 'visitas';
+    if (profEl) profEl.hidden = tab !== 'perfil';
+    if (tab === 'agendar') {
+      renderBookingWizard();
+    }
+  }
+
+  function updateDetectedCurpPreview() {
+    const inputEl = document.getElementById('ben-reg-curp-rfc');
+    const previewEl = document.getElementById('ben-reg-curp-detected');
+    if (!inputEl || !previewEl) return null;
+
+    const cleanVal = String(inputEl.value || '').toUpperCase().replace(/[^A-Z0-9Ñ&]/g, '');
+    if (inputEl.value !== cleanVal) inputEl.value = cleanVal;
+
+    if (curpDebounceTimer) {
+      clearTimeout(curpDebounceTimer);
+      curpDebounceTimer = null;
+    }
+
+    previewEl.hidden = true;
+    previewEl.textContent = '';
+    previewEl.className = 'ben-curp-detected';
+
+    if (!cleanVal) return null;
+
+    curpDebounceTimer = setTimeout(() => {
+      curpDebounceTimer = null;
+      const latestVal = String(inputEl.value || '').toUpperCase().replace(/[^A-Z0-9Ñ&]/g, '').trim();
+      if (!latestVal) {
+        previewEl.hidden = true;
+        previewEl.textContent = '';
+        return;
+      }
+      const parsed = parseBirthDateFromCurpOrRfc(latestVal);
+      if (parsed.valid) {
+        previewEl.className = 'ben-curp-detected is-ok';
+        previewEl.textContent = parsed.type === 'CURP' ? 'Curp Detectada' : 'RFC detectado';
+        previewEl.hidden = false;
+      } else {
+        previewEl.className = 'ben-curp-detected is-err';
+        previewEl.textContent = parsed.reason;
+        previewEl.hidden = false;
+      }
+    }, 5000);
+    if (curpDebounceTimer && typeof curpDebounceTimer.unref === 'function') curpDebounceTimer.unref();
+    return null;
+  }
+
+  function setupPasswordToggle(btnId, inputId) {
+    const btn = document.getElementById(btnId);
+    const input = document.getElementById(inputId);
+    if (!btn || !input) return;
+    const eyeOpenSvg = '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path><circle cx="12" cy="12" r="3"></circle></svg>';
+    const eyeOffSvg = '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24"></path><line x1="1" y1="1" x2="23" y2="23"></line></svg>';
+    btn.addEventListener('click', () => {
+      const show = input.type === 'password';
+      input.type = show ? 'text' : 'password';
+      btn.setAttribute('aria-pressed', show ? 'true' : 'false');
+      btn.setAttribute('aria-label', show ? 'Ocultar contraseña' : 'Mostrar contraseña');
+      btn.innerHTML = show ? eyeOffSvg : eyeOpenSvg;
+    });
   }
 
   function renderDashboard() {
@@ -717,6 +1468,39 @@
     document.getElementById('ben-vip-bday').textContent = client.birthday ? (formatReadableDate(client.birthday) || client.birthday) : SIN_DATOS;
     document.getElementById('ben-vip-visits-pill').textContent = `${salonVisitsCount} ${salonVisitsCount === 1 ? 'visita' : 'visitas'}`;
 
+    // Cuenta regresiva del cupón de cumpleaños (3 días antes del cumpleaños) + mensaje el día de cumpleaños
+    const bdayTodayEl = document.getElementById('ben-birthday-today-banner');
+    const bdayBox = document.getElementById('ben-bday-coupon-box');
+    const bdayTitle = document.getElementById('ben-bday-coupon-title');
+    const bdayText = document.getElementById('ben-bday-coupon-text');
+    const bdayCd = getBirthdayCouponCountdown(client.birthday);
+    if (bdayTodayEl) {
+      if (bdayCd.isBirthdayToday) {
+        bdayTodayEl.innerHTML = `<strong>🎂🎉 ¡Feliz cumpleaños, ${escapeHtml(client.fullName || 'Clienta VIP')}!</strong>Todo el equipo de Total Beauty Salon te desea un día hermoso y lleno de consentimientos. Ya tienes disponible tu cupón especial de regalo en <strong>Tus Cupones</strong>.`;
+        bdayTodayEl.hidden = false;
+      } else {
+        bdayTodayEl.innerHTML = '';
+        bdayTodayEl.hidden = true;
+      }
+    }
+    if (bdayBox && bdayTitle && bdayText) {
+      if (!bdayCd.hasBirthday) {
+        bdayBox.classList.remove('is-ready');
+        bdayTitle.textContent = 'Cupón de Cumpleaños';
+        bdayText.textContent = 'Registra tu CURP o RFC para calcular tu regalo de cumpleaños.';
+      } else if (bdayCd.availableNow) {
+        bdayBox.classList.add('is-ready');
+        bdayTitle.textContent = '🎉 ¡Cupón de Cumpleaños Disponible!';
+        bdayText.textContent = bdayCd.daysToBday === 0
+          ? '¡Feliz cumpleaños! Tu cupón de regalo ya está en Tus Cupones (se entrega desde 3 días antes).'
+          : `Faltan ${bdayCd.daysToBday} ${bdayCd.daysToBday === 1 ? 'día' : 'días'} para tu cumpleaños y tu cupón ya está disponible en Tus Cupones (se entrega 3 días antes).`;
+      } else {
+        bdayBox.classList.remove('is-ready');
+        bdayTitle.textContent = 'Tu Cupón de Cumpleaños';
+        bdayText.textContent = `Faltan ${bdayCd.daysToCoupon} ${bdayCd.daysToCoupon === 1 ? 'día' : 'días'} para recibir tu cupón (se entrega 3 días antes de tu cumpleaños).`;
+      }
+    }
+
     const nextM = MILESTONES.find((m) => salonVisitsCount < m.visits) || MILESTONES[MILESTONES.length - 1];
     const pct = Math.min(100, Math.round((salonVisitsCount / nextM.visits) * 100));
     document.getElementById('ben-progress-label').textContent = `Próxima meta: ${nextM.reward}`;
@@ -728,11 +1512,10 @@
         : `Te faltan ${nextM.visits - salonVisitsCount} visitas para ganar: ${nextM.reward}`;
 
     // Cupones
-    const activeCoupons = coupons.filter((c) => !c.used);
     document.getElementById('ben-coupons-badge').textContent = String(coupons.length);
     const couponsEl = document.getElementById('ben-coupons-list');
     if (coupons.length === 0) {
-      couponsEl.innerHTML = `<div class="ben-item-card"><div class="ben-item-meta">Aún no tienes cupones registrados con este número. Tus cupones promocionales y de visitas aparecerán aquí automáticamente.</div></div>`;
+      couponsEl.innerHTML = `<div class="ben-item-card"><div class="ben-item-meta">Aún no tienes cupones registrados con este número. Tus cupones promocionales y de cumpleaños aparecerán aquí automáticamente.</div></div>`;
     } else {
       couponsEl.innerHTML = coupons
         .map((c) => `
@@ -749,48 +1532,160 @@
         `)
         .join('');
     }
-    void activeCoupons;
 
-    // Milestones grid
+    // Milestones grid con barra de porcentaje verde por recompensa
     document.getElementById('ben-milestones-grid').innerHTML = MILESTONES.map((m) => {
       const unlocked = salonVisitsCount >= m.visits;
+      const mPct = Math.min(100, Math.max(0, Math.round((salonVisitsCount / m.visits) * 100)));
+      const clampedVisits = Math.min(salonVisitsCount, m.visits);
       return `
         <div class="ben-milestone ${unlocked ? 'is-unlocked' : ''}">
-          <strong>${unlocked ? '✅ ' : '🔒 '}${escapeHtml(m.title)}</strong>
+          <div class="ben-milestone-head">
+            <strong>${unlocked ? '✅ ' : '🔒 '}${escapeHtml(m.title)}</strong>
+            <span class="ben-milestone-pct tabular">${mPct}%</span>
+          </div>
           <span>${escapeHtml(m.reward)}</span>
+          <div class="ben-milestone-bar" role="progressbar" aria-valuenow="${mPct}" aria-valuemin="0" aria-valuemax="100">
+            <div class="ben-milestone-fill" style="width: ${mPct}%;"></div>
+          </div>
+          <small class="ben-milestone-meta tabular">${clampedVisits} / ${m.visits} visitas</small>
         </div>
       `;
     }).join('');
 
-    // Visitas
+    // Visitas (histórico completo + abonos + liquidación + ticket + antes/después)
+    state.visitTicketsById.clear();
+    state.visitPhotosByKey.clear();
     document.getElementById('ben-visits-badge').textContent = String(visits.length);
     const visitsEl = document.getElementById('ben-visits-list');
     if (visits.length === 0) {
-      visitsEl.innerHTML = `<div class="ben-item-card"><div class="ben-item-meta">${SIN_DATOS} de visitas registradas todavía. Cuando visites Total Beauty Salon podrás ver aquí cada fecha y hora.</div></div>`;
+      visitsEl.innerHTML = `<div class="ben-item-card"><div class="ben-item-meta">${SIN_DATOS} de servicios todavía. Cuando agendes o visites Total Beauty Salon verás aquí tus fechas, abonos, ticket y fotos de antes y después.</div></div>`;
     } else {
       visitsEl.innerHTML = visits
         .map((v) => {
-          const dTxt = v.dateKey ? (formatReadableDate(v.dateKey) || v.dateKey) : SIN_DATOS;
-          const tTxt = v.time ? (formatTime12h(v.time) || v.time) : SIN_DATOS;
+          state.visitTicketsById.set(String(v.ticketId), v);
+          const dBooked = v.bookedDate ? (formatReadableDate(v.bookedDate) || v.bookedDate) : SIN_DATOS;
+          const tBooked = v.bookedTime ? (formatTime12h(v.bookedTime) || v.bookedTime) : '';
+          const dService = v.serviceDate ? (formatReadableDate(v.serviceDate) || v.serviceDate) : SIN_DATOS;
+          const tService = v.serviceTime ? (formatTime12h(v.serviceTime) || v.serviceTime) : '';
+
+          const abonosHtml = (v.payments && v.payments.length > 0)
+            ? `
+              <div class="ben-abonos-box">
+                <span class="ben-abonos-title">Abonos registrados</span>
+                ${v.payments.map((p) => {
+                  const pd = p.dateKey ? (formatReadableDate(p.dateKey) || p.dateKey) : SIN_DATOS;
+                  const pt = p.time ? (formatTime12h(p.time) || p.time) : '';
+                  return `
+                    <div class="ben-abono-line">
+                      <span>${escapeHtml(pd)}${pt ? ` · ${escapeHtml(pt)}` : ''}</span>
+                      <strong class="tabular">${escapeHtml(formatMoney(p.amount))}</strong>
+                    </div>
+                  `;
+                }).join('')}
+              </div>
+            `
+            : '';
+
+          const liqHtml = v.liquidation
+            ? `
+              <div class="ben-visit-row">
+                <span class="ben-visit-row-lbl">Liquidación</span>
+                <span class="ben-visit-row-val tabular">${escapeHtml(formatReadableDate(v.liquidation.dateKey) || SIN_DATOS)}${v.liquidation.time ? ` · ${escapeHtml(formatTime12h(v.liquidation.time))}` : ''} · ${escapeHtml(formatMoney(v.liquidation.amount))}</span>
+              </div>
+            `
+            : (v.remaining > 0
+                ? `<div class="ben-visit-row"><span class="ben-visit-row-lbl">Saldo pendiente</span><span class="ben-visit-row-val tabular">${escapeHtml(formatMoney(v.remaining))}</span></div>`
+                : '');
+
+          let baGalleryHtml = '';
+          if (v.beforePhotoDataUrl || v.afterPhotoDataUrl) {
+            const bKey = `${v.ticketId}_before`;
+            const aKey = `${v.ticketId}_after`;
+            if (v.beforePhotoDataUrl) state.visitPhotosByKey.set(bKey, v.beforePhotoDataUrl);
+            if (v.afterPhotoDataUrl) state.visitPhotosByKey.set(aKey, v.afterPhotoDataUrl);
+            baGalleryHtml = `
+              <div class="ben-ba-grid">
+                <button type="button" class="ben-ba-slot" ${v.beforePhotoDataUrl ? `data-ben-photo-key="${escapeHtml(bKey)}" data-ben-photo-label="📸 Antes — ${escapeHtml(v.title)}"` : 'disabled'}>
+                  ${v.beforePhotoDataUrl
+                    ? `<img src="${escapeHtml(v.beforePhotoDataUrl)}" alt="Foto antes del servicio" />`
+                    : `<div class="ben-ba-empty">Sin foto del antes</div>`}
+                  <span class="ben-ba-label">📸 Antes</span>
+                </button>
+                <button type="button" class="ben-ba-slot" ${v.afterPhotoDataUrl ? `data-ben-photo-key="${escapeHtml(aKey)}" data-ben-photo-label="✨ Después — ${escapeHtml(v.title)}"` : 'disabled'}>
+                  ${v.afterPhotoDataUrl
+                    ? `<img src="${escapeHtml(v.afterPhotoDataUrl)}" alt="Foto después del servicio" />`
+                    : `<div class="ben-ba-empty">Sin foto del después</div>`}
+                  <span class="ben-ba-label">✨ Después</span>
+                </button>
+              </div>
+            `;
+          }
+
           return `
-            <div class="ben-item-card">
+            <article class="ben-item-card">
               <div class="ben-item-top">
-                <strong>${escapeHtml(v.title || SIN_DATOS)}</strong>
+                <div>
+                  <span style="display:block; font-size:11px; font-weight:700; color:var(--ben-muted); margin-bottom:2px;">${escapeHtml(v.folioLabel)}</span>
+                  <strong>${escapeHtml(v.title || SIN_DATOS)}</strong>
+                </div>
                 <span class="ben-tag ${escapeHtml(v.badgeClass || '')}">${escapeHtml(v.status)}</span>
               </div>
-              <div class="ben-item-meta">
-                📅 ${escapeHtml(dTxt)} · 🕒 ${escapeHtml(tTxt)}<br/>
-                Especialista: ${escapeHtml(v.stylist || SIN_DATOS)}
+
+              <div class="ben-visit-timeline">
+                <div class="ben-visit-row">
+                  <span class="ben-visit-row-lbl">Agendó</span>
+                  <span class="ben-visit-row-val tabular">${escapeHtml(dBooked)}${tBooked ? ` · ${escapeHtml(tBooked)}` : ''} · Total ${escapeHtml(formatMoney(v.totalSale))}</span>
+                </div>
+                <div class="ben-visit-row">
+                  <span class="ben-visit-row-lbl">Día de servicio</span>
+                  <span class="ben-visit-row-val">${escapeHtml(dService)}${tService ? ` · ${escapeHtml(tService)}` : ''}</span>
+                </div>
+                <div class="ben-visit-row">
+                  <span class="ben-visit-row-lbl">Especialista</span>
+                  <span class="ben-visit-row-val">${escapeHtml(v.stylist || SIN_DATOS)}</span>
+                </div>
+                ${abonosHtml}
+                ${liqHtml}
               </div>
-            </div>
+
+              ${baGalleryHtml}
+
+              <div class="ben-visit-actions">
+                <button type="button" class="ben-btn ben-btn-outline ben-btn-sm" data-ben-ticket-id="${escapeHtml(v.ticketId)}">🧾 Ver Ticket</button>
+              </div>
+            </article>
           `;
         })
         .join('');
     }
 
-    // Perfil inputs
+    // Perfil inputs (fecha bloqueada y estatus de verificación en sucursal con INE)
+    const isAccountVerified = client.accountVerified === true;
+    const verifyBadge = document.getElementById('ben-profile-verify-badge');
+    const verifyNotice = document.getElementById('ben-profile-verify-notice');
+    if (verifyBadge) {
+      verifyBadge.className = `ben-tag ${isAccountVerified ? 'is-green' : 'is-warn'}`;
+      verifyBadge.textContent = isAccountVerified ? '✅ Cuenta Verificada' : '⏳ Cuenta No Verificada';
+    }
+    if (verifyNotice) {
+      if (isAccountVerified) {
+        verifyNotice.hidden = true;
+      } else {
+        verifyNotice.hidden = false;
+        verifyNotice.className = 'ben-inline-alert info';
+        verifyNotice.textContent = 'Tu cuenta aún no está verificada. Para verificar tu cuenta debes pasar a nuestra sucursal con tu INE vigente y presentarla con un Administrador o Gerente.';
+      }
+    }
     document.getElementById('ben-prof-name').value = client.fullName || '';
-    document.getElementById('ben-prof-bday').value = client.birthday || '';
+    const curpInput = document.getElementById('ben-prof-curp-rfc');
+    if (curpInput) curpInput.value = client.curpOrRfc || SIN_DATOS;
+    const bdayInput = document.getElementById('ben-prof-bday');
+    if (bdayInput) {
+      bdayInput.value = client.birthday || '';
+      bdayInput.readOnly = true;
+      bdayInput.disabled = true;
+    }
     document.getElementById('ben-prof-notes').value = client.allergies || client.notes || '';
   }
 
@@ -814,7 +1709,7 @@
     const submitBtn = document.getElementById('btn-ben-register-submit');
     const nameEl = document.getElementById('ben-reg-name');
     const phoneEl = document.getElementById('ben-reg-phone');
-    const bdayEl = document.getElementById('ben-reg-birthday');
+    const curpEl = document.getElementById('ben-reg-curp-rfc');
     const srvEl = document.getElementById('ben-reg-service');
     const pinEl = document.getElementById('ben-reg-pin');
 
@@ -822,7 +1717,8 @@
     if (nameEl) nameEl.value = fullName;
     const rawPhone = phoneEl ? phoneEl.value.trim() : '';
     const phoneNormalized = normalizePhoneKey(rawPhone);
-    const birthday = bdayEl ? bdayEl.value.trim() : '';
+    const curpRaw = curpEl ? curpEl.value.trim() : '';
+    const parsedCurp = parseBirthDateFromCurpOrRfc(curpRaw);
     const favoriteService = srvEl ? srvEl.value.trim() : '';
     const pin = pinEl ? pinEl.value.trim() : '';
 
@@ -838,10 +1734,10 @@
       if (phoneEl) phoneEl.focus();
       return null;
     }
-    if (!birthday) {
-      setInlineFeedback('ben-reg-feedback', 'Selecciona tu fecha de cumpleaños.', 'error');
-      showToast('Selecciona tu fecha de cumpleaños.', 'error');
-      if (bdayEl) bdayEl.focus();
+    if (!parsedCurp.valid) {
+      setInlineFeedback('ben-reg-feedback', parsedCurp.reason || 'Ingresa un CURP o RFC válido.', 'error');
+      showToast(parsedCurp.reason || 'CURP o RFC no válido.', 'error');
+      if (curpEl) curpEl.focus();
       return null;
     }
     if (pin.length < 4) {
@@ -851,6 +1747,7 @@
       return null;
     }
 
+    const birthday = parsedCurp.birthday;
     const origBtnText = submitBtn ? submitBtn.textContent : '';
     if (submitBtn) {
       submitBtn.disabled = true;
@@ -875,36 +1772,42 @@
             fullName,
             phone: phoneNormalized,
             phoneNormalized,
+            curpOrRfc: parsedCurp.code,
+            curpRfcType: parsedCurp.type,
             birthday,
             allergies: favoriteService ? `Servicio favorito: ${favoriteService}` : (existing.allergies || ''),
             favoriteService: favoriteService || existing.favoriteService || '',
             beneficiosRegistered: true,
             beneficiosRegisteredAt: existing.beneficiosRegisteredAt || nowIso,
             beneficiosPasswordHash: hashCredential(pin),
+            accountVerified: existing.accountVerified === true,
             updatedAt: nowIso,
-            updatedBy: 'App Beneficios QR',
+            updatedBy: 'App Beneficios VIP',
           }
         : {
             id: `crm_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
             fullName,
             phone: phoneNormalized,
             phoneNormalized,
+            curpOrRfc: parsedCurp.code,
+            curpRfcType: parsedCurp.type,
             birthday,
             preferredStylist: '',
             allergies: favoriteService ? `Servicio favorito: ${favoriteService}` : '',
             favoriteService,
-            notes: 'Registro mediante QR de Beneficios VIP',
+            notes: 'Registro mediante App Beneficios VIP',
             beneficiosRegistered: true,
             beneficiosRegisteredAt: nowIso,
             beneficiosPasswordHash: hashCredential(pin),
+            accountVerified: false,
             createdAt: nowIso,
             updatedAt: nowIso,
-            updatedBy: 'App Beneficios QR',
+            updatedBy: 'App Beneficios VIP',
           };
 
       const cloudSaveRes = await pushCrmClientToFirebase(record);
       if (!cloudSaveRes || !cloudSaveRes.ok) {
-        const errDetail = (cloudSaveRes && cloudSaveRes.errorMessage) || 'No se pudo conectar con la base de datos.';
+        const errDetail = (cloudSaveRes && cloudSaveRes.errorMessage) || 'No se pudo conectar con el servidor.';
         if (typeof console !== 'undefined' && console.error) {
           console.error('[Beneficios VIP] Registro detenido por fallo en nube:', errDetail);
         }
@@ -938,7 +1841,12 @@
       }
 
       showToast(`¡Cuenta creada con éxito! Bienvenida, ${fullName} 💕`, 'success', 4500);
-      syncAllClientData().then(() => renderDashboard()).catch(() => {});
+      await ensureBirthdayCouponForClient(record);
+      renderDashboard();
+      syncAllClientData()
+        .then(() => ensureBirthdayCouponForClient(state.sessionClient))
+        .then(() => renderDashboard())
+        .catch(() => {});
       return record;
     } catch (err) {
       if (typeof console !== 'undefined' && console.error) {
@@ -950,7 +1858,7 @@
     } finally {
       if (submitBtn) {
         submitBtn.disabled = false;
-        submitBtn.textContent = origBtnText || '✨ Registrarme en Beneficios VIP';
+        submitBtn.textContent = origBtnText || 'Registrarme en Beneficios VIP';
       }
     }
   }
@@ -993,9 +1901,13 @@
 
       state.sessionClient = found;
       saveClientSession(found);
+      await ensureBirthdayCouponForClient(found);
       showAuthOrDashboard();
       showToast(`¡Hola de nuevo, ${found.fullName}! ✨`, 'success');
-      syncAllClientData().then(() => renderDashboard()).catch(() => {});
+      syncAllClientData()
+        .then(() => ensureBirthdayCouponForClient(state.sessionClient))
+        .then(() => renderDashboard())
+        .catch(() => {});
       return found;
     } catch (err) {
       setInlineFeedback('ben-login-feedback', `No se pudo iniciar sesión: ${(err && err.message) || 'error inesperado'}`, 'error');
@@ -1003,7 +1915,7 @@
     } finally {
       if (submitBtn) {
         submitBtn.disabled = false;
-        submitBtn.textContent = origBtnText || '🔑 Entrar a Mis Beneficios';
+        submitBtn.textContent = origBtnText || 'Entrar a Mis Beneficios';
       }
     }
   }
@@ -1013,7 +1925,6 @@
     if (!state.sessionClient) return null;
 
     const fullName = formatClientFullName(document.getElementById('ben-prof-name').value);
-    const birthday = document.getElementById('ben-prof-bday').value.trim();
     const allergies = document.getElementById('ben-prof-notes').value.trim();
 
     if (!fullName) {
@@ -1021,13 +1932,16 @@
       return null;
     }
 
+    // La fecha de cumpleaños nunca se modifica desde el perfil
     const updated = {
       ...state.sessionClient,
       fullName,
-      birthday,
+      birthday: state.sessionClient.birthday || '',
+      curpOrRfc: state.sessionClient.curpOrRfc || '',
+      accountVerified: state.sessionClient.accountVerified === true,
       allergies,
       updatedAt: new Date().toISOString(),
-      updatedBy: 'App Beneficios QR (Clienta)',
+      updatedBy: 'App Beneficios VIP (Clienta)',
     };
     const saveRes = await pushCrmClientToFirebase(updated);
     if (!saveRes || !saveRes.ok) {
@@ -1078,6 +1992,13 @@
     document.getElementById('tab-ben-register').addEventListener('click', () => switchAuthTab('register'));
     document.getElementById('tab-ben-login').addEventListener('click', () => switchAuthTab('login'));
 
+    const curpInput = document.getElementById('ben-reg-curp-rfc');
+    if (curpInput) {
+      curpInput.addEventListener('input', updateDetectedCurpPreview);
+    }
+    setupPasswordToggle('btn-toggle-login-pin', 'ben-login-pin');
+    setupPasswordToggle('btn-toggle-reg-pin', 'ben-reg-pin');
+
     document.getElementById('form-ben-register').addEventListener('submit', handleRegisterSubmit);
     document.getElementById('form-ben-login').addEventListener('submit', handleLoginSubmit);
     document.getElementById('form-ben-profile').addEventListener('submit', handleProfileSave);
@@ -1096,6 +2017,38 @@
     document.querySelectorAll('[data-ben-tab]').forEach((btn) => {
       btn.addEventListener('click', () => switchDashboardTab(btn.dataset.benTab));
     });
+
+    bindBookingWizardEvents();
+
+    const visitsListEl = document.getElementById('ben-visits-list');
+    if (visitsListEl) {
+      visitsListEl.addEventListener('click', (e) => {
+        const ticketBtn = e.target && e.target.closest ? e.target.closest('[data-ben-ticket-id]') : null;
+        if (ticketBtn) {
+          openTicketModal(ticketBtn.dataset.benTicketId);
+          return;
+        }
+        const photoBtn = e.target && e.target.closest ? e.target.closest('[data-ben-photo-key]') : null;
+        if (photoBtn) {
+          openPhotoModal(photoBtn.dataset.benPhotoKey, photoBtn.dataset.benPhotoLabel);
+        }
+      });
+    }
+
+    const closeTicketBtn = document.getElementById('btn-ben-ticket-close');
+    if (closeTicketBtn) {
+      closeTicketBtn.addEventListener('click', () => {
+        const m = document.getElementById('ben-ticket-modal');
+        if (m) m.hidden = true;
+      });
+    }
+    const closePhotoBtn = document.getElementById('btn-ben-photo-close');
+    if (closePhotoBtn) {
+      closePhotoBtn.addEventListener('click', () => {
+        const m = document.getElementById('ben-photo-modal');
+        if (m) m.hidden = true;
+      });
+    }
 
     document.getElementById('btn-ben-install-android').addEventListener('click', () => openInstallGuide('android'));
     document.getElementById('btn-ben-install-ios').addEventListener('click', () => openInstallGuide('ios'));
@@ -1145,6 +2098,8 @@
       window.TBBeneficios = {
         isMobileClientDevice,
         isPcBlocked: () => true,
+        parseBirthDateFromCurpOrRfc,
+        getBirthdayCouponCountdown,
       };
       return;
     }
@@ -1157,6 +2112,52 @@
     setInlineFeedback('ben-dashboard-alert', '');
     bindEvents();
 
+    state.crmRecords = loadJsonArray(CRM_COLLECTION);
+    state.sales = loadJsonArray('tb_pv_sales');
+    state.apartados = loadJsonArray('tb_pv_apartados');
+    state.manualVisits = loadJsonArray('tb_client_manual_visits');
+    state.coupons = loadJsonArray('tb_pv_coupons');
+    state.services = loadJsonArray('tb_pv_services');
+    state.users = loadJsonArray('tb_users');
+    state.bookingRequests = loadJsonArray(BOOKING_REQUESTS_COLLECTION);
+    try {
+      const cachedCfg = localStorage.getItem(BOOKING_CONFIG_META_KEY);
+      if (cachedCfg) {
+        state.bookingConfig = { ...DEFAULT_BOOKING_PAY_CONFIG, ...JSON.parse(cachedCfg) };
+      }
+    } catch { /* ignore */ }
+
+    const savedSess = loadClientSession();
+    if (savedSess && savedSess.phoneNormalized) {
+      state.sessionClient = findCrmRecordByPhone(savedSess.phoneNormalized) || savedSess.clientSnapshot || null;
+    }
+    prefillClientBookingContact();
+    showAuthOrDashboard();
+
+    window.TBBeneficios = {
+      isMobileClientDevice,
+      isPcBlocked: () => false,
+      isStandalonePwa,
+      parseBirthDateFromCurpOrRfc,
+      getBirthdayCouponCountdown,
+      ensureBirthdayCouponForClient,
+      handleRegisterSubmit,
+      handleLoginSubmit,
+      handleProfileSave,
+      openTicketModal,
+      openPhotoModal,
+      loadClientSession,
+      getPublicAppUrl,
+      getSessionClient: () => state.sessionClient,
+      switchDashboardTab,
+      goToBookingStep,
+      getAvailableSlotsForClientBooking,
+      submitClientBooking,
+      handleMercadoPagoReturn,
+      renderBookingWizard,
+      getBookingState: () => state.booking,
+    };
+
     if (typeof navigator !== 'undefined' && typeof navigator.getInstalledRelatedApps === 'function') {
       navigator.getInstalledRelatedApps()
         .then((apps) => {
@@ -1168,32 +2169,8 @@
         .catch(() => {});
     }
 
-    state.crmRecords = loadJsonArray(CRM_COLLECTION);
-    state.sales = loadJsonArray('tb_pv_sales');
-    state.apartados = loadJsonArray('tb_pv_apartados');
-    state.manualVisits = loadJsonArray('tb_client_manual_visits');
-    state.coupons = loadJsonArray('tb_pv_coupons');
-
-    const savedSess = loadClientSession();
-    if (savedSess && savedSess.phoneNormalized) {
-      state.sessionClient = findCrmRecordByPhone(savedSess.phoneNormalized) || savedSess.clientSnapshot || null;
-    }
-    showAuthOrDashboard();
-
-    window.TBBeneficios = {
-      isMobileClientDevice,
-      isPcBlocked: () => false,
-      isStandalonePwa,
-      handleRegisterSubmit,
-      handleLoginSubmit,
-      handleProfileSave,
-      loadClientSession,
-      getPublicAppUrl,
-      getSessionClient: () => state.sessionClient,
-    };
-
     syncAllClientData()
-      .then(() => {
+      .then(async () => {
         const currentSess = loadClientSession();
         if (currentSess && currentSess.phoneNormalized) {
           const cloudMatch = findCrmRecordByPhone(currentSess.phoneNormalized);
@@ -1204,9 +2181,1004 @@
             state.sessionClient = currentSess.clientSnapshot;
           }
         }
+        if (state.sessionClient) {
+          await ensureBirthdayCouponForClient(state.sessionClient);
+        }
+        prefillClientBookingContact();
         showAuthOrDashboard();
+        await handleMercadoPagoReturn();
       })
       .catch(() => {});
+  }
+
+  function parseHHMMToMin(hhmm) {
+    const m = String(hhmm || '').trim().match(/^(\d{1,2}):(\d{2})$/);
+    if (!m) return null;
+    const h = Number(m[1]);
+    const mm = Number(m[2]);
+    if (h < 0 || h > 23 || mm < 0 || mm > 59) return null;
+    return h * 60 + mm;
+  }
+
+  function minToHHMM(min) {
+    const h = Math.floor(min / 60);
+    const mm = min % 60;
+    return `${String(h).padStart(2, '0')}:${String(mm).padStart(2, '0')}`;
+  }
+
+  function getActiveBookingServices() {
+    return (Array.isArray(state.services) ? state.services : [])
+      .filter((s) => s && s.active !== false && !s.archived)
+      .sort((a, b) => String(a.name || '').localeCompare(String(b.name || ''), 'es'));
+  }
+
+  function getActiveBookingSpecialists() {
+    return (Array.isArray(state.users) ? state.users : [])
+      .filter((u) => u && u.active !== false && u.performsServices === true);
+  }
+
+  function getServiceDurationMin(service) {
+    const raw = Number((service && (service.durationMinutes || service.estimatedDurationMinutes || service.duration)) || 60);
+    return Number.isFinite(raw) && raw >= 15 ? Math.round(raw) : 60;
+  }
+
+  function getServiceDisplayPrice(service) {
+    return Number((service && (service.salePrice != null ? service.salePrice : service.price)) || 0) || 0;
+  }
+
+  function getSpecialistOccupiedIntervals(spec, dateKey) {
+    const intervals = [];
+    if (!dateKey) return intervals;
+    const specId = spec && spec.id ? String(spec.id) : '';
+    const specUser = spec && spec.username ? String(spec.username).toLowerCase() : '';
+    const specName = spec && spec.name ? String(spec.name).toLowerCase() : '';
+
+    (Array.isArray(state.apartados) ? state.apartados : []).forEach((apt) => {
+      if (!apt || apt.withoutApartado) return;
+      if (apt.status === 'cancelled' || apt.status === 'canceled' || apt.status === 'rescheduled') return;
+      const items = Array.isArray(apt.items) ? apt.items : [];
+      items.forEach((it) => {
+        if (!it || String(it.date || '') !== dateKey) return;
+        const itUid = String(it.performedByUserId || apt.specialistUserId || '');
+        const itUname = String(it.performedByUsername || apt.specialistUsername || '').toLowerCase();
+        const itName = String(it.performedByName || apt.specialistName || '').toLowerCase();
+        const matches = (specId && itUid === specId)
+          || (specUser && itUname === specUser)
+          || (specName && itName === specName);
+        if (!matches) return;
+        const startMin = parseHHMMToMin(it.time || apt.scheduledTime);
+        if (startMin == null) return;
+        const dur = getServiceDurationMin(it);
+        intervals.push([startMin, startMin + dur]);
+      });
+    });
+
+    (Array.isArray(state.booking.items) ? state.booking.items : []).forEach((it) => {
+      if (!it || String(it.date || '') !== dateKey) return;
+      if (specId && String(it.performedByUserId || '') !== specId) return;
+      const startMin = parseHHMMToMin(it.time);
+      if (startMin == null) return;
+      intervals.push([startMin, startMin + getServiceDurationMin(it)]);
+    });
+
+    return intervals;
+  }
+
+  function isSlotFreeForSpecialist(spec, dateKey, slotStartMin, durationMin) {
+    if (!dateKey || slotStartMin == null) return false;
+    const monthKey = dateKey.slice(0, 7);
+    const monthly = spec && spec.stylistMonthlySchedules && spec.stylistMonthlySchedules[monthKey];
+    const dayCfg = monthly && monthly.days && monthly.days[dateKey];
+    if (dayCfg && dayCfg.works === false) return false;
+
+    const workStart = (dayCfg && parseHHMMToMin(dayCfg.start)) != null ? parseHHMMToMin(dayCfg.start) : 9 * 60;
+    const workEnd = (dayCfg && parseHHMMToMin(dayCfg.end)) != null ? parseHHMMToMin(dayCfg.end) : 22 * 60;
+    const slotEndMin = slotStartMin + durationMin;
+    if (slotStartMin < workStart || slotEndMin > workEnd) return false;
+
+    const occupied = getSpecialistOccupiedIntervals(spec, dateKey);
+    return !occupied.some(([s, e]) => slotStartMin < e && slotEndMin > s);
+  }
+
+  function getAvailableSlotsForClientBooking(specialistId, dateKey, durationMinutes = 60, nowDate = new Date()) {
+    if (!dateKey) return [];
+    const dur = Math.max(15, Number(durationMinutes) || 60);
+    const todayKey = formatLocalDateKey(nowDate);
+    const nowMin = nowDate.getHours() * 60 + nowDate.getMinutes();
+    const minStart = dateKey === todayKey ? nowMin : 0;
+
+    const performers = getActiveBookingSpecialists();
+    if (specialistId) {
+      const spec = performers.find((u) => String(u.id) === String(specialistId));
+      if (!spec) return [];
+      const slots = [];
+      for (let m = 9 * 60; m + dur <= 22 * 60; m += 30) {
+        if (m < minStart) continue;
+        if (isSlotFreeForSpecialist(spec, dateKey, m, dur)) {
+          slots.push({ time: minToHHMM(m), specialistId: spec.id, specialistName: spec.name || spec.username });
+        }
+      }
+      return slots;
+    }
+
+    if (performers.length === 0) {
+      const fallback = [];
+      for (let m = 9 * 60; m + dur <= 21 * 60; m += 30) {
+        if (m < minStart) continue;
+        fallback.push({ time: minToHHMM(m), specialistId: '', specialistName: 'Especialista disponible' });
+      }
+      return fallback;
+    }
+
+    const slots = [];
+    for (let m = 9 * 60; m + dur <= 22 * 60; m += 30) {
+      if (m < minStart) continue;
+      const freeSpec = performers.find((spec) => isSlotFreeForSpecialist(spec, dateKey, m, dur));
+      if (freeSpec) {
+        slots.push({ time: minToHHMM(m), specialistId: freeSpec.id, specialistName: freeSpec.name || freeSpec.username });
+      }
+    }
+    return slots;
+  }
+
+  function getSelectedBatchServices() {
+    const all = getActiveBookingServices();
+    const idSet = new Set(state.booking.selectedServiceIds.map(String));
+    return all.filter((s) => idSet.has(String(s.id)));
+  }
+
+  function getPendingAndDraftBookingItems() {
+    const committed = Array.isArray(state.booking.items) ? [...state.booking.items] : [];
+    const batch = getSelectedBatchServices();
+    if (batch.length > 0 && state.booking.date && state.booking.time) {
+      const performers = getActiveBookingSpecialists();
+      let spec = performers.find((u) => String(u.id) === String(state.booking.specialistId || ''));
+      if (!spec && !state.booking.specialistId) {
+        const dur = batch.reduce((s, sv) => s + getServiceDurationMin(sv), 0);
+        const startMin = parseHHMMToMin(state.booking.time);
+        spec = performers.find((p) => isSlotFreeForSpecialist(p, state.booking.date, startMin, dur)) || null;
+      }
+      batch.forEach((sv) => {
+        const price = getServiceDisplayPrice(sv);
+        committed.push({
+          serviceId: sv.id,
+          name: sv.name,
+          salePrice: price,
+          salonPrice: Number(sv.salonPrice != null ? sv.salonPrice : price),
+          durationMinutes: getServiceDurationMin(sv),
+          date: state.booking.date,
+          time: state.booking.time,
+          performedByUserId: (spec && spec.id) || '',
+          performedByUsername: (spec && spec.username) || '',
+          performedByName: (spec && (spec.name || spec.username)) || 'Por asignar',
+        });
+      });
+    }
+    return committed;
+  }
+
+  function commitCurrentBatchToBookingItems() {
+    const batch = getSelectedBatchServices();
+    if (batch.length === 0) return { ok: state.booking.items.length > 0 };
+    if (!state.booking.date || !state.booking.time) {
+      return { ok: false, error: 'Selecciona el día y horario disponible para tus servicios.' };
+    }
+    const itemsNow = getPendingAndDraftBookingItems();
+    state.booking.items = itemsNow;
+    state.booking.selectedServiceIds = [];
+    return { ok: true };
+  }
+
+  function prefillClientBookingContact() {
+    const client = state.sessionClient;
+    if (!client) return;
+    const nameEl = document.getElementById('ben-book-client');
+    const phoneEl = document.getElementById('ben-book-phone');
+    if (nameEl && !nameEl.value) nameEl.value = client.fullName || '';
+    if (phoneEl && !phoneEl.value) phoneEl.value = client.phone || client.phoneNormalized || '';
+  }
+
+  function getBookingDraftTotal() {
+    const allItems = getPendingAndDraftBookingItems();
+    if (allItems.length > 0) {
+      return Math.round(allItems.reduce((s, it) => s + Number(it.salePrice || 0), 0) * 100) / 100;
+    }
+    return Math.round(getSelectedBatchServices().reduce((s, sv) => s + getServiceDisplayPrice(sv), 0) * 100) / 100;
+  }
+
+  function applyDepositPreset(preset) {
+    state.booking.depositPreset = preset;
+    const total = getBookingDraftTotal();
+    let amount = 50;
+    if (preset === 'half') amount = Math.max(50, Math.round(total * 50) / 100);
+    else if (preset === 'full') amount = total > 0 ? total : 50;
+    else amount = total > 0 && total < 50 ? total : 50;
+    state.booking.depositAmount = Math.round(amount * 100) / 100;
+    const depIn = document.getElementById('ben-book-deposit');
+    if (depIn) depIn.value = String(state.booking.depositAmount);
+    document.querySelectorAll('[data-dep-preset]').forEach((btn) => {
+      btn.classList.toggle('active', btn.dataset.depPreset === preset);
+    });
+  }
+
+  function renderBookingServiceList() {
+    const listEl = document.getElementById('ben-book-service-list');
+    const draftWrap = document.getElementById('ben-book-draft-wrap');
+    const draftList = document.getElementById('ben-book-draft-list');
+    const searchEl = document.getElementById('ben-book-service-search');
+    if (!listEl) return;
+
+    const q = String((searchEl && searchEl.value) || '').trim().toLowerCase();
+    const services = getActiveBookingServices().filter((sv) => {
+      if (!q) return true;
+      return `${sv.name || ''} ${sv.category || ''}`.toLowerCase().includes(q);
+    });
+    const selectedSet = new Set(state.booking.selectedServiceIds.map(String));
+
+    if (services.length === 0) {
+      listEl.innerHTML = '<div class="ben-empty">No encontramos servicios con ese nombre por ahora.</div>';
+    } else {
+      listEl.innerHTML = services.map((sv) => {
+        const isSel = selectedSet.has(String(sv.id));
+        const dur = getServiceDurationMin(sv);
+        const price = getServiceDisplayPrice(sv);
+        return `
+          <button type="button" class="ben-service-option${isSel ? ' selected' : ''}" data-book-service-id="${escapeHtml(sv.id)}">
+            <div>
+              <strong>${escapeHtml(sv.name || 'Servicio')}</strong>
+              <small>⏱️ ${dur} min${sv.category ? ` · ${escapeHtml(sv.category)}` : ''}</small>
+            </div>
+            <span class="ben-service-price tabular">${escapeHtml(formatMoney(price))}</span>
+          </button>
+        `;
+      }).join('');
+    }
+
+    if (draftWrap && draftList) {
+      const committed = Array.isArray(state.booking.items) ? state.booking.items : [];
+      draftWrap.hidden = committed.length === 0;
+      draftList.innerHTML = committed.map((it, idx) => `
+        <div class="ben-item-card">
+          <div class="ben-item-top">
+            <div>
+              <strong>${escapeHtml(it.name)}</strong>
+              <span class="ben-item-meta">🗓️ ${escapeHtml(formatReadableDate(it.date) || it.date)} · ${escapeHtml(formatTime12h(it.time) || it.time)} · 👩‍🎨 ${escapeHtml(it.performedByName || 'Por asignar')}</span>
+            </div>
+            <div style="display:flex; align-items:center; gap:8px;">
+              <strong class="tabular">${escapeHtml(formatMoney(it.salePrice))}</strong>
+              <button type="button" class="ben-btn ben-btn-soft ben-btn-sm" data-remove-draft-idx="${idx}" style="width:auto; min-height:32px; padding:4px 10px;">✕</button>
+            </div>
+          </div>
+        </div>
+      `).join('');
+    }
+  }
+
+  function renderBookingSpecialistSelect() {
+    const sel = document.getElementById('ben-book-specialist');
+    if (!sel) return;
+    const prev = state.booking.specialistId || sel.value || '';
+    const performers = getActiveBookingSpecialists();
+    sel.innerHTML = '<option value="">Cualquier especialista disponible</option>' + performers.map((u) => (
+      `<option value="${escapeHtml(u.id)}">${escapeHtml(u.name || u.username)}</option>`
+    )).join('');
+    sel.value = performers.some((u) => String(u.id) === String(prev)) ? prev : '';
+    state.booking.specialistId = sel.value;
+  }
+
+  function renderBookingAvailableSlots() {
+    const dateEl = document.getElementById('ben-book-date');
+    const timeSel = document.getElementById('ben-book-time');
+    const pillsEl = document.getElementById('ben-book-time-pills');
+    const hintEl = document.getElementById('ben-book-schedule-hint');
+    if (!dateEl || !pillsEl) return;
+
+    const todayKey = formatLocalDateKey(new Date());
+    dateEl.min = todayKey;
+    if (!state.booking.date) {
+      state.booking.date = dateEl.value || todayKey;
+    }
+    dateEl.value = state.booking.date;
+
+    const batch = getSelectedBatchServices();
+    const totalDur = batch.length > 0 ? batch.reduce((s, sv) => s + getServiceDurationMin(sv), 0) : 60;
+    const slots = getAvailableSlotsForClientBooking(state.booking.specialistId, state.booking.date, totalDur);
+
+    if (timeSel) {
+      timeSel.innerHTML = '<option value="">Selecciona hora</option>' + slots.map((sl) => (
+        `<option value="${escapeHtml(sl.time)}">${escapeHtml(formatTime12h(sl.time) || sl.time)}</option>`
+      )).join('');
+    }
+
+    if (!slots.some((sl) => sl.time === state.booking.time)) {
+      state.booking.time = '';
+    }
+    if (timeSel) timeSel.value = state.booking.time;
+
+    if (slots.length === 0) {
+      pillsEl.innerHTML = '<span class="ben-hint" style="color:var(--ben-error-text);">No hay horarios disponibles en esta fecha con la especialista seleccionada.</span>';
+      if (hintEl) hintEl.textContent = 'Prueba otro día u otra especialista.';
+      return;
+    }
+
+    pillsEl.innerHTML = slots.map((sl) => `
+      <button type="button" class="ben-time-pill tabular${state.booking.time === sl.time ? ' active' : ''}" data-book-time-val="${escapeHtml(sl.time)}">
+        ${escapeHtml(formatTime12h(sl.time) || sl.time)}
+      </button>
+    `).join('');
+    if (hintEl) {
+      hintEl.textContent = `Mostrando ${slots.length} horario${slots.length === 1 ? '' : 's'} abierto${slots.length === 1 ? '' : 's'} (${totalDur} min estimados).`;
+    }
+  }
+
+  function renderBookingStep4() {
+    const sumEl = document.getElementById('ben-book-summary-box');
+    const bankBox = document.getElementById('ben-book-bank-box');
+    const bankDetails = document.getElementById('ben-book-bank-details');
+    const mpCard = document.getElementById('btn-pay-method-mp');
+    const trfCard = document.getElementById('btn-pay-method-transfer');
+    const submitBtn = document.getElementById('btn-book-submit-pay');
+    const cfg = { ...DEFAULT_BOOKING_PAY_CONFIG, ...(state.bookingConfig || {}) };
+
+    const items = getPendingAndDraftBookingItems();
+    const total = Math.round(items.reduce((s, it) => s + Number(it.salePrice || 0), 0) * 100) / 100;
+
+    if (sumEl) {
+      const firstIt = items[0] || {};
+      sumEl.innerHTML = `
+        <div class="ben-visit-row">
+          <span class="ben-visit-row-lbl">Servicios</span>
+          <span class="ben-visit-row-val">${escapeHtml(items.map((i) => i.name).join(', ') || 'Sin servicios')}</span>
+        </div>
+        <div class="ben-visit-row">
+          <span class="ben-visit-row-lbl">Fecha y hora</span>
+          <span class="ben-visit-row-val">${escapeHtml(formatReadableDate(firstIt.date) || firstIt.date || '')}${firstIt.time ? ` · ${escapeHtml(formatTime12h(firstIt.time) || firstIt.time)}` : ''}</span>
+        </div>
+        <div class="ben-visit-row">
+          <span class="ben-visit-row-lbl">Especialista</span>
+          <span class="ben-visit-row-val">${escapeHtml([...new Set(items.map((i) => i.performedByName).filter(Boolean))].join(', ') || 'Por asignar')}</span>
+        </div>
+        <div class="ben-visit-row">
+          <span class="ben-visit-row-lbl">Total servicios</span>
+          <span class="ben-visit-row-val tabular">${escapeHtml(formatMoney(total))}</span>
+        </div>
+      `;
+    }
+
+    applyDepositPreset(state.booking.depositPreset || 'min50');
+
+    const mpAllowed = cfg.mpEnabled !== false;
+    if (mpCard) {
+      mpCard.hidden = !mpAllowed;
+      mpCard.classList.toggle('active', state.booking.paymentMethod === 'Mercado Pago');
+    }
+    if (!mpAllowed && state.booking.paymentMethod === 'Mercado Pago') {
+      state.booking.paymentMethod = 'Transferencia';
+    }
+    if (trfCard) {
+      trfCard.classList.toggle('active', state.booking.paymentMethod === 'Transferencia');
+    }
+
+    const isTransfer = state.booking.paymentMethod === 'Transferencia';
+    if (bankBox) bankBox.hidden = !isTransfer;
+    if (bankDetails && isTransfer) {
+      bankDetails.innerHTML = `
+        <div><strong>Banco:</strong> ${escapeHtml(cfg.bankName || 'Santander')}</div>
+        <div><strong>Beneficiario:</strong> ${escapeHtml(cfg.bankBeneficiary || 'Total Beauty Salon')}</div>
+        <div><strong>CLABE / Cuenta:</strong> <span class="tabular">${escapeHtml(cfg.bankClabe || 'Solicítala al enviar tu mensaje por WhatsApp')}</span></div>
+        <div><strong>WhatsApp comprobante:</strong> <span class="tabular">${escapeHtml(cfg.whatsappNumber || '5650560824')}</span></div>
+      `;
+    }
+    if (submitBtn) {
+      submitBtn.textContent = isTransfer
+        ? '🏦 Apartar por Transferencia y Enviar Comprobante'
+        : '💳 Pagar y Apartar Cita';
+    }
+  }
+
+  function renderBookingResultCard(result) {
+    const resCard = document.getElementById('ben-book-result-card');
+    const resBody = document.getElementById('ben-book-result-body');
+    if (!resCard || !resBody) return;
+    if (!result) {
+      resCard.hidden = true;
+      resBody.innerHTML = '';
+      return;
+    }
+
+    [1, 2, 3, 4].forEach((n) => {
+      const s = document.getElementById(`ben-book-step-${n}`);
+      if (s) s.hidden = true;
+    });
+    resCard.hidden = false;
+
+    if (result.type === 'mp_confirmed') {
+      const apt = result.apartado;
+      const firstIt = (apt.items && apt.items[0]) || {};
+      resBody.innerHTML = `
+        <div class="ben-inline-alert ok" style="margin-bottom:12px;">
+          ✅ <strong>¡Pago confirmado con Mercado Pago!</strong> Tu cita ya está apartada en el calendario de Total Beauty.
+        </div>
+        <div class="ben-visit-timeline">
+          <div class="ben-visit-row"><span class="ben-visit-row-lbl">Folio</span><span class="ben-visit-row-val tabular">APT-${String(apt.folio).padStart(4, '0')}</span></div>
+          <div class="ben-visit-row"><span class="ben-visit-row-lbl">Servicios</span><span class="ben-visit-row-val">${escapeHtml((apt.items || []).map((i) => i.name).join(', '))}</span></div>
+          <div class="ben-visit-row"><span class="ben-visit-row-lbl">Fecha y hora</span><span class="ben-visit-row-val">${escapeHtml(formatReadableDate(firstIt.date) || firstIt.date)} · ${escapeHtml(formatTime12h(firstIt.time) || firstIt.time)}</span></div>
+          <div class="ben-visit-row"><span class="ben-visit-row-lbl">Especialista</span><span class="ben-visit-row-val">${escapeHtml(apt.specialistName || firstIt.performedByName || 'Total Beauty')}</span></div>
+          <div class="ben-visit-row"><span class="ben-visit-row-lbl">Anticipo pagado</span><span class="ben-visit-row-val tabular">${escapeHtml(formatMoney(apt.deposit || 0))}</span></div>
+          <div class="ben-visit-row"><span class="ben-visit-row-lbl">Saldo en sucursal</span><span class="ben-visit-row-val tabular">${escapeHtml(formatMoney(apt.remaining || 0))}</span></div>
+        </div>
+        <div class="ben-step-nav" style="margin-top:14px;">
+          <button type="button" class="ben-btn ben-btn-outline" id="btn-book-go-visits">🗓️ Ver en Mis Visitas</button>
+          <button type="button" class="ben-btn ben-btn-primary" id="btn-book-new-another">+ Agendar otra cita</button>
+        </div>
+      `;
+    } else if (result.type === 'transfer_pending') {
+      const req = result.request;
+      const waUrl = result.whatsappUrl;
+      const firstIt = (req.items && req.items[0]) || {};
+      resBody.innerHTML = `
+        <div class="ben-inline-alert info" style="margin-bottom:12px;">
+          ⏳ <strong>Solicitud registrada (${escapeHtml(req.requestFolio)}).</strong> Envíamos tu comprobante por WhatsApp para validar la transferencia y apartar tu espacio en el calendario.
+        </div>
+        <div class="ben-visit-timeline">
+          <div class="ben-visit-row"><span class="ben-visit-row-lbl">Servicios</span><span class="ben-visit-row-val">${escapeHtml((req.items || []).map((i) => i.name).join(', '))}</span></div>
+          <div class="ben-visit-row"><span class="ben-visit-row-lbl">Fecha y hora</span><span class="ben-visit-row-val">${escapeHtml(formatReadableDate(firstIt.date) || firstIt.date)} · ${escapeHtml(formatTime12h(firstIt.time) || firstIt.time)}</span></div>
+          <div class="ben-visit-row"><span class="ben-visit-row-lbl">Monto a transferir</span><span class="ben-visit-row-val tabular">${escapeHtml(formatMoney(req.depositAmount || 0))}</span></div>
+          <div class="ben-visit-row"><span class="ben-visit-row-lbl">Saldo pendiente</span><span class="ben-visit-row-val tabular">${escapeHtml(formatMoney(Math.max(0, Number(req.totalSale || 0) - Number(req.depositAmount || 0))))}</span></div>
+        </div>
+        <a href="${escapeHtml(waUrl)}" target="_blank" rel="noopener" class="ben-btn ben-btn-primary ben-btn-sheen" id="btn-book-send-wa-receipt" style="margin-top:12px; text-decoration:none;">
+          📲 Enviar Comprobante por WhatsApp
+        </a>
+        <div class="ben-step-nav" style="margin-top:10px;">
+          <button type="button" class="ben-btn ben-btn-outline" id="btn-book-go-visits">🗓️ Ver en Mis Visitas</button>
+          <button type="button" class="ben-btn ben-btn-soft" id="btn-book-new-another">+ Nueva Cita</button>
+        </div>
+      `;
+    } else if (result.type === 'mp_error') {
+      resBody.innerHTML = `
+        <div class="ben-inline-alert err" style="margin-bottom:12px;">
+          ${escapeHtml(result.message || 'No se pudo confirmar tu pago en Mercado Pago.')}
+        </div>
+        <button type="button" class="ben-btn ben-btn-primary" id="btn-book-retry-step4">← Volver a intentar</button>
+      `;
+    }
+
+    const goVisitsBtn = document.getElementById('btn-book-go-visits');
+    if (goVisitsBtn) goVisitsBtn.addEventListener('click', () => switchDashboardTab('visitas'));
+    const newAnotherBtn = document.getElementById('btn-book-new-another');
+    if (newAnotherBtn) newAnotherBtn.addEventListener('click', () => resetBookingWizard());
+    const retryBtn = document.getElementById('btn-book-retry-step4');
+    if (retryBtn) {
+      retryBtn.addEventListener('click', () => {
+        state.booking.lastResult = null;
+        goToBookingStep(4);
+      });
+    }
+  }
+
+  function resetBookingWizard() {
+    state.booking = {
+      step: 1,
+      selectedServiceIds: [],
+      items: [],
+      specialistId: '',
+      date: formatLocalDateKey(new Date()),
+      time: '',
+      depositPreset: 'min50',
+      depositAmount: 50,
+      paymentMethod: 'Mercado Pago',
+      lastResult: null,
+    };
+    prefillClientBookingContact();
+    renderBookingWizard();
+  }
+
+  function goToBookingStep(nextStep) {
+    const step = Math.max(1, Math.min(4, Number(nextStep) || 1));
+    state.booking.step = step;
+    state.booking.lastResult = null;
+    renderBookingWizard();
+  }
+
+  function renderBookingWizard() {
+    if (state.booking.lastResult) {
+      renderBookingResultCard(state.booking.lastResult);
+      return;
+    }
+    const resCard = document.getElementById('ben-book-result-card');
+    if (resCard) resCard.hidden = true;
+
+    const step = state.booking.step || 1;
+    const badgeEl = document.getElementById('ben-book-step-badge');
+    if (badgeEl) badgeEl.textContent = `Paso ${step} / 4`;
+
+    document.querySelectorAll('[data-book-pill]').forEach((el) => {
+      const p = Number(el.dataset.bookPill || 0);
+      el.classList.toggle('active', p === step);
+      el.classList.toggle('done', p < step);
+    });
+
+    [1, 2, 3, 4].forEach((n) => {
+      const s = document.getElementById(`ben-book-step-${n}`);
+      if (s) s.hidden = n !== step;
+    });
+
+    if (step === 1) renderBookingServiceList();
+    if (step === 2) {
+      renderBookingSpecialistSelect();
+      renderBookingAvailableSlots();
+    }
+    if (step === 3) prefillClientBookingContact();
+    if (step === 4) renderBookingStep4();
+  }
+
+  function buildTransferWhatsAppUrl(req, cfg) {
+    const waDigits = String((cfg && cfg.whatsappNumber) || '5650560824').replace(/\D/g, '') || '5650560824';
+    const fullPhone = waDigits.length === 10 ? `52${waDigits}` : waDigits;
+    const itemsTxt = (Array.isArray(req.items) ? req.items : []).map((i) => i.name).join(', ');
+    const firstIt = (Array.isArray(req.items) && req.items[0]) || {};
+    const msg = [
+      'Hola Total Beauty, acabo de solicitar una cita y adjunto mi comprobante de transferencia:',
+      `Folio: ${req.requestFolio}`,
+      `Clienta: ${req.clientName}`,
+      `WhatsApp: ${req.phone}`,
+      `Servicios: ${itemsTxt}`,
+      `Fecha y hora: ${firstIt.date || ''} ${formatTime12h(firstIt.time) || firstIt.time || ''}`,
+      `Especialista: ${req.specialistName || firstIt.performedByName || 'Por asignar'}`,
+      `Monto transferido: ${formatMoney(req.depositAmount || 0)}`,
+    ].join('\n');
+    return `https://wa.me/${fullPhone}?text=${encodeURIComponent(msg)}`;
+  }
+
+  async function finalizeMercadoPagoApartado(req, paymentId, paidAmount) {
+    const existingApt = (Array.isArray(state.apartados) ? state.apartados : []).find((a) => (
+      a && ((paymentId && String(a.mpPaymentId || '') === String(paymentId)) || (req.apartadoId && String(a.id) === String(req.apartadoId)))
+    ));
+    if (existingApt) {
+      return existingApt;
+    }
+
+    const apartados = loadJsonArray('tb_pv_apartados');
+    const maxFolio = apartados.reduce((mx, a) => Math.max(mx, Number((a && a.folio) || 0) || 0), 0);
+    let nextStoredFolio = 1;
+    try { nextStoredFolio = Number(localStorage.getItem('tb_pv_next_apartado_folio') || 1) || 1; } catch { nextStoredFolio = 1; }
+    const assignedFolio = Math.max(maxFolio + 1, nextStoredFolio);
+    try { localStorage.setItem('tb_pv_next_apartado_folio', String(assignedFolio + 1)); } catch { /* ignore */ }
+
+    const now = new Date();
+    const todayKey = formatLocalDateKey(now);
+    const nowIso = now.toISOString();
+    const items = Array.isArray(req.items) ? req.items.map((i) => ({ ...i })) : [];
+    const totalSale = Number(req.totalSale || items.reduce((s, i) => s + Number(i.salePrice || 0), 0) || 0);
+    const depositVal = Math.max(0, Number(paidAmount || req.depositAmount || 0));
+
+    const newApartado = {
+      id: `apt_mp_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
+      folio: assignedFolio,
+      createdAt: nowIso,
+      createdDateKey: todayKey,
+      createdByName: `${req.clientName || 'Clienta'} (App VIP · MP)`,
+      createdByUsername: 'appclientes',
+      cashierName: 'Mercado Pago Online',
+      depositReceivedByName: 'Mercado Pago Online',
+      client: req.clientName || 'Clienta VIP',
+      phone: req.phone || '',
+      specialistUserId: req.specialistUserId || (items[0] && items[0].performedByUserId) || '',
+      specialistUsername: req.specialistUsername || (items[0] && items[0].performedByUsername) || '',
+      specialistName: req.specialistName || (items[0] && items[0].performedByName) || '',
+      items,
+      totalSale,
+      totalSalon: Number(req.totalSalon != null ? req.totalSalon : totalSale),
+      deposit: depositVal,
+      paidTotal: depositVal,
+      remaining: Math.max(0, Math.round((totalSale - depositVal) * 100) / 100),
+      withoutApartado: false,
+      payments: depositVal > 0
+        ? [{
+            amount: depositVal,
+            method: 'Mercado Pago',
+            dateKey: todayKey,
+            timestamp: nowIso,
+            receivedByName: 'Mercado Pago Online',
+            receivedByUsername: 'mercadopago',
+            cashierName: 'Mercado Pago Online',
+            mpPaymentId: String(paymentId || ''),
+            bookingRequestId: req.id,
+          }]
+        : [],
+      arrived: false,
+      status: 'scheduled',
+      saleFolio: null,
+      completedAt: null,
+      source: 'appclientes_mp',
+      mpPaymentId: String(paymentId || ''),
+      rescheduleNote: req.notes || '',
+    };
+
+    await pushArrayDocToFirebase('tb_pv_apartados', newApartado);
+
+    const updatedReq = {
+      ...req,
+      status: 'confirmed_mp',
+      mpPaymentId: String(paymentId || ''),
+      apartadoId: newApartado.id,
+      apartadoFolio: assignedFolio,
+      updatedAt: nowIso,
+    };
+    await pushArrayDocToFirebase(BOOKING_REQUESTS_COLLECTION, updatedReq);
+    try { localStorage.removeItem(MP_PENDING_DRAFT_KEY); } catch { /* ignore */ }
+    return newApartado;
+  }
+
+  async function submitClientBooking() {
+    setInlineFeedback('ben-book-step4-err', '');
+
+    const committed = commitCurrentBatchToBookingItems();
+    const items = Array.isArray(state.booking.items) ? state.booking.items : [];
+    if (!committed.ok || items.length === 0) {
+      setInlineFeedback('ben-book-step4-err', committed.error || 'Selecciona al menos un servicio con fecha y horario.');
+      return { ok: false, error: committed.error || 'Faltan servicios.' };
+    }
+
+    const clientNameRaw = (document.getElementById('ben-book-client') || {}).value || (state.sessionClient && state.sessionClient.fullName) || '';
+    const phoneRaw = (document.getElementById('ben-book-phone') || {}).value || (state.sessionClient && state.sessionClient.phone) || '';
+    const notesRaw = (document.getElementById('ben-book-notes') || {}).value || '';
+
+    const clientName = formatClientFullName(clientNameRaw);
+    const phoneNorm = normalizePhoneKey(phoneRaw);
+    if (!clientName) {
+      setInlineFeedback('ben-book-step4-err', 'Ingresa tu nombre completo.');
+      return { ok: false, error: 'Nombre requerido.' };
+    }
+    if (phoneNorm.length !== 10) {
+      setInlineFeedback('ben-book-step4-err', 'Ingresa tu número de WhatsApp a 10 dígitos.');
+      return { ok: false, error: 'WhatsApp a 10 dígitos requerido.' };
+    }
+
+    const totalSale = Math.round(items.reduce((s, it) => s + Number(it.salePrice || 0), 0) * 100) / 100;
+    const totalSalon = Math.round(items.reduce((s, it) => s + Number(it.salonPrice != null ? it.salonPrice : it.salePrice || 0), 0) * 100) / 100;
+    const depInput = document.getElementById('ben-book-deposit');
+    const depVal = Math.round((Number(depInput ? depInput.value : state.booking.depositAmount) || 0) * 100) / 100;
+    const minReq = totalSale > 0 && totalSale < 50 ? totalSale : 50;
+    if (depVal < minReq) {
+      setInlineFeedback('ben-book-step4-err', `El anticipo mínimo para apartar es ${formatMoney(minReq)}.`);
+      return { ok: false, error: `Anticipo mínimo ${minReq}` };
+    }
+    if (totalSale > 0 && depVal > totalSale) {
+      setInlineFeedback('ben-book-step4-err', 'El anticipo no puede ser mayor al total de tus servicios.');
+      return { ok: false, error: 'Anticipo excede total' };
+    }
+
+    const nowIso = new Date().toISOString();
+    const firstIt = items[0] || {};
+    const method = state.booking.paymentMethod === 'Transferencia' ? 'Transferencia' : 'Mercado Pago';
+    const randCode = Math.random().toString(36).toUpperCase().replace(/[^A-Z0-9]/g, '').slice(2, 6) || 'TB01';
+    const requestFolio = `${method === 'Transferencia' ? 'TRF' : 'MP'}-${randCode}`;
+
+    const bookingReq = {
+      id: `req_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
+      requestFolio,
+      clientId: (state.sessionClient && state.sessionClient.id) || '',
+      clientName,
+      phone: phoneNorm,
+      phoneNormalized: phoneNorm,
+      specialistUserId: firstIt.performedByUserId || '',
+      specialistUsername: firstIt.performedByUsername || '',
+      specialistName: [...new Set(items.map((i) => i.performedByName).filter(Boolean))].join(', ') || 'Por asignar',
+      scheduledDate: firstIt.date || '',
+      scheduledTime: firstIt.time || '',
+      items,
+      totalSale,
+      totalSalon,
+      depositAmount: depVal,
+      paymentMethod: method,
+      status: method === 'Transferencia' ? 'pending_transfer' : 'pending_mp',
+      notes: String(notesRaw || '').trim(),
+      createdAt: nowIso,
+      updatedAt: nowIso,
+    };
+
+    const cfg = { ...DEFAULT_BOOKING_PAY_CONFIG, ...(state.bookingConfig || {}) };
+
+    if (method === 'Transferencia') {
+      await pushArrayDocToFirebase(BOOKING_REQUESTS_COLLECTION, bookingReq);
+      const whatsappUrl = buildTransferWhatsAppUrl(bookingReq, cfg);
+      state.booking.lastResult = {
+        type: 'transfer_pending',
+        request: bookingReq,
+        whatsappUrl,
+      };
+      renderDashboard();
+      renderBookingWizard();
+      return { ok: true, mode: 'transfer', request: bookingReq, whatsappUrl };
+    }
+
+    // Mercado Pago Checkout Pro
+    const mpBase = String(cfg.mpApiBaseUrl || '').replace(/\/+$/, '');
+    if (!mpBase) {
+      setInlineFeedback('ben-book-step4-err', 'Mercado Pago aún no está configurado en el servidor. Puedes apartar por Transferencia Bancaria.');
+      return { ok: false, error: 'MP_API_NOT_CONFIGURED' };
+    }
+
+    await pushArrayDocToFirebase(BOOKING_REQUESTS_COLLECTION, bookingReq);
+    try { localStorage.setItem(MP_PENDING_DRAFT_KEY, JSON.stringify(bookingReq)); } catch { /* ignore */ }
+
+    const submitBtn = document.getElementById('btn-book-submit-pay');
+    if (submitBtn) submitBtn.disabled = true;
+    try {
+      const returnUrl = getPublicAppUrl().split('?')[0];
+      const res = await fetch(`${mpBase}/api/mp-create-preference`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          draftId: bookingReq.id,
+          title: `Anticipo Cita Total Beauty (${items.map((i) => i.name).join(', ')})`.slice(0, 220),
+          amount: depVal,
+          clientName,
+          clientPhone: phoneNorm,
+          returnUrl,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      const initPoint = data && (data.initPoint || data.init_point || data.sandbox_init_point);
+      const preferenceId = data && (data.preferenceId || data.id || '');
+      if (!res.ok || !data || !data.ok || !initPoint) {
+        const errMsg = (data && data.error) || 'No se pudo iniciar el pago con Mercado Pago.';
+        setInlineFeedback('ben-book-step4-err', errMsg);
+        return { ok: false, error: errMsg };
+      }
+      if (typeof window !== 'undefined' && window.location && typeof window.location.assign === 'function') {
+        try {
+          if (typeof navigator !== 'undefined' && navigator.userAgent !== 'node') {
+            window.location.href = initPoint;
+          }
+        } catch { /* ignore */ }
+      }
+      return { ok: true, mode: 'mercadopago_redirect', initPoint, preferenceId, request: bookingReq };
+    } catch (err) {
+      const msg = (err && err.message) || 'Error de conexión con Mercado Pago.';
+      setInlineFeedback('ben-book-step4-err', msg);
+      return { ok: false, error: msg };
+    } finally {
+      if (submitBtn) submitBtn.disabled = false;
+    }
+  }
+
+  async function handleMercadoPagoReturn(searchOverride = null) {
+    const searchStr = searchOverride != null
+      ? String(searchOverride)
+      : (typeof window !== 'undefined' && window.location ? String(window.location.search || '') : '');
+    if (!searchStr || !searchStr.includes('=')) return null;
+
+    const params = new URLSearchParams(searchStr);
+    const mpStatus = params.get('mp_status') || params.get('status') || '';
+    const paymentId = params.get('payment_id') || params.get('collection_id') || '';
+    const draftId = params.get('draft_id') || params.get('external_reference') || '';
+    if (!mpStatus && !paymentId && !draftId) return null;
+
+    if (mpStatus === 'failure' || mpStatus === 'rejected') {
+      state.booking.lastResult = {
+        type: 'mp_error',
+        message: 'El pago con Mercado Pago fue rechazado o cancelado. Puedes intentar nuevamente o elegir Transferencia.',
+      };
+      switchDashboardTab('agendar');
+      return { ok: false, status: mpStatus };
+    }
+
+    const cfg = { ...DEFAULT_BOOKING_PAY_CONFIG, ...(state.bookingConfig || {}) };
+    const mpBase = String(cfg.mpApiBaseUrl || '').replace(/\/+$/, '');
+    if (!mpBase) return null;
+
+    let draftReq = (Array.isArray(state.bookingRequests) ? state.bookingRequests : []).find((r) => r && String(r.id) === String(draftId));
+    if (!draftReq) {
+      try {
+        const cached = localStorage.getItem(MP_PENDING_DRAFT_KEY);
+        if (cached) draftReq = JSON.parse(cached);
+      } catch { draftReq = null; }
+    }
+    if (!draftReq) return null;
+
+    try {
+      const qs = new URLSearchParams();
+      if (paymentId) qs.set('payment_id', paymentId);
+      if (draftReq.id) qs.set('external_reference', draftReq.id);
+      const res = await fetch(`${mpBase}/api/mp-verify-payment?${qs.toString()}`);
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data && data.ok && data.approved) {
+        const apt = await finalizeMercadoPagoApartado(draftReq, data.paymentId || paymentId, data.amount || draftReq.depositAmount);
+        state.booking.lastResult = {
+          type: 'mp_confirmed',
+          apartado: apt,
+          paymentId: data.paymentId || paymentId,
+        };
+        renderDashboard();
+        switchDashboardTab('agendar');
+        if (typeof window !== 'undefined' && window.history && typeof window.history.replaceState === 'function') {
+          try { window.history.replaceState({}, '', window.location.pathname || ''); } catch { /* ignore */ }
+        }
+        return { ok: true, approved: true, apartado: apt };
+      }
+
+      state.booking.lastResult = {
+        type: 'mp_error',
+        message: 'Mercado Pago aún reporta tu pago como pendiente. Cuando se apruebe, recarga tu app.',
+      };
+      switchDashboardTab('agendar');
+      return { ok: false, approved: false, status: (data && data.status) || mpStatus };
+    } catch {
+      return { ok: false, error: 'MP_VERIFY_FAILED' };
+    }
+  }
+
+  function bindBookingWizardEvents() {
+    const searchEl = document.getElementById('ben-book-service-search');
+    if (searchEl) searchEl.addEventListener('input', renderBookingServiceList);
+
+    const srvListEl = document.getElementById('ben-book-service-list');
+    if (srvListEl) {
+      srvListEl.addEventListener('click', (e) => {
+        const btn = e.target && e.target.closest ? e.target.closest('[data-book-service-id]') : null;
+        if (!btn) return;
+        const id = String(btn.dataset.bookServiceId || '');
+        if (!id) return;
+        const exists = state.booking.selectedServiceIds.includes(id);
+        state.booking.selectedServiceIds = exists
+          ? state.booking.selectedServiceIds.filter((x) => x !== id)
+          : [...state.booking.selectedServiceIds, id];
+        setInlineFeedback('ben-book-step1-err', '');
+        renderBookingServiceList();
+      });
+    }
+
+    const draftListEl = document.getElementById('ben-book-draft-list');
+    if (draftListEl) {
+      draftListEl.addEventListener('click', (e) => {
+        const btn = e.target && e.target.closest ? e.target.closest('[data-remove-draft-idx]') : null;
+        if (!btn) return;
+        const idx = Number(btn.dataset.removeDraftIdx);
+        if (Number.isInteger(idx) && idx >= 0 && idx < state.booking.items.length) {
+          state.booking.items.splice(idx, 1);
+          renderBookingServiceList();
+        }
+      });
+    }
+
+    const s1Next = document.getElementById('btn-book-step1-next');
+    if (s1Next) {
+      s1Next.addEventListener('click', () => {
+        if (state.booking.selectedServiceIds.length === 0 && state.booking.items.length === 0) {
+          setInlineFeedback('ben-book-step1-err', 'Toca al menos un servicio para continuar.');
+          return;
+        }
+        setInlineFeedback('ben-book-step1-err', '');
+        if (state.booking.selectedServiceIds.length > 0) {
+          goToBookingStep(2);
+        } else {
+          goToBookingStep(3);
+        }
+      });
+    }
+
+    const specSel = document.getElementById('ben-book-specialist');
+    if (specSel) {
+      specSel.addEventListener('change', () => {
+        state.booking.specialistId = specSel.value;
+        state.booking.time = '';
+        renderBookingAvailableSlots();
+      });
+    }
+
+    const dateIn = document.getElementById('ben-book-date');
+    if (dateIn) {
+      dateIn.addEventListener('change', () => {
+        state.booking.date = dateIn.value;
+        state.booking.time = '';
+        renderBookingAvailableSlots();
+      });
+    }
+
+    const pillsEl = document.getElementById('ben-book-time-pills');
+    if (pillsEl) {
+      pillsEl.addEventListener('click', (e) => {
+        const btn = e.target && e.target.closest ? e.target.closest('[data-book-time-val]') : null;
+        if (!btn) return;
+        state.booking.time = btn.dataset.bookTimeVal || '';
+        const timeSel = document.getElementById('ben-book-time');
+        if (timeSel) timeSel.value = state.booking.time;
+        setInlineFeedback('ben-book-step2-err', '');
+        renderBookingAvailableSlots();
+      });
+    }
+
+    const addAnotherBtn = document.getElementById('btn-book-add-another');
+    if (addAnotherBtn) {
+      addAnotherBtn.addEventListener('click', () => {
+        const res = commitCurrentBatchToBookingItems();
+        if (!res.ok) {
+          setInlineFeedback('ben-book-step2-err', res.error || 'Elige día y hora primero para agregar otro servicio.');
+          return;
+        }
+        state.booking.time = '';
+        goToBookingStep(1);
+      });
+    }
+
+    const s2Back = document.getElementById('btn-book-step2-back');
+    if (s2Back) s2Back.addEventListener('click', () => goToBookingStep(1));
+
+    const s2Next = document.getElementById('btn-book-step2-next');
+    if (s2Next) {
+      s2Next.addEventListener('click', () => {
+        const res = commitCurrentBatchToBookingItems();
+        if (!res.ok) {
+          setInlineFeedback('ben-book-step2-err', res.error || 'Selecciona un horario disponible.');
+          return;
+        }
+        setInlineFeedback('ben-book-step2-err', '');
+        goToBookingStep(3);
+      });
+    }
+
+    const s3Back = document.getElementById('btn-book-step3-back');
+    if (s3Back) s3Back.addEventListener('click', () => goToBookingStep(2));
+
+    const s3Next = document.getElementById('btn-book-step3-next');
+    if (s3Next) {
+      s3Next.addEventListener('click', () => {
+        const nameVal = formatClientFullName((document.getElementById('ben-book-client') || {}).value || '');
+        const phoneVal = normalizePhoneKey((document.getElementById('ben-book-phone') || {}).value || '');
+        if (!nameVal || phoneVal.length !== 10) {
+          setInlineFeedback('ben-book-step3-err', 'Verifica tu nombre completo y WhatsApp a 10 dígitos.');
+          return;
+        }
+        setInlineFeedback('ben-book-step3-err', '');
+        goToBookingStep(4);
+      });
+    }
+
+    document.querySelectorAll('[data-dep-preset]').forEach((btn) => {
+      btn.addEventListener('click', () => applyDepositPreset(btn.dataset.depPreset));
+    });
+
+    const depIn = document.getElementById('ben-book-deposit');
+    if (depIn) {
+      depIn.addEventListener('input', () => {
+        state.booking.depositAmount = Number(depIn.value || 0);
+        document.querySelectorAll('[data-dep-preset]').forEach((b) => b.classList.remove('active'));
+      });
+    }
+
+    document.querySelectorAll('[data-book-pay]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        state.booking.paymentMethod = btn.dataset.bookPay || 'Mercado Pago';
+        setInlineFeedback('ben-book-step4-err', '');
+        renderBookingStep4();
+      });
+    });
+
+    const copyBtn = document.getElementById('btn-book-copy-clabe');
+    if (copyBtn) {
+      copyBtn.addEventListener('click', async () => {
+        const clabe = (state.bookingConfig && state.bookingConfig.bankClabe) || '';
+        if (!clabe) {
+          setInlineFeedback('ben-book-step4-err', 'Aún no se configura la CLABE. Envía mensaje por WhatsApp para recibirla.');
+          return;
+        }
+        try {
+          if (navigator && navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+            await navigator.clipboard.writeText(clabe);
+          }
+          copyBtn.textContent = '✓ CLABE copiada';
+          setTimeout(() => { copyBtn.textContent = '📋 Copiar CLABE / Cuenta'; }, 2000);
+        } catch { /* ignore */ }
+      });
+    }
+
+    const s4Back = document.getElementById('btn-book-step4-back');
+    if (s4Back) s4Back.addEventListener('click', () => goToBookingStep(3));
+
+    const submitPayBtn = document.getElementById('btn-book-submit-pay');
+    if (submitPayBtn) submitPayBtn.addEventListener('click', submitClientBooking);
   }
 
   init();

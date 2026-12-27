@@ -1073,8 +1073,458 @@
     if (countIn) countIn.addEventListener('input', refreshMenuManualVisitsPreview);
   }
 
+  function loadMenuCrmClients() {
+    try {
+      const raw = localStorage.getItem('tb_crm_clients');
+      const arr = raw ? JSON.parse(raw) : [];
+      return Array.isArray(arr) ? arr : [];
+    } catch {
+      return [];
+    }
+  }
+
+  function renderVipAccountVerificationCard() {
+    const card = document.getElementById('card-verify-vip-accounts');
+    const badge = document.getElementById('menu-verify-vip-badge');
+    const listEl = document.getElementById('menu-verify-vip-list');
+    const searchEl = document.getElementById('menu-verify-vip-search');
+    if (!card || !listEl) return;
+
+    const allowed = isPrivilegedMenuVisitRole();
+    if (!allowed) {
+      card.hidden = true;
+      card.style.display = 'none';
+      return;
+    }
+    card.hidden = false;
+    card.style.display = '';
+
+    const q = String((searchEl && searchEl.value) || '').trim().toLowerCase();
+    const vipAccounts = loadMenuCrmClients()
+      .filter((c) => c && c.beneficiosRegistered === true)
+      .sort((a, b) => {
+        const av = a.accountVerified === true ? 1 : 0;
+        const bv = b.accountVerified === true ? 1 : 0;
+        if (av !== bv) return av - bv;
+        return String(b.updatedAt || b.createdAt || '').localeCompare(String(a.updatedAt || a.createdAt || ''));
+      });
+
+    const pendingCount = vipAccounts.filter((c) => c.accountVerified !== true).length;
+    if (badge) {
+      badge.textContent = pendingCount > 0 ? `${pendingCount} pendiente${pendingCount === 1 ? '' : 's'}` : 'Al día';
+      badge.className = `badge ${pendingCount > 0 ? 'badge-warn' : 'badge-success'} tabular`;
+    }
+
+    const filtered = q
+      ? vipAccounts.filter((c) => `${c.fullName || ''} ${c.phone || ''} ${c.curpOrRfc || ''}`.toLowerCase().includes(q))
+      : vipAccounts;
+
+    if (filtered.length === 0) {
+      listEl.innerHTML = `<div style="padding:12px 14px; border-radius:12px; background:#f9f5f7; color:#6b5b63; font-size:13px;">${q ? 'No hay cuentas que coincidan con tu búsqueda.' : 'No hay cuentas VIP registradas pendientes.'}</div>`;
+      return;
+    }
+
+    listEl.innerHTML = filtered.slice(0, 15).map((c) => {
+      const verified = c.accountVerified === true;
+      const bdayTxt = c.birthday ? c.birthday : 'Sin Datos';
+      const curpTxt = c.curpOrRfc ? c.curpOrRfc : 'Sin Datos';
+      return `
+        <div style="display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:10px; padding:12px 14px; border-radius:14px; border:1px solid ${verified ? '#bbf7d0' : '#fde68a'}; background:${verified ? '#f0fdf4' : '#fffbeb'};">
+          <div style="display:flex; flex-direction:column; gap:2px; min-width:210px; flex:1;">
+            <strong style="font-size:14px; color:#2b1521;">${escapeHtml(c.fullName || 'Clienta VIP')}</strong>
+            <span style="font-size:12px; color:#614b57;">📱 ${escapeHtml(c.phone || c.phoneNormalized || 'Sin teléfono')} · CURP/RFC: ${escapeHtml(curpTxt)} · 🎂 ${escapeHtml(bdayTxt)}</span>
+            ${verified
+              ? `<span style="font-size:11.5px; color:#15803d; font-weight:700;">✅ Cuenta Verificada${c.verifiedByName ? ` por ${escapeHtml(c.verifiedByName)}` : ''}</span>`
+              : `<span style="font-size:11.5px; color:#b45309; font-weight:700;">⏳ Pendiente · Solicitar INE en sucursal</span>`}
+          </div>
+          <div>
+            ${verified
+              ? '<span class="badge badge-success">Verificada</span>'
+              : `<button type="button" class="btn btn-primary btn-sm" data-verify-vip-id="${escapeHtml(c.id)}">✅ Verificar Cuenta (INE)</button>`}
+          </div>
+        </div>
+      `;
+    }).join('');
+  }
+
+  async function verifyVipClientAccount(clientId) {
+    if (!isPrivilegedMenuVisitRole()) {
+      showToast('Solo Administrador o Gerente puede verificar cuentas con INE.', 'error');
+      return { ok: false, error: 'Permiso denegado' };
+    }
+    const list = loadMenuCrmClients();
+    const idx = list.findIndex((c) => c && String(c.id) === String(clientId));
+    if (idx === -1) {
+      showToast('No se encontró la cuenta de la clienta.', 'error');
+      return { ok: false, error: 'No encontrada' };
+    }
+    const nowIso = new Date().toISOString();
+    const updated = {
+      ...list[idx],
+      accountVerified: true,
+      verifiedAt: nowIso,
+      verifiedByName: activeUser.name || activeUser.username,
+      verifiedByRole: activeUser.role,
+      updatedAt: nowIso,
+    };
+    list[idx] = updated;
+    localStorage.setItem('tb_crm_clients', JSON.stringify(list));
+
+    if (window.TBFirebaseSync) {
+      if (typeof window.TBFirebaseSync.forceUpsertArrayItem === 'function') {
+        await window.TBFirebaseSync.forceUpsertArrayItem('tb_crm_clients', updated).catch(() => {});
+      } else if (typeof window.TBFirebaseSync.flushNow === 'function') {
+        await window.TBFirebaseSync.flushNow().catch(() => {});
+      }
+    }
+
+    renderVipAccountVerificationCard();
+    showToast(`✅ Cuenta de ${updated.fullName || 'clienta'} verificada con INE.`, 'success', 4500);
+    return { ok: true, client: updated };
+  }
+
+  function initMenuVipVerificationUi() {
+    renderVipAccountVerificationCard();
+    const searchEl = document.getElementById('menu-verify-vip-search');
+    if (searchEl) searchEl.addEventListener('input', renderVipAccountVerificationCard);
+
+    const listEl = document.getElementById('menu-verify-vip-list');
+    if (listEl) {
+      listEl.addEventListener('click', (e) => {
+        const btn = e.target && e.target.closest ? e.target.closest('[data-verify-vip-id]') : null;
+        if (btn) verifyVipClientAccount(btn.dataset.verifyVipId);
+      });
+    }
+
+    const refreshBtn = document.getElementById('btn-menu-verify-vip-refresh');
+    if (refreshBtn) {
+      refreshBtn.addEventListener('click', async () => {
+        if (window.TBFirebaseSync && typeof window.TBFirebaseSync.pullNow === 'function') {
+          await window.TBFirebaseSync.pullNow().catch(() => {});
+        }
+        renderVipAccountVerificationCard();
+        showToast('Lista de cuentas VIP actualizada.');
+      });
+    }
+
+    if (typeof window.addEventListener === 'function') {
+      window.addEventListener('tb-firebase-sync', (ev) => {
+        if (!ev || !ev.detail || ev.detail.key === 'tb_crm_clients') {
+          renderVipAccountVerificationCard();
+        }
+        if (!ev || !ev.detail || ev.detail.key === 'tb_client_booking_requests' || ev.detail.key === 'tb_client_booking_config') {
+          renderClientTransferValidationCard();
+        }
+      });
+    }
+  }
+
+  const DEFAULT_BOOKING_PAY_CONFIG = {
+    bankName: 'Santander',
+    bankBeneficiary: 'Total Beauty Salon',
+    bankClabe: '',
+    whatsappNumber: '5650560824',
+    mpApiBaseUrl: '',
+    mpEnabled: true,
+  };
+
+  function loadClientBookingConfig() {
+    try {
+      const raw = localStorage.getItem('tb_client_booking_config');
+      const parsed = raw ? JSON.parse(raw) : {};
+      return { ...DEFAULT_BOOKING_PAY_CONFIG, ...(parsed && typeof parsed === 'object' ? parsed : {}) };
+    } catch {
+      return { ...DEFAULT_BOOKING_PAY_CONFIG };
+    }
+  }
+
+  function loadClientBookingRequests() {
+    try {
+      const raw = localStorage.getItem('tb_client_booking_requests');
+      const arr = raw ? JSON.parse(raw) : [];
+      return Array.isArray(arr) ? arr : [];
+    } catch {
+      return [];
+    }
+  }
+
+  function populatePayConfigInputs() {
+    const cfg = loadClientBookingConfig();
+    const setV = (id, val) => { const el = document.getElementById(id); if (el) el.value = val || ''; };
+    setV('cfg-pay-bank', cfg.bankName);
+    setV('cfg-pay-beneficiary', cfg.bankBeneficiary);
+    setV('cfg-pay-clabe', cfg.bankClabe);
+    setV('cfg-pay-whatsapp', cfg.whatsappNumber || '5650560824');
+    setV('cfg-pay-mp-url', cfg.mpApiBaseUrl);
+    const chk = document.getElementById('cfg-pay-mp-enabled');
+    if (chk) chk.checked = cfg.mpEnabled !== false;
+  }
+
+  async function saveClientPayConfig() {
+    if (!isPrivilegedMenuVisitRole()) {
+      showToast('Solo Administrador o Gerente puede configurar pagos online.', 'error');
+      return null;
+    }
+    const val = (id) => String(((document.getElementById(id) || {}).value) || '').trim();
+    const chk = document.getElementById('cfg-pay-mp-enabled');
+    const nextCfg = {
+      bankName: val('cfg-pay-bank') || 'Santander',
+      bankBeneficiary: val('cfg-pay-beneficiary') || 'Total Beauty Salon',
+      bankClabe: val('cfg-pay-clabe'),
+      whatsappNumber: val('cfg-pay-whatsapp').replace(/\D/g, '') || '5650560824',
+      mpApiBaseUrl: val('cfg-pay-mp-url').replace(/\/+$/, ''),
+      mpEnabled: Boolean(chk ? chk.checked : true),
+      updatedAt: new Date().toISOString(),
+      updatedBy: activeUser.name || activeUser.username,
+    };
+    localStorage.setItem('tb_client_booking_config', JSON.stringify(nextCfg));
+    if (window.TBFirebaseSync && typeof window.TBFirebaseSync.flushNow === 'function') {
+      await window.TBFirebaseSync.flushNow().catch(() => {});
+    }
+    showToast('✅ Configuración de transferencias y Mercado Pago guardada.', 'success');
+    const panel = document.getElementById('menu-client-pay-config-panel');
+    if (panel) {
+      panel.hidden = true;
+      panel.style.display = 'none';
+    }
+    return nextCfg;
+  }
+
+  function renderClientTransferValidationCard() {
+    const card = document.getElementById('card-client-transfer-validation');
+    const badge = document.getElementById('menu-transfer-pending-badge');
+    const listEl = document.getElementById('menu-transfer-requests-list');
+    const cfgToggleBtn = document.getElementById('btn-menu-pay-config-toggle');
+    if (!card || !listEl) return;
+
+    const isPriv = isPrivilegedMenuVisitRole();
+    if (cfgToggleBtn) {
+      cfgToggleBtn.hidden = !isPriv;
+      cfgToggleBtn.style.display = isPriv ? 'inline-flex' : 'none';
+    }
+
+    const reqs = loadClientBookingRequests()
+      .filter((r) => r && r.paymentMethod === 'Transferencia')
+      .sort((a, b) => {
+        const ap = a.status === 'pending_transfer' ? 0 : 1;
+        const bp = b.status === 'pending_transfer' ? 0 : 1;
+        if (ap !== bp) return ap - bp;
+        return String(b.createdAt || '').localeCompare(String(a.createdAt || ''));
+      });
+
+    const pendingCount = reqs.filter((r) => r.status === 'pending_transfer').length;
+    if (badge) {
+      badge.textContent = pendingCount > 0 ? `${pendingCount} pendiente${pendingCount === 1 ? '' : 's'}` : 'Al día';
+      badge.className = `badge ${pendingCount > 0 ? 'badge-warn' : 'badge-success'} tabular`;
+    }
+
+    if (reqs.length === 0) {
+      listEl.innerHTML = '<div style="padding:12px 14px; border-radius:12px; background:#f9f5f7; color:#6b5b63; font-size:13px;">No hay transferencias pendientes de validar por ahora.</div>';
+      return;
+    }
+
+    listEl.innerHTML = reqs.slice(0, 15).map((r) => {
+      const isPending = r.status === 'pending_transfer';
+      const isConfirmed = r.status === 'confirmed_transfer';
+      const itemsTxt = (Array.isArray(r.items) ? r.items : []).map((i) => i && i.name).filter(Boolean).join(', ') || 'Servicio';
+      const firstIt = (Array.isArray(r.items) && r.items[0]) || {};
+      const specLabel = r.specialistName || firstIt.performedByName || 'Cualquier especialista';
+      return `
+        <div style="display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:10px; padding:12px 14px; border-radius:14px; border:1px solid ${isConfirmed ? '#bbf7d0' : (isPending ? '#fde68a' : '#fecaca')}; background:${isConfirmed ? '#f0fdf4' : (isPending ? '#fffbeb' : '#fef2f2')};">
+          <div style="display:flex; flex-direction:column; gap:3px; min-width:220px; flex:1;">
+            <strong style="font-size:14px; color:#2b1521;">${escapeHtml(r.clientName || 'Clienta')} · ${escapeHtml(r.requestFolio || r.id)}</strong>
+            <span style="font-size:12px; color:#614b57;">📱 ${escapeHtml(r.phone || '')} · 🗓️ ${escapeHtml(firstIt.date || r.scheduledDate || '')} ${escapeHtml(firstIt.time || r.scheduledTime || '')} · 👩‍🎨 ${escapeHtml(specLabel)}</span>
+            <span style="font-size:12px; color:#4b3843;">Servicios: <strong>${escapeHtml(itemsTxt)}</strong> · Transfiere: <strong>${escapeHtml(formatMenuMoney(r.depositAmount || 0))}</strong> (de ${escapeHtml(formatMenuMoney(r.totalSale || 0))})</span>
+            ${isConfirmed
+              ? `<span style="font-size:11.5px; color:#15803d; font-weight:700;">✅ Transferencia validada${r.validatedByName ? ` por ${escapeHtml(r.validatedByName)}` : ''} · Apartada en calendario (${r.apartadoFolio ? `APT-${String(r.apartadoFolio).padStart(4, '0')}` : 'Confirmada'})</span>`
+              : (isPending
+                  ? '<span style="font-size:11.5px; color:#b45309; font-weight:700;">⏳ Esperando confirmar llegada de transferencia</span>'
+                  : '<span style="font-size:11.5px; color:#b91c1c; font-weight:700;">❌ Transferencia no recibida / rechazada</span>')}
+          </div>
+          ${isPending ? `
+            <div style="display:flex; gap:6px; flex-wrap:wrap;">
+              <button type="button" class="btn btn-primary btn-sm" data-confirm-transfer-id="${escapeHtml(r.id)}">✅ Confirmar Llegó Transferencia</button>
+              <button type="button" class="btn btn-outline btn-sm" data-reject-transfer-id="${escapeHtml(r.id)}">❌ Rechazar</button>
+            </div>
+          ` : ''}
+        </div>
+      `;
+    }).join('');
+  }
+
+  async function confirmClientTransferBooking(requestId) {
+    const reqs = loadClientBookingRequests();
+    const rIdx = reqs.findIndex((r) => r && String(r.id) === String(requestId));
+    if (rIdx === -1) {
+      showToast('Solicitud de transferencia no encontrada.', 'error');
+      return { ok: false, error: 'Solicitud no encontrada' };
+    }
+    const req = reqs[rIdx];
+    if (req.status === 'confirmed_transfer' && req.apartadoId) {
+      showToast('Esta transferencia ya fue confirmada y apartada.', 'info');
+      return { ok: true, alreadyConfirmed: true };
+    }
+
+    let apartados = [];
+    try { apartados = JSON.parse(localStorage.getItem('tb_pv_apartados') || '[]'); } catch { apartados = []; }
+    if (!Array.isArray(apartados)) apartados = [];
+
+    const maxFolio = apartados.reduce((mx, a) => Math.max(mx, Number((a && a.folio) || 0) || 0), 0);
+    const nextStoredFolio = Number(localStorage.getItem('tb_pv_next_apartado_folio') || 1) || 1;
+    const assignedFolio = Math.max(maxFolio + 1, nextStoredFolio);
+    localStorage.setItem('tb_pv_next_apartado_folio', String(assignedFolio + 1));
+
+    const now = new Date();
+    const todayKey = getLocalDateKey(now);
+    const nowIso = now.toISOString();
+    const validatorName = activeUser.name || activeUser.username;
+    const items = Array.isArray(req.items) ? req.items.map((it) => ({ ...it })) : [];
+    const totalSale = Number(req.totalSale || items.reduce((s, i) => s + Number((i && i.salePrice) || 0), 0) || 0);
+    const depositVal = Math.max(0, Number(req.depositAmount || 0));
+
+    const newApartado = {
+      id: `apt_cli_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
+      folio: assignedFolio,
+      createdAt: nowIso,
+      createdDateKey: todayKey,
+      createdByName: `${req.clientName || 'Clienta'} (App VIP)`,
+      createdByUsername: 'appclientes',
+      cashierName: validatorName,
+      depositReceivedByName: validatorName,
+      client: req.clientName || 'Clienta VIP',
+      phone: req.phone || '',
+      specialistUserId: req.specialistUserId || (items[0] && items[0].performedByUserId) || '',
+      specialistUsername: req.specialistUsername || (items[0] && items[0].performedByUsername) || '',
+      specialistName: req.specialistName || (items[0] && items[0].performedByName) || '',
+      items,
+      totalSale,
+      totalSalon: Number(req.totalSalon != null ? req.totalSalon : totalSale),
+      deposit: depositVal,
+      paidTotal: depositVal,
+      remaining: Math.max(0, Math.round((totalSale - depositVal) * 100) / 100),
+      withoutApartado: false,
+      payments: depositVal > 0
+        ? [{
+            amount: depositVal,
+            method: 'Transferencia',
+            dateKey: todayKey,
+            timestamp: nowIso,
+            receivedByName: validatorName,
+            receivedByUsername: activeUser.username,
+            cashierName: validatorName,
+            bookingRequestId: req.id,
+          }]
+        : [],
+      arrived: false,
+      status: 'scheduled',
+      saleFolio: null,
+      completedAt: null,
+      source: 'appclientes_transfer',
+      rescheduleNote: req.notes || '',
+    };
+
+    apartados.unshift(newApartado);
+    localStorage.setItem('tb_pv_apartados', JSON.stringify(apartados));
+
+    const updatedReq = {
+      ...req,
+      status: 'confirmed_transfer',
+      validatedAt: nowIso,
+      validatedByName: validatorName,
+      validatedByRole: activeUser.role,
+      apartadoId: newApartado.id,
+      apartadoFolio: assignedFolio,
+      updatedAt: nowIso,
+    };
+    reqs[rIdx] = updatedReq;
+    localStorage.setItem('tb_client_booking_requests', JSON.stringify(reqs));
+
+    if (window.TBFirebaseSync) {
+      if (typeof window.TBFirebaseSync.forceUpsertArrayItem === 'function') {
+        await window.TBFirebaseSync.forceUpsertArrayItem('tb_pv_apartados', newApartado).catch(() => {});
+        await window.TBFirebaseSync.forceUpsertArrayItem('tb_client_booking_requests', updatedReq).catch(() => {});
+      } else if (typeof window.TBFirebaseSync.flushNow === 'function') {
+        await window.TBFirebaseSync.flushNow().catch(() => {});
+      }
+    }
+
+    renderClientTransferValidationCard();
+    renderApartadosMenuBadge();
+    showToast(`✅ Transferencia confirmada y cita apartada (APT-${String(assignedFolio).padStart(4, '0')}).`, 'success', 5000);
+    return { ok: true, apartado: newApartado, request: updatedReq };
+  }
+
+  async function rejectClientTransferBooking(requestId) {
+    const reqs = loadClientBookingRequests();
+    const rIdx = reqs.findIndex((r) => r && String(r.id) === String(requestId));
+    if (rIdx === -1) return { ok: false, error: 'No encontrada' };
+    const nowIso = new Date().toISOString();
+    const updatedReq = {
+      ...reqs[rIdx],
+      status: 'rejected_transfer',
+      validatedAt: nowIso,
+      validatedByName: activeUser.name || activeUser.username,
+      updatedAt: nowIso,
+    };
+    reqs[rIdx] = updatedReq;
+    localStorage.setItem('tb_client_booking_requests', JSON.stringify(reqs));
+    if (window.TBFirebaseSync && typeof window.TBFirebaseSync.forceUpsertArrayItem === 'function') {
+      await window.TBFirebaseSync.forceUpsertArrayItem('tb_client_booking_requests', updatedReq).catch(() => {});
+    }
+    renderClientTransferValidationCard();
+    showToast('Transferencia marcada como no recibida / rechazada.', 'info');
+    return { ok: true, request: updatedReq };
+  }
+
+  function initMenuTransferValidationUi() {
+    populatePayConfigInputs();
+    renderClientTransferValidationCard();
+
+    const cfgBtn = document.getElementById('btn-menu-pay-config-toggle');
+    if (cfgBtn) {
+      cfgBtn.addEventListener('click', () => {
+        if (!isPrivilegedMenuVisitRole()) return;
+        const panel = document.getElementById('menu-client-pay-config-panel');
+        if (!panel) return;
+        const nextHidden = !panel.hidden;
+        panel.hidden = nextHidden;
+        panel.style.display = nextHidden ? 'none' : 'block';
+        if (!nextHidden) populatePayConfigInputs();
+      });
+    }
+
+    const saveCfgBtn = document.getElementById('btn-menu-save-pay-config');
+    if (saveCfgBtn) saveCfgBtn.addEventListener('click', saveClientPayConfig);
+
+    const refreshBtn = document.getElementById('btn-menu-transfer-refresh');
+    if (refreshBtn) {
+      refreshBtn.addEventListener('click', async () => {
+        if (window.TBFirebaseSync && typeof window.TBFirebaseSync.pullNow === 'function') {
+          await window.TBFirebaseSync.pullNow().catch(() => {});
+        }
+        renderClientTransferValidationCard();
+        showToast('Lista de transferencias actualizada.');
+      });
+    }
+
+    const listEl = document.getElementById('menu-transfer-requests-list');
+    if (listEl) {
+      listEl.addEventListener('click', (e) => {
+        const confBtn = e.target && e.target.closest ? e.target.closest('[data-confirm-transfer-id]') : null;
+        if (confBtn) {
+          confirmClientTransferBooking(confBtn.dataset.confirmTransferId);
+          return;
+        }
+        const rejBtn = e.target && e.target.closest ? e.target.closest('[data-reject-transfer-id]') : null;
+        if (rejBtn) rejectClientTransferBooking(rejBtn.dataset.rejectTransferId);
+      });
+    }
+  }
+
   renderUserContext();
   initMenuManualVisitsUi();
+  initMenuVipVerificationUi();
+  initMenuTransferValidationUi();
   renderRetoquesPreview();
   renderDailySummaryInMenu();
   renderDepositAndAuditWidgets(true);
@@ -1097,5 +1547,11 @@
     syncMenuManualVisitsAccess,
     openMenuManualVisitsModal,
     saveMenuManualVisits,
+    renderVipAccountVerificationCard,
+    verifyVipClientAccount,
+    renderClientTransferValidationCard,
+    confirmClientTransferBooking,
+    rejectClientTransferBooking,
+    saveClientPayConfig,
   };
 })();

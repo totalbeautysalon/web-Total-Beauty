@@ -1,0 +1,6 @@
+{
+  "name": "total-beauty-mercadopago-api",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Endpoints serverless en Vercel para crear y confirmar pagos de citas con Mercado Pago en Total Beauty Salon."
+}

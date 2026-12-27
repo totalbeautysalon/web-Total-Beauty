@@ -27,11 +27,6 @@
   <div class="ben-ambient-bg" aria-hidden="true">
     <span class="ben-orb ben-orb-1"></span>
     <span class="ben-orb ben-orb-2"></span>
-    <span class="ben-orb ben-orb-3"></span>
-    <span class="ben-sparkle ben-sp-1">✦</span>
-    <span class="ben-sparkle ben-sp-2">✨</span>
-    <span class="ben-sparkle ben-sp-3">✦</span>
-    <span class="ben-sparkle ben-sp-4">💫</span>
   </div>
 
   <!-- Bloqueo en computadora / PC -->
@@ -43,7 +38,7 @@
       <span class="ben-pill-kicker">📱 Exclusivo para Celular</span>
       <h1>App de Beneficios Total Beauty</h1>
       <p>
-        Esta aplicación web no funciona en computadora. Está diseñada únicamente para tu teléfono <strong>Android</strong> o <strong>iPhone</strong> para que acumules visitas, veas tus cupones y recibas regalos de cumpleaños.
+        Esta aplicación web está diseñada únicamente para tu teléfono <strong>Android</strong> o <strong>iPhone</strong> para consultar tus visitas, historial, cupones y regalos de cumpleaños.
       </p>
       <div class="ben-pc-qr-box" id="ben-pc-qr-box" aria-label="Código QR para abrir en tu celular"></div>
       <p style="font-size:12.5px;">
@@ -54,54 +49,39 @@
 
   <!-- App móvil (Android / iOS) -->
   <main class="ben-mobile-shell" id="ben-mobile-shell" hidden>
-    <!-- Banner de instalación PWA (Android & iOS) -->
+    <!-- Banner de instalación PWA (oculto si ya está instalada) -->
     <div class="ben-install-banner" id="ben-install-banner" hidden>
       <div class="ben-install-banner-top">
         <div>
           <strong>📲 Instala Total Beauty en tu celular</strong>
-          <span id="ben-install-sub">Ábrela como app en Android o iPhone con un toque.</span>
+          <span id="ben-install-sub">Ábrela como app desde tu pantalla de inicio.</span>
         </div>
         <button type="button" class="ben-btn ben-btn-ghost-light ben-btn-sm" id="btn-ben-banner-dismiss">Cerrar</button>
       </div>
       <div class="ben-install-actions">
-        <button type="button" class="ben-btn ben-btn-white ben-btn-sm" id="btn-ben-install-android">🤖 Instalar Android</button>
-        <button type="button" class="ben-btn ben-btn-gold ben-btn-sm" id="btn-ben-install-ios">🍎 Instalar iPhone</button>
+        <button type="button" class="ben-btn ben-btn-white ben-btn-sm" id="btn-ben-install-android">🤖 Android</button>
+        <button type="button" class="ben-btn ben-btn-gold ben-btn-sm" id="btn-ben-install-ios">🍎 iPhone</button>
       </div>
     </div>
 
-    <!-- Vista 1: Inicio de Sesión (primero) y Crear Cuenta a un lado -->
-    <section id="ben-auth-view">
-      <div class="ben-auth-hero">
+    <!-- Vista 1: Inicio de Sesión & Crear Cuenta -->
+    <section class="ben-auth-screen" id="ben-auth-view">
+      <header class="ben-auth-hero">
         <div class="ben-logo-circle">
           <img src="../imagenes/logo.png" alt="Total Beauty Salon" />
         </div>
         <span class="ben-pill-kicker">✦ Club VIP Total Beauty ✦</span>
-        <h1>Tus Beneficios VIP</h1>
-        <p>Inicia sesión o crea tu cuenta en segundos para disfrutar recompensas, cupones, visitas y regalos en tu cumpleaños.</p>
-      </div>
+        <h1>Total Beauty VIP</h1>
+        <p>Tu historial de citas, cupones, fotos y regalo de cumpleaños en un solo lugar.</p>
+      </header>
 
-      <div class="ben-auth-perks">
-        <div class="ben-perk-chip ben-perk-1">
-          <span>🎁</span>
-          <strong>Servicios Gratis</strong>
-        </div>
-        <div class="ben-perk-chip ben-perk-2">
-          <span>🎂</span>
-          <strong>Regalo Cumple</strong>
-        </div>
-        <div class="ben-perk-chip ben-perk-3">
-          <span>🎟️</span>
-          <strong>Cupones VIP</strong>
-        </div>
-      </div>
-
-      <div class="ben-card ben-auth-card" style="margin-top: 6px;">
+      <div class="ben-card ben-auth-card">
         <div class="ben-auth-tabs" role="tablist">
-          <button type="button" class="ben-auth-tab active" id="tab-ben-login" data-auth-tab="login">🔑 Iniciar Sesión</button>
-          <button type="button" class="ben-auth-tab" id="tab-ben-register" data-auth-tab="register">✨ Crear Cuenta</button>
+          <button type="button" class="ben-auth-tab active" id="tab-ben-login" data-auth-tab="login">Iniciar Sesión</button>
+          <button type="button" class="ben-auth-tab" id="tab-ben-register" data-auth-tab="register">Crear Cuenta</button>
         </div>
 
-        <!-- Formulario de Inicio de Sesión (visible primero) -->
+        <!-- Formulario de Inicio de Sesión -->
         <form class="ben-form ben-form-anim" id="form-ben-login" novalidate>
           <div class="ben-field">
             <label for="ben-login-phone">Número de WhatsApp (10 dígitos) *</label>
@@ -109,21 +89,26 @@
           </div>
 
           <div class="ben-field">
-            <label for="ben-login-pin">Tu contraseña o PIN *</label>
-            <input type="password" class="ben-input" id="ben-login-pin" placeholder="Ingresa tu PIN o contraseña" required autocomplete="current-password" />
+            <label for="ben-login-pin">Contraseña o PIN *</label>
+            <div class="ben-pass-wrap">
+              <input type="password" class="ben-input" id="ben-login-pin" placeholder="Ingresa tu PIN o contraseña" required autocomplete="current-password" />
+              <button type="button" class="ben-eye-btn" id="btn-toggle-login-pin" aria-label="Mostrar contraseña" aria-pressed="false">
+                <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path><circle cx="12" cy="12" r="3"></circle></svg>
+              </button>
+            </div>
           </div>
 
           <div class="ben-inline-alert" id="ben-login-feedback" hidden></div>
 
           <button type="submit" class="ben-btn ben-btn-primary ben-btn-sheen" id="btn-ben-login-submit">
-            🔑 Entrar a Mis Beneficios
+            Entrar a Mis Beneficios
           </button>
-          <span class="ben-hint" style="text-align:center;">
-            ¿Es tu primera vez aquí? Toca <strong>✨ Crear Cuenta</strong> a un lado con tu WhatsApp y conserva tu historial de visitas.
-          </span>
+          <p class="ben-hint ben-hint-center">
+            ¿Primera vez aquí? Toca <strong>Crear Cuenta</strong> arriba con tu WhatsApp y tu CURP o RFC.
+          </p>
         </form>
 
-        <!-- Formulario de Registro (a un lado) -->
+        <!-- Formulario de Registro -->
         <form class="ben-form ben-form-anim" id="form-ben-register" novalidate hidden>
           <div class="ben-field">
             <label for="ben-reg-name">Nombre completo *</label>
@@ -136,128 +121,308 @@
           </div>
 
           <div class="ben-field">
-            <label for="ben-reg-birthday">Fecha de cumpleaños *</label>
-            <input type="date" class="ben-input tabular" id="ben-reg-birthday" required />
-            <span class="ben-hint">Para enviarte sorpresas especiales en tu mes de cumpleaños 🎂</span>
-          </div>
-
-          <div class="ben-field">
-            <label for="ben-reg-service">¿Qué servicios te encantan más?</label>
-            <select class="ben-input" id="ben-reg-service">
-              <option value="">Selecciona una opción (opcional)</option>
-              <option value="Pestañas y Lifting">Pestañas y Lifting</option>
-              <option value="Uñas y Gelish">Uñas y Gelish</option>
-              <option value="Cejas y Laminado">Cejas y Laminado</option>
-              <option value="Cabello y Color">Cabello y Color</option>
-              <option value="Maquillaje y Peinado">Maquillaje y Peinado</option>
-            </select>
+            <label for="ben-reg-curp-rfc">CURP o RFC *</label>
+            <input type="text" class="ben-input tabular" id="ben-reg-curp-rfc" placeholder="Ej. LOMM970822... (10 a 18 caracteres)" maxlength="18" autocapitalize="characters" autocomplete="off" required />
+            <div class="ben-curp-detected" id="ben-reg-curp-detected" hidden></div>
           </div>
 
           <div class="ben-field">
             <label for="ben-reg-pin">Crea tu contraseña o PIN (mín. 4 caracteres) *</label>
-            <input type="password" class="ben-input" id="ben-reg-pin" placeholder="Ej. 1234 o tu clave secreta" required autocomplete="new-password" />
+            <div class="ben-pass-wrap">
+              <input type="password" class="ben-input" id="ben-reg-pin" placeholder="Ej. 1234 o tu clave secreta" required autocomplete="new-password" />
+              <button type="button" class="ben-eye-btn" id="btn-toggle-reg-pin" aria-label="Mostrar contraseña" aria-pressed="false">
+                <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path><circle cx="12" cy="12" r="3"></circle></svg>
+              </button>
+            </div>
           </div>
 
           <div class="ben-inline-alert" id="ben-reg-feedback" hidden></div>
 
           <button type="submit" class="ben-btn ben-btn-primary ben-btn-sheen" id="btn-ben-register-submit">
-            ✨ Registrarme en Beneficios VIP
+            Registrarme en Beneficios VIP
           </button>
         </form>
       </div>
     </section>
 
-    <!-- Vista 2: Portal Autenticado de la Clienta -->
-    <section id="ben-app-view" hidden>
+    <!-- Vista 2: App Autenticada de la Clienta -->
+    <section class="ben-app-screen" id="ben-app-view" hidden>
       <header class="ben-topbar">
         <div class="ben-brand-mini">
           <img src="../imagenes/logo.png" alt="Total Beauty Salon" />
           <div>
             <strong>Total Beauty</strong>
-            <span>Mis Beneficios VIP ✨</span>
+            <span>Club VIP ✨</span>
           </div>
         </div>
-        <div style="display:flex; gap:6px; align-items:center;">
+        <div class="ben-topbar-actions">
           <button type="button" class="ben-btn ben-btn-soft ben-btn-sm" id="btn-ben-install-top">📲 App</button>
           <button type="button" class="ben-btn ben-btn-soft ben-btn-sm" id="btn-ben-logout">Salir</button>
         </div>
       </header>
 
-      <div class="ben-inline-alert success" id="ben-dashboard-alert" hidden></div>
+      <div class="ben-app-scroll">
+        <div class="ben-inline-alert success" id="ben-dashboard-alert" hidden></div>
 
-      <article class="ben-vip-card">
-        <div class="ben-vip-top">
-          <span class="ben-vip-kicker">✦ Total Beauty Salon · VIP ✦</span>
-          <span class="ben-vip-badge tabular" id="ben-vip-visits-pill">0 visitas</span>
-        </div>
-        <h2 class="ben-vip-name" id="ben-vip-name">—</h2>
-        <div class="ben-vip-meta">
-          <span>📱 <strong class="tabular" id="ben-vip-phone">Sin Datos</strong></span>
-          <span>🎂 <strong id="ben-vip-bday">Sin Datos</strong></span>
-        </div>
-        <div class="ben-progress-wrap">
-          <div class="ben-progress-row">
-            <span id="ben-progress-label">Meta de lealtad</span>
-            <strong class="tabular" id="ben-progress-count">0 / 10</strong>
-          </div>
-          <div class="ben-progress-bar">
-            <div class="ben-progress-fill" id="ben-progress-fill" style="width: 0%;"></div>
-          </div>
-          <span style="font-size:11px; opacity:0.9;" id="ben-progress-next">¡Sigue acumulando visitas para ganar recompensas gratis!</span>
-        </div>
-      </article>
+        <!-- Tab: Beneficios y Tarjeta VIP -->
+        <section class="ben-tab-pane ben-form-anim" id="ben-tab-beneficios">
+          <div class="ben-bday-today-card" id="ben-birthday-today-banner" hidden></div>
 
-      <div class="ben-nav-pills" role="tablist">
-        <button type="button" class="ben-nav-pill active" data-ben-tab="beneficios">🎁 Beneficios</button>
-        <button type="button" class="ben-nav-pill" data-ben-tab="visitas">🗓️ Mis Visitas</button>
-        <button type="button" class="ben-nav-pill" data-ben-tab="perfil">👤 Mi Perfil</button>
+          <article class="ben-vip-card">
+            <div class="ben-vip-top">
+              <span class="ben-vip-kicker">✦ Total Beauty Salon · VIP ✦</span>
+              <span class="ben-vip-badge tabular" id="ben-vip-visits-pill">0 visitas</span>
+            </div>
+            <h2 class="ben-vip-name" id="ben-vip-name">—</h2>
+            <div class="ben-vip-meta">
+              <span>📱 <strong class="tabular" id="ben-vip-phone">Sin Datos</strong></span>
+              <span>🎂 <strong id="ben-vip-bday">Sin Datos</strong></span>
+            </div>
+
+            <div class="ben-bday-countdown" id="ben-bday-coupon-box">
+              <span class="ben-bday-icon">🎂</span>
+              <div class="ben-bday-copy">
+                <strong id="ben-bday-coupon-title">Cupón de Cumpleaños</strong>
+                <span id="ben-bday-coupon-text">Calculando días para tu regalo...</span>
+              </div>
+            </div>
+
+            <div class="ben-progress-wrap">
+              <div class="ben-progress-row">
+                <span id="ben-progress-label">Meta de lealtad</span>
+                <strong class="tabular" id="ben-progress-count">0 / 10</strong>
+              </div>
+              <div class="ben-progress-bar">
+                <div class="ben-progress-fill" id="ben-progress-fill" style="width: 0%;"></div>
+              </div>
+              <span class="ben-progress-sub" id="ben-progress-next">Acumula visitas para ganar servicios gratis.</span>
+            </div>
+          </article>
+
+          <div class="ben-card">
+            <h3 class="ben-section-title">
+              <span>🎟️ Tus Cupones</span>
+              <span class="ben-tag" id="ben-coupons-badge">0</span>
+            </h3>
+            <div class="ben-list" id="ben-coupons-list"></div>
+          </div>
+
+          <div class="ben-card">
+            <h3 class="ben-section-title">
+              <span>✨ Programa de Recompensas</span>
+            </h3>
+            <div class="ben-milestones-grid" id="ben-milestones-grid"></div>
+          </div>
+        </section>
+
+        <!-- Tab: Agendar Cita Paso a Paso (Mercado Pago / Transferencia) -->
+        <section class="ben-tab-pane ben-form-anim" id="ben-tab-agendar" hidden>
+          <div class="ben-section-header-card">
+            <div>
+              <h2>📅 Agendar mi Cita</h2>
+              <p>Aparta tu horario paso a paso pagando con tarjeta (Mercado Pago) o transferencia.</p>
+            </div>
+            <span class="ben-tag tabular" id="ben-book-step-badge">Paso 1 / 4</span>
+          </div>
+
+          <div class="ben-step-pills" id="ben-book-step-pills">
+            <span class="ben-step-pill active" data-book-pill="1">1. Servicio</span>
+            <span class="ben-step-pill" data-book-pill="2">2. Horario</span>
+            <span class="ben-step-pill" data-book-pill="3">3. Tus datos</span>
+            <span class="ben-step-pill" data-book-pill="4">4. Pago</span>
+          </div>
+
+          <!-- Paso 1: Elegir Servicio(s) -->
+          <div class="ben-card" id="ben-book-step-1">
+            <h3 class="ben-section-title">
+              <span>1. ¿Qué servicio te gustaría agendar?</span>
+            </h3>
+            <input type="search" class="ben-input" id="ben-book-service-search" placeholder="🔍 Buscar uñas, pestañas, cejas, cabello..." autocomplete="off" />
+            <div class="ben-service-grid" id="ben-book-service-list"></div>
+            <div id="ben-book-draft-wrap" hidden>
+              <strong style="display:block; font-size:12.5px; color:var(--ben-primary-deep); margin-bottom:6px;">Servicios agregados a tu cita:</strong>
+              <div class="ben-list" id="ben-book-draft-list"></div>
+            </div>
+            <div class="ben-inline-alert" id="ben-book-step1-err" hidden></div>
+            <button type="button" class="ben-btn ben-btn-primary ben-btn-sheen" id="btn-book-step1-next">
+              Continuar: Elegir Especialista y Hora →
+            </button>
+          </div>
+
+          <!-- Paso 2: Especialista, Día y Horario Disponible -->
+          <div class="ben-card" id="ben-book-step-2" hidden>
+            <h3 class="ben-section-title">
+              <span>2. Elige Especialista, Día y Hora</span>
+            </h3>
+            <div class="ben-field">
+              <label for="ben-book-specialist">Especialista</label>
+              <select class="ben-input" id="ben-book-specialist">
+                <option value="">Cualquier especialista disponible</option>
+              </select>
+            </div>
+            <div class="ben-field">
+              <label for="ben-book-date">Día de tu cita *</label>
+              <input type="date" class="ben-input tabular" id="ben-book-date" required />
+            </div>
+            <div class="ben-field">
+              <label for="ben-book-time">Horarios disponibles *</label>
+              <select class="ben-input tabular" id="ben-book-time" hidden></select>
+              <div class="ben-time-pills" id="ben-book-time-pills"></div>
+              <span class="ben-hint" id="ben-book-schedule-hint">Solo mostramos horarios abiertos según la agenda de tu especialista.</span>
+            </div>
+            <button type="button" class="ben-btn ben-btn-outline ben-btn-sm" id="btn-book-add-another">+ Agregar otro servicio distinto</button>
+            <div class="ben-inline-alert" id="ben-book-step2-err" hidden></div>
+            <div class="ben-step-nav">
+              <button type="button" class="ben-btn ben-btn-soft" id="btn-book-step2-back">← Atrás</button>
+              <button type="button" class="ben-btn ben-btn-primary ben-btn-sheen" id="btn-book-step2-next">Siguiente: Tus Datos →</button>
+            </div>
+          </div>
+
+          <!-- Paso 3: Datos de contacto y notas -->
+          <div class="ben-card" id="ben-book-step-3" hidden>
+            <h3 class="ben-section-title">
+              <span>3. Confirma tus datos para la cita</span>
+            </h3>
+            <div class="ben-field">
+              <label for="ben-book-client">Nombre completo *</label>
+              <input type="text" class="ben-input" id="ben-book-client" required />
+            </div>
+            <div class="ben-field">
+              <label for="ben-book-phone">Número de WhatsApp (10 dígitos) *</label>
+              <input type="tel" class="ben-input tabular" id="ben-book-phone" inputmode="numeric" required />
+            </div>
+            <div class="ben-field">
+              <label for="ben-book-notes">Comentarios o preferencias para tu cita (opcional)</label>
+              <textarea class="ben-input" id="ben-book-notes" rows="2" placeholder="Ej. Diseño francés, sensibilidad en ojos..."></textarea>
+            </div>
+            <div class="ben-inline-alert" id="ben-book-step3-err" hidden></div>
+            <div class="ben-step-nav">
+              <button type="button" class="ben-btn ben-btn-soft" id="btn-book-step3-back">← Atrás</button>
+              <button type="button" class="ben-btn ben-btn-primary ben-btn-sheen" id="btn-book-step3-next">Siguiente: Anticipo y Pago →</button>
+            </div>
+          </div>
+
+          <!-- Paso 4: Anticipo y Pago (Mercado Pago o Transferencia) -->
+          <div class="ben-card" id="ben-book-step-4" hidden>
+            <h3 class="ben-section-title">
+              <span>4. Anticipo y Forma de Pago</span>
+            </h3>
+            <div class="ben-visit-timeline" id="ben-book-summary-box"></div>
+
+            <div class="ben-field">
+              <label>¿Cuánto deseas apartar hoy? (Mínimo $50.00 MXN) *</label>
+              <div class="ben-deposit-chips">
+                <button type="button" class="ben-dep-chip active" data-dep-preset="min50">$50 Mínimo</button>
+                <button type="button" class="ben-dep-chip" data-dep-preset="half">50%</button>
+                <button type="button" class="ben-dep-chip" data-dep-preset="full">100% Total</button>
+              </div>
+              <input type="number" class="ben-input tabular" id="ben-book-deposit" min="50" step="0.01" value="50" required />
+            </div>
+
+            <div class="ben-field">
+              <label>Elige tu método de pago *</label>
+              <div class="ben-pay-methods-grid">
+                <button type="button" class="ben-pay-card active" id="btn-pay-method-mp" data-book-pay="Mercado Pago">
+                  <strong>💳 Tarjeta (Mercado Pago)</strong>
+                  <span>Confirmación automática al instante en el calendario</span>
+                </button>
+                <button type="button" class="ben-pay-card" id="btn-pay-method-transfer" data-book-pay="Transferencia">
+                  <strong>🏦 Transferencia Bancaria</strong>
+                  <span>Envías tu comprobante por WhatsApp y se valida en sucursal</span>
+                </button>
+              </div>
+            </div>
+
+            <div class="ben-bank-box" id="ben-book-bank-box" hidden>
+              <strong style="display:block; font-size:13px; color:var(--ben-primary-deep); margin-bottom:6px;">🏦 Datos para Transferencia</strong>
+              <div id="ben-book-bank-details" class="ben-item-meta"></div>
+              <button type="button" class="ben-btn ben-btn-outline ben-btn-sm" id="btn-book-copy-clabe" style="margin-top:8px;">📋 Copiar CLABE / Cuenta</button>
+            </div>
+
+            <div class="ben-inline-alert" id="ben-book-step4-err" hidden></div>
+
+            <div class="ben-step-nav">
+              <button type="button" class="ben-btn ben-btn-soft" id="btn-book-step4-back">← Atrás</button>
+              <button type="button" class="ben-btn ben-btn-primary ben-btn-sheen" id="btn-book-submit-pay">
+                💳 Pagar y Apartar Cita
+              </button>
+            </div>
+          </div>
+
+          <!-- Pantalla final de confirmación (Mercado Pago confirmado o Transferencia pendiente de validar) -->
+          <div class="ben-card" id="ben-book-result-card" hidden>
+            <div id="ben-book-result-body"></div>
+          </div>
+        </section>
+
+        <!-- Tab: Mis Visitas (Histórico completo, Ticket, Fotos Antes/Después) -->
+        <section class="ben-tab-pane ben-form-anim" id="ben-tab-visitas" hidden>
+          <div class="ben-section-header-card">
+            <div>
+              <h2>🗓️ Mis Visitas y Servicios</h2>
+              <p>Consulta tus citas, abonos, liquidaciones, tickets y fotos de antes y después.</p>
+            </div>
+            <span class="ben-tag ben-tag-lg" id="ben-visits-badge">0</span>
+          </div>
+          <div class="ben-list" id="ben-visits-list"></div>
+        </section>
+
+        <!-- Tab: Mi Perfil (Fecha de nacimiento bloqueada por CURP/RFC) -->
+        <section class="ben-tab-pane ben-form-anim" id="ben-tab-perfil" hidden>
+          <div class="ben-card">
+            <h3 class="ben-section-title">
+              <span>👤 Mis Datos VIP</span>
+              <span class="ben-tag is-warn" id="ben-profile-verify-badge">⏳ Cuenta No Verificada</span>
+            </h3>
+            <div class="ben-inline-alert info" id="ben-profile-verify-notice">
+              Para verificar tu cuenta debes pasar a sucursal con tu INE vigente y mostrarla en recepción con un Administrador o Gerente.
+            </div>
+            <form class="ben-form" id="form-ben-profile" novalidate>
+              <div class="ben-field">
+                <label for="ben-prof-name">Nombre completo *</label>
+                <input type="text" class="ben-input" id="ben-prof-name" required />
+              </div>
+
+              <div class="ben-field">
+                <label for="ben-prof-curp-rfc">CURP o RFC registrado</label>
+                <input type="text" class="ben-input tabular ben-input-locked" id="ben-prof-curp-rfc" readonly disabled />
+              </div>
+
+              <div class="ben-field">
+                <label for="ben-prof-bday">Fecha de cumpleaños (no modificable) 🔒</label>
+                <input type="date" class="ben-input tabular ben-input-locked" id="ben-prof-bday" readonly disabled />
+                <span class="ben-hint">Protegida según tu CURP o RFC para validar tu cupón de cumpleaños.</span>
+              </div>
+
+              <div class="ben-field">
+                <label for="ben-prof-notes">Preferencias / Alergias</label>
+                <textarea class="ben-input" id="ben-prof-notes" rows="3" placeholder="Cuéntanos tu bebida favorita o alergias..."></textarea>
+              </div>
+              <button type="submit" class="ben-btn ben-btn-primary ben-btn-sheen">Guardar Mis Datos</button>
+            </form>
+          </div>
+        </section>
       </div>
 
-      <!-- Tab: Beneficios y Cupones -->
-      <section class="ben-card ben-form-anim" id="ben-tab-beneficios">
-        <h3 class="ben-section-title">
-          <span>🎟️ Tus Cupones</span>
-          <span class="ben-tag" id="ben-coupons-badge">0</span>
-        </h3>
-        <div class="ben-list" id="ben-coupons-list"></div>
-
-        <h3 class="ben-section-title" style="margin-top:4px;">
-          <span>✨ Programa de Recompensas</span>
-        </h3>
-        <div class="ben-milestones-grid" id="ben-milestones-grid"></div>
-      </section>
-
-      <!-- Tab: Visitas y Próximas Citas -->
-      <section class="ben-card ben-form-anim" id="ben-tab-visitas" hidden>
-        <h3 class="ben-section-title">
-          <span>🗓️ Historial de Visitas y Citas</span>
-          <span class="ben-tag" id="ben-visits-badge">0</span>
-        </h3>
-        <div class="ben-list" id="ben-visits-list"></div>
-      </section>
-
-      <!-- Tab: Mi Perfil (Enlazado directo a CRM) -->
-      <section class="ben-card ben-form-anim" id="ben-tab-perfil" hidden>
-        <h3 class="ben-section-title">
-          <span>👤 Mis Datos en Total Beauty</span>
-          <span class="ben-tag is-green">Enlazado a CRM</span>
-        </h3>
-        <form class="ben-form" id="form-ben-profile" novalidate>
-          <div class="ben-field">
-            <label for="ben-prof-name">Nombre completo *</label>
-            <input type="text" class="ben-input" id="ben-prof-name" required />
-          </div>
-          <div class="ben-field">
-            <label for="ben-prof-bday">Fecha de cumpleaños</label>
-            <input type="date" class="ben-input tabular" id="ben-prof-bday" />
-          </div>
-          <div class="ben-field">
-            <label for="ben-prof-notes">Preferencias / Alergias</label>
-            <textarea class="ben-input" id="ben-prof-notes" rows="3" placeholder="Cuéntanos tu bebida favorita o alergias..."></textarea>
-          </div>
-          <button type="submit" class="ben-btn ben-btn-primary ben-btn-sheen">💾 Guardar Mis Datos</button>
-        </form>
-      </section>
+      <!-- Barra de navegación fija tipo App Móvil -->
+      <nav class="ben-bottom-nav" role="tablist" aria-label="Menú principal">
+        <button type="button" class="ben-nav-pill active" data-ben-tab="beneficios">
+          <span class="ben-nav-ico">🎁</span>
+          <span class="ben-nav-lbl">Beneficios</span>
+        </button>
+        <button type="button" class="ben-nav-pill" data-ben-tab="agendar">
+          <span class="ben-nav-ico">📅</span>
+          <span class="ben-nav-lbl">Agendar</span>
+        </button>
+        <button type="button" class="ben-nav-pill" data-ben-tab="visitas">
+          <span class="ben-nav-ico">🗓️</span>
+          <span class="ben-nav-lbl">Mis Visitas</span>
+        </button>
+        <button type="button" class="ben-nav-pill" data-ben-tab="perfil">
+          <span class="ben-nav-ico">👤</span>
+          <span class="ben-nav-lbl">Mi Perfil</span>
+        </button>
+      </nav>
     </section>
   </main>
 
@@ -267,6 +432,30 @@
       <h3 id="ben-install-modal-title">Instalar Total Beauty en tu Celular</h3>
       <div id="ben-install-modal-body"></div>
       <button type="button" class="ben-btn ben-btn-primary ben-btn-sheen" id="btn-ben-install-modal-close">Entendido</button>
+    </div>
+  </div>
+
+  <!-- Modal Ticket Digital del Servicio -->
+  <div class="ben-modal-backdrop" id="ben-ticket-modal" hidden>
+    <div class="ben-modal-sheet ben-ticket-sheet">
+      <div class="ben-modal-head">
+        <h3 id="ben-ticket-modal-title">🧾 Comprobante de Servicio</h3>
+        <button type="button" class="ben-btn ben-btn-soft ben-btn-sm" id="btn-ben-ticket-close">Cerrar</button>
+      </div>
+      <div class="ben-ticket-body" id="ben-ticket-modal-body"></div>
+    </div>
+  </div>
+
+  <!-- Modal Visor de Foto Antes / Después -->
+  <div class="ben-modal-backdrop" id="ben-photo-modal" hidden>
+    <div class="ben-modal-sheet ben-photo-sheet">
+      <div class="ben-modal-head">
+        <h3 id="ben-photo-modal-title">📸 Fotografía</h3>
+        <button type="button" class="ben-btn ben-btn-soft ben-btn-sm" id="btn-ben-photo-close">Cerrar</button>
+      </div>
+      <div class="ben-photo-stage">
+        <img id="ben-photo-modal-img" src="" alt="Fotografía del servicio" />
+      </div>
     </div>
   </div>
 

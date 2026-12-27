@@ -25,6 +25,7 @@
     'tb_retoques',
     'tb_client_manual_visits',
     'tb_crm_clients',
+    'tb_client_booking_requests',
     'tb_calendar_events',
     'tb_apartados_weekly_transfers',
     'tb_gift_cards',
@@ -51,6 +52,7 @@
     'tb_prod_next_folio',
     'tb_prod_cash_register',
     'tb_quote_next_folio',
+    'tb_client_booking_config',
   ];
 
   const ALL_SYNCED_KEYS = new Set([...ARRAY_COLLECTIONS, ...SCALAR_KEYS]);
@@ -209,7 +211,8 @@
         ...core, 'tb_pv_apartados', 'tb_pv_sales', 'tb_retoques', 'tb_calendar_events',
         'tb_pv_stations', 'tb_pv_services', 'tb_client_manual_visits', 'tb_pv_coupons',
         'tb_pv_cash_register', 'tb_cash_audits', 'tb_cash_deposits', 'tb_apartados_weekly_transfers',
-        'tb_quotes', 'tb_pv_next_apartado_folio',
+        'tb_quotes', 'tb_pv_next_apartado_folio', 'tb_crm_clients',
+        'tb_client_booking_requests', 'tb_client_booking_config',
       ],
       'pv.html': [
         ...core, 'tb_pv_stations', 'tb_pv_services', 'tb_pv_sales', 'tb_pv_apartados',
@@ -217,6 +220,7 @@
         'tb_salon_entregas', 'tb_egresos', 'tb_retoques', 'tb_client_manual_visits',
         'tb_calendar_events', 'tb_apartados_weekly_transfers', 'tb_gift_cards',
         'tb_pv_next_folio', 'tb_pv_next_apartado_folio', 'tb_pv_cash_register',
+        'tb_client_booking_requests', 'tb_client_booking_config',
       ],
     };
     return mapByPage[page] ? [...new Set(mapByPage[page])] : [...ALL_SYNCED_KEYS];
