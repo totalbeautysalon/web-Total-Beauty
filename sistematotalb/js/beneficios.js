@@ -3,9 +3,16 @@
 
   const CRM_COLLECTION = 'tb_crm_clients';
   const SESSION_KEY = 'tb_beneficios_client_session';
+  const SESSION_COOKIE_NAME = 'tb_beneficios_session';
+  const SESSION_TTL_MS = 365 * 24 * 60 * 60 * 1000; // 1 año
+  const SESSION_COOKIE_MAX_AGE = 365 * 24 * 60 * 60; // 1 año en segundos
   const BANNER_DISMISSED_KEY = 'tb_beneficios_install_dismissed';
+  const PWA_INSTALLED_KEY = 'tb_beneficios_pwa_installed';
+  const WELCOME_SEEN_PREFIX = 'tb_beneficios_welcome_seen_';
   const PUBLIC_BENEFICIOS_URL = 'https://totalbeautysalon.com.mx/sistematotalb/appclientes/index.html';
   const SIN_DATOS = 'Sin Datos';
+
+  let welcomeHideTimer = null;
 
   const MILESTONES = [
     { visits: 10, title: '10 Visitas', reward: 'Laminado de cejas GRATIS' },
@@ -42,15 +49,30 @@
 
   function isStandalonePwa() {
     const hasMatchMedia = typeof window !== 'undefined' && typeof window.matchMedia === 'function';
-    return Boolean(
-      (hasMatchMedia && (
-        window.matchMedia('(display-mode: standalone)').matches ||
-        window.matchMedia('(display-mode: fullscreen)').matches ||
-        window.matchMedia('(display-mode: minimal-ui)').matches
-      )) ||
-      (typeof navigator !== 'undefined' && navigator.standalone === true) ||
-      (typeof document !== 'undefined' && String(document.referrer || '').startsWith('android-app://'))
-    );
+    const mediaStandalone = Boolean(hasMatchMedia && (
+      window.matchMedia('(display-mode: standalone)').matches ||
+      window.matchMedia('(display-mode: fullscreen)').matches ||
+      window.matchMedia('(display-mode: minimal-ui)').matches ||
+      window.matchMedia('(display-mode: window-controls-overlay)').matches
+    ));
+    let queryPwa = false;
+    try {
+      const search = (typeof window !== 'undefined' && window.location && window.location.search) || '';
+      if (search && typeof URLSearchParams !== 'undefined') {
+        queryPwa = new URLSearchParams(search).get('source') === 'pwa';
+      }
+    } catch { /* ignore */ }
+    const iosStandalone = typeof navigator !== 'undefined' && navigator.standalone === true;
+    const androidReferrer = typeof document !== 'undefined' && String(document.referrer || '').startsWith('android-app://');
+    if (mediaStandalone || queryPwa || iosStandalone || androidReferrer) {
+      try { localStorage.setItem(PWA_INSTALLED_KEY, '1'); } catch { /* ignore */ }
+      return true;
+    }
+    try {
+      return localStorage.getItem(PWA_INSTALLED_KEY) === '1';
+    } catch {
+      return false;
+    }
   }
 
   function getPublicAppUrl() {
@@ -127,6 +149,73 @@
     } catch {
       // Ignore quota errors
     }
+  }
+
+  function saveClientSession(client) {
+    if (!client || !client.phoneNormalized) return;
+    const now = Date.now();
+    const sessObj = {
+      id: client.id || '',
+      phoneNormalized: client.phoneNormalized,
+      savedAt: now,
+      expiresAt: now + SESSION_TTL_MS,
+      clientSnapshot: client,
+    };
+    const serialized = JSON.stringify(sessObj);
+    try {
+      localStorage.setItem(SESSION_KEY, serialized);
+    } catch { /* ignore */ }
+    try {
+      if (typeof document !== 'undefined' && typeof document.cookie === 'string') {
+        const compact = JSON.stringify({
+          id: sessObj.id,
+          phoneNormalized: sessObj.phoneNormalized,
+          savedAt: sessObj.savedAt,
+          expiresAt: sessObj.expiresAt,
+        });
+        const isHttps = typeof window !== 'undefined' && window.location && window.location.protocol === 'https:';
+        document.cookie = `${SESSION_COOKIE_NAME}=${encodeURIComponent(compact)}; max-age=${SESSION_COOKIE_MAX_AGE}; path=/; SameSite=Lax${isHttps ? '; Secure' : ''}`;
+      }
+    } catch { /* ignore */ }
+  }
+
+  function clearClientSession() {
+    try { localStorage.removeItem(SESSION_KEY); } catch { /* ignore */ }
+    try {
+      if (typeof document !== 'undefined' && typeof document.cookie === 'string') {
+        document.cookie = `${SESSION_COOKIE_NAME}=; max-age=0; path=/; SameSite=Lax`;
+      }
+    } catch { /* ignore */ }
+  }
+
+  function loadClientSession() {
+    let parsed = null;
+    try {
+      const raw = localStorage.getItem(SESSION_KEY);
+      if (raw) parsed = JSON.parse(raw);
+    } catch { parsed = null; }
+
+    if (!parsed && typeof document !== 'undefined' && typeof document.cookie === 'string' && document.cookie) {
+      try {
+        const parts = document.cookie.split(';');
+        const hit = parts.map((p) => p.trim()).find((p) => p.startsWith(`${SESSION_COOKIE_NAME}=`));
+        if (hit) {
+          parsed = JSON.parse(decodeURIComponent(hit.slice(SESSION_COOKIE_NAME.length + 1)));
+        }
+      } catch { parsed = null; }
+    }
+
+    if (!parsed || !parsed.phoneNormalized) return null;
+    const now = Date.now();
+    if (parsed.expiresAt && now >= Number(parsed.expiresAt)) {
+      clearClientSession();
+      return null;
+    }
+    if (!parsed.expiresAt) {
+      parsed.expiresAt = now + SESSION_TTL_MS;
+      try { localStorage.setItem(SESSION_KEY, JSON.stringify(parsed)); } catch { /* ignore */ }
+    }
+    return parsed;
   }
 
   function showToast(message, type = 'info', duration = 3500) {
@@ -233,21 +322,31 @@
     if (!cfg || !cfg.projectId || typeof fetch !== 'function') return null;
     try {
       const url = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(cfg.projectId)}/databases/(default)/documents/kubo_collections/${encodeURIComponent(key)}/items?pageSize=200`;
-      const res = await withTimeout(fetch(url), 2500, null);
-      if (!res || !res.ok) return null;
+      const res = await withTimeout(fetch(url), 4000, null);
+      if (!res || !res.ok) {
+        if (res && typeof console !== 'undefined' && console.warn) {
+          console.warn('[Beneficios VIP] REST read HTTP', res.status, key);
+        }
+        return null;
+      }
       const json = await res.json();
       const docs = Array.isArray(json.documents) ? json.documents : [];
       return docs
         .map((d) => fromFirestoreValue(d && d.fields && d.fields.payload))
         .filter((p) => p && typeof p === 'object');
-    } catch {
+    } catch (err) {
+      if (typeof console !== 'undefined' && console.warn) {
+        console.warn('[Beneficios VIP] Error REST read', key, err);
+      }
       return null;
     }
   }
 
   async function pushCrmViaRest(record) {
     const cfg = typeof window !== 'undefined' ? window.TB_FIREBASE_CONFIG : null;
-    if (!cfg || !cfg.projectId || typeof fetch !== 'function') return false;
+    if (!cfg || !cfg.projectId || typeof fetch !== 'function') {
+      return { ok: false, errorMessage: 'Configuración de Firebase o fetch no disponible.' };
+    }
     try {
       const url = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(cfg.projectId)}/databases/(default)/documents/kubo_collections/${encodeURIComponent(CRM_COLLECTION)}/items/${encodeURIComponent(String(record.id))}`;
       const body = {
@@ -264,12 +363,30 @@
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(body),
         }),
-        3000,
+        4500,
         null
       );
-      return Boolean(res && res.ok);
-    } catch {
-      return false;
+      if (!res) {
+        return { ok: false, errorMessage: 'Tiempo de espera agotado al conectar con Firestore (REST).' };
+      }
+      if (!res.ok) {
+        let errTxt = `HTTP ${res.status}`;
+        try {
+          const j = await res.json();
+          if (j && j.error && j.error.message) errTxt = `${errTxt}: ${j.error.message}`;
+        } catch { /* ignore */ }
+        if (typeof console !== 'undefined' && console.error) {
+          console.error('[Beneficios VIP] REST write error:', errTxt);
+        }
+        return { ok: false, errorMessage: errTxt };
+      }
+      return { ok: true, source: 'rest' };
+    } catch (err) {
+      const msg = (err && err.message) || 'Error de red REST';
+      if (typeof console !== 'undefined' && console.error) {
+        console.error('[Beneficios VIP] REST write exception:', err);
+      }
+      return { ok: false, errorMessage: msg };
     }
   }
 
@@ -340,35 +457,58 @@
     return localArr;
   }
 
-  async function pushCrmClientToFirebase(record) {
+  function saveCrmRecordLocally(record) {
     const list = loadJsonArray(CRM_COLLECTION);
     const idx = list.findIndex((r) => r && (r.id === record.id || (record.phoneNormalized && normalizePhoneKey(r.phone || r.phoneNormalized) === record.phoneNormalized)));
     if (idx !== -1) list[idx] = record;
     else list.unshift(record);
     saveJsonArray(CRM_COLLECTION, list);
     state.crmRecords = list;
+  }
 
+  async function pushCrmClientToFirebase(record) {
+    let sdkErrMsg = '';
     const db = initFirebase();
     if (db) {
-      const sdkOk = await withTimeout(
+      const sdkRes = await withTimeout(
         (async () => {
-          const serverTs = firebase.firestore && firebase.firestore.FieldValue
-            ? firebase.firestore.FieldValue.serverTimestamp()
-            : new Date().toISOString();
-          await db.collection('kubo_collections').doc(CRM_COLLECTION).collection('items').doc(String(record.id)).set({
-            payload: record,
-            orderIndex: 0,
-            updatedBy: 'beneficios_app',
-            updatedAt: serverTs,
-          });
-          return true;
+          try {
+            const serverTs = firebase.firestore && firebase.firestore.FieldValue
+              ? firebase.firestore.FieldValue.serverTimestamp()
+              : new Date().toISOString();
+            await db.collection('kubo_collections').doc(CRM_COLLECTION).collection('items').doc(String(record.id)).set({
+              payload: record,
+              orderIndex: 0,
+              updatedBy: 'beneficios_app',
+              updatedAt: serverTs,
+            });
+            return { ok: true, source: 'sdk' };
+          } catch (err) {
+            if (typeof console !== 'undefined' && console.error) {
+              console.error('[Beneficios VIP] Firestore SDK write error:', err);
+            }
+            return { ok: false, errorMessage: (err && (err.message || err.code)) || 'Error de Firestore SDK' };
+          }
         })(),
-        2800,
-        false
+        4500,
+        { ok: false, errorMessage: 'Tiempo de espera agotado con Firestore SDK.' }
       );
-      if (sdkOk) return true;
+      if (sdkRes && sdkRes.ok) {
+        saveCrmRecordLocally(record);
+        return sdkRes;
+      }
+      sdkErrMsg = (sdkRes && sdkRes.errorMessage) || '';
+    } else {
+      sdkErrMsg = 'Firebase SDK no inicializado.';
     }
-    return pushCrmViaRest(record);
+
+    const restRes = await pushCrmViaRest(record);
+    if (restRes && restRes.ok) {
+      saveCrmRecordLocally(record);
+      return restRes;
+    }
+    const combinedErr = (restRes && restRes.errorMessage) || sdkErrMsg || 'No se pudo guardar en la nube.';
+    return { ok: false, errorMessage: combinedErr };
   }
 
   async function syncAllClientData() {
@@ -483,14 +623,24 @@
     const banner = document.getElementById('ben-install-banner');
     const topBtn = document.getElementById('btn-ben-install-top');
     if (installed) {
-      if (banner) banner.hidden = true;
-      if (topBtn) topBtn.hidden = true;
+      if (banner) {
+        banner.hidden = true;
+        banner.style.display = 'none';
+      }
+      if (topBtn) {
+        topBtn.hidden = true;
+        topBtn.style.display = 'none';
+      }
       return;
     }
-    if (topBtn) topBtn.hidden = false;
+    if (topBtn) {
+      topBtn.hidden = false;
+      topBtn.style.display = '';
+    }
     if (banner) {
       const dismissed = sessionStorage.getItem(BANNER_DISMISSED_KEY) === '1';
       banner.hidden = dismissed;
+      banner.style.display = dismissed ? 'none' : '';
       const sub = document.getElementById('ben-install-sub');
       if (sub) {
         sub.textContent = isIosDevice()
@@ -658,8 +808,9 @@
   }
 
   async function handleRegisterSubmit(e) {
-    if (e && typeof e.prevent === 'function') e.preventDefault();
+    if (e && typeof e.preventDefault === 'function') e.preventDefault();
     setInlineFeedback('ben-reg-feedback', '');
+    setInlineFeedback('ben-dashboard-alert', '');
     const submitBtn = document.getElementById('btn-ben-register-submit');
     const nameEl = document.getElementById('ben-reg-name');
     const phoneEl = document.getElementById('ben-reg-phone');
@@ -751,14 +902,48 @@
             updatedBy: 'App Beneficios QR',
           };
 
-      await pushCrmClientToFirebase(record);
+      const cloudSaveRes = await pushCrmClientToFirebase(record);
+      if (!cloudSaveRes || !cloudSaveRes.ok) {
+        const errDetail = (cloudSaveRes && cloudSaveRes.errorMessage) || 'No se pudo conectar con la base de datos.';
+        if (typeof console !== 'undefined' && console.error) {
+          console.error('[Beneficios VIP] Registro detenido por fallo en nube:', errDetail);
+        }
+        setInlineFeedback('ben-reg-feedback', `No se pudo crear tu cuenta en el servidor (${errDetail}). Verifica tu internet e intenta de nuevo.`, 'error');
+        showToast('No se pudo guardar la cuenta en el servidor. Intenta de nuevo.', 'error', 4500);
+        return null;
+      }
+
+      if (typeof console !== 'undefined' && console.info) {
+        console.info('[Beneficios VIP] Cuenta creada correctamente:', record.id, record.phoneNormalized);
+      }
       state.sessionClient = record;
-      localStorage.setItem(SESSION_KEY, JSON.stringify({ phoneNormalized: record.phoneNormalized, id: record.id }));
+      saveClientSession(record);
+      setInlineFeedback('ben-reg-feedback', `✅ ¡Cuenta creada correctamente, ${fullName}!`, 'success');
       showAuthOrDashboard();
-      showToast(`¡Bienvenida a Total Beauty, ${fullName}! 💕`, 'success');
+
+      const welcomeKey = `${WELCOME_SEEN_PREFIX}${record.phoneNormalized}`;
+      let alreadySeenWelcome = false;
+      try { alreadySeenWelcome = localStorage.getItem(welcomeKey) === '1'; } catch { alreadySeenWelcome = false; }
+      if (!alreadySeenWelcome) {
+        try { localStorage.setItem(welcomeKey, '1'); } catch { /* ignore */ }
+        setInlineFeedback('ben-dashboard-alert', `✅ ¡Tu cuenta VIP fue creada correctamente, ${fullName}!`, 'success');
+        if (welcomeHideTimer) clearTimeout(welcomeHideTimer);
+        welcomeHideTimer = setTimeout(() => {
+          setInlineFeedback('ben-dashboard-alert', '');
+          welcomeHideTimer = null;
+        }, 5000);
+        if (welcomeHideTimer && typeof welcomeHideTimer.unref === 'function') welcomeHideTimer.unref();
+      } else {
+        setInlineFeedback('ben-dashboard-alert', '');
+      }
+
+      showToast(`¡Cuenta creada con éxito! Bienvenida, ${fullName} 💕`, 'success', 4500);
       syncAllClientData().then(() => renderDashboard()).catch(() => {});
       return record;
     } catch (err) {
+      if (typeof console !== 'undefined' && console.error) {
+        console.error('[Beneficios VIP] Error en handleRegisterSubmit:', err);
+      }
       setInlineFeedback('ben-reg-feedback', `No se pudo crear la cuenta: ${(err && err.message) || 'error inesperado'}`, 'error');
       showToast('Ocurrió un error al registrar. Intenta de nuevo.', 'error');
       return null;
@@ -771,8 +956,9 @@
   }
 
   async function handleLoginSubmit(e) {
-    if (e && typeof e.prevent === 'function') e.preventDefault();
+    if (e && typeof e.preventDefault === 'function') e.preventDefault();
     setInlineFeedback('ben-login-feedback', '');
+    setInlineFeedback('ben-dashboard-alert', '');
     const submitBtn = document.getElementById('btn-ben-login-submit');
     const phoneEl = document.getElementById('ben-login-phone');
     const pinEl = document.getElementById('ben-login-pin');
@@ -806,7 +992,7 @@
       }
 
       state.sessionClient = found;
-      localStorage.setItem(SESSION_KEY, JSON.stringify({ phoneNormalized: found.phoneNormalized, id: found.id }));
+      saveClientSession(found);
       showAuthOrDashboard();
       showToast(`¡Hola de nuevo, ${found.fullName}! ✨`, 'success');
       syncAllClientData().then(() => renderDashboard()).catch(() => {});
@@ -823,7 +1009,7 @@
   }
 
   async function handleProfileSave(e) {
-    if (e && typeof e.prevent === 'function') e.preventDefault();
+    if (e && typeof e.preventDefault === 'function') e.preventDefault();
     if (!state.sessionClient) return null;
 
     const fullName = formatClientFullName(document.getElementById('ben-prof-name').value);
@@ -843,9 +1029,23 @@
       updatedAt: new Date().toISOString(),
       updatedBy: 'App Beneficios QR (Clienta)',
     };
-    await pushCrmClientToFirebase(updated);
+    const saveRes = await pushCrmClientToFirebase(updated);
+    if (!saveRes || !saveRes.ok) {
+      const errDetail = (saveRes && saveRes.errorMessage) || 'No se pudo guardar en la nube.';
+      setInlineFeedback('ben-dashboard-alert', `No se pudieron guardar tus cambios (${errDetail}).`, 'error');
+      showToast('Error al guardar cambios. Intenta de nuevo.', 'error');
+      return null;
+    }
     state.sessionClient = updated;
+    saveClientSession(updated);
     renderDashboard();
+    setInlineFeedback('ben-dashboard-alert', '✅ Tus datos quedaron actualizados correctamente.', 'success');
+    if (welcomeHideTimer) clearTimeout(welcomeHideTimer);
+    welcomeHideTimer = setTimeout(() => {
+      setInlineFeedback('ben-dashboard-alert', '');
+      welcomeHideTimer = null;
+    }, 5000);
+    if (welcomeHideTimer && typeof welcomeHideTimer.unref === 'function') welcomeHideTimer.unref();
     showToast('Tus datos quedaron actualizados en Total Beauty.', 'success');
     return updated;
   }
@@ -863,6 +1063,17 @@
       state.deferredInstallPrompt = e;
       syncInstallUi();
     });
+    window.addEventListener('appinstalled', () => {
+      try { localStorage.setItem(PWA_INSTALLED_KEY, '1'); } catch { /* ignore */ }
+      state.deferredInstallPrompt = null;
+      syncInstallUi();
+    });
+    if (typeof window.matchMedia === 'function') {
+      const mql = window.matchMedia('(display-mode: standalone)');
+      if (mql && typeof mql.addEventListener === 'function') {
+        mql.addEventListener('change', () => syncInstallUi());
+      }
+    }
 
     document.getElementById('tab-ben-register').addEventListener('click', () => switchAuthTab('register'));
     document.getElementById('tab-ben-login').addEventListener('click', () => switchAuthTab('login'));
@@ -872,7 +1083,12 @@
     document.getElementById('form-ben-profile').addEventListener('submit', handleProfileSave);
 
     document.getElementById('btn-ben-logout').addEventListener('click', () => {
-      localStorage.removeItem(SESSION_KEY);
+      clearClientSession();
+      if (welcomeHideTimer) {
+        clearTimeout(welcomeHideTimer);
+        welcomeHideTimer = null;
+      }
+      setInlineFeedback('ben-dashboard-alert', '');
       state.sessionClient = null;
       showAuthOrDashboard();
     });
@@ -938,7 +1154,19 @@
 
     registerServiceWorker();
     syncInstallUi();
+    setInlineFeedback('ben-dashboard-alert', '');
     bindEvents();
+
+    if (typeof navigator !== 'undefined' && typeof navigator.getInstalledRelatedApps === 'function') {
+      navigator.getInstalledRelatedApps()
+        .then((apps) => {
+          if (Array.isArray(apps) && apps.length > 0) {
+            try { localStorage.setItem(PWA_INSTALLED_KEY, '1'); } catch { /* ignore */ }
+            syncInstallUi();
+          }
+        })
+        .catch(() => {});
+    }
 
     state.crmRecords = loadJsonArray(CRM_COLLECTION);
     state.sales = loadJsonArray('tb_pv_sales');
@@ -946,34 +1174,36 @@
     state.manualVisits = loadJsonArray('tb_client_manual_visits');
     state.coupons = loadJsonArray('tb_pv_coupons');
 
-    try {
-      const savedSess = JSON.parse(localStorage.getItem(SESSION_KEY) || 'null');
-      if (savedSess && savedSess.phoneNormalized) {
-        state.sessionClient = findCrmRecordByPhone(savedSess.phoneNormalized);
-      }
-    } catch {
-      state.sessionClient = null;
+    const savedSess = loadClientSession();
+    if (savedSess && savedSess.phoneNormalized) {
+      state.sessionClient = findCrmRecordByPhone(savedSess.phoneNormalized) || savedSess.clientSnapshot || null;
     }
     showAuthOrDashboard();
 
     window.TBBeneficios = {
       isMobileClientDevice,
       isPcBlocked: () => false,
+      isStandalonePwa,
       handleRegisterSubmit,
       handleLoginSubmit,
       handleProfileSave,
+      loadClientSession,
       getPublicAppUrl,
       getSessionClient: () => state.sessionClient,
     };
 
     syncAllClientData()
       .then(() => {
-        try {
-          const savedSess = JSON.parse(localStorage.getItem(SESSION_KEY) || 'null');
-          if (savedSess && savedSess.phoneNormalized && !state.sessionClient) {
-            state.sessionClient = findCrmRecordByPhone(savedSess.phoneNormalized);
+        const currentSess = loadClientSession();
+        if (currentSess && currentSess.phoneNormalized) {
+          const cloudMatch = findCrmRecordByPhone(currentSess.phoneNormalized);
+          if (cloudMatch) {
+            state.sessionClient = cloudMatch;
+            saveClientSession(cloudMatch);
+          } else if (!state.sessionClient && currentSess.clientSnapshot) {
+            state.sessionClient = currentSess.clientSnapshot;
           }
-        } catch { /* ignore */ }
+        }
         showAuthOrDashboard();
       })
       .catch(() => {});
