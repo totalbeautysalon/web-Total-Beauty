@@ -1226,7 +1226,8 @@ img.ben-reel-media {
   transform: translate(-50%, -50%);
   width: 56%;
   max-width: 240px;
-  opacity: 0.36;
+  opacity: 1;
+  filter: drop-shadow(0 6px 18px rgba(0, 0, 0, 0.65));
   pointer-events: none;
 }
 
@@ -3957,4 +3958,107 @@ img.ben-reel-media {
 
 @keyframes tbSplashBarGlow {
   to { background-position: 200% 0; }
+}
+
+/* ============================================================
+   10 ANIMACIONES ALEATORIAS AL PASAR LOOKS DEL REEL
+   ============================================================ */
+.ben-reel-slide.tb-anim-velvet-zoom .ben-reel-media,
+.ben-reel-slide.tb-anim-velvet-zoom .ben-reel-exterior-layout {
+  animation: tbReelVelvetZoom 680ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.ben-reel-slide.tb-anim-gold-reveal .ben-reel-media,
+.ben-reel-slide.tb-anim-gold-reveal .ben-reel-exterior-layout {
+  animation: tbReelGoldReveal 680ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.ben-reel-slide.tb-anim-silk-rise .ben-reel-media,
+.ben-reel-slide.tb-anim-silk-rise .ben-reel-exterior-layout {
+  animation: tbReelSilkRise 640ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.ben-reel-slide.tb-anim-cinema-pan .ben-reel-media,
+.ben-reel-slide.tb-anim-cinema-pan .ben-reel-exterior-layout {
+  animation: tbReelCinemaPan 720ms cubic-bezier(0.25, 1, 0.5, 1) both;
+}
+
+.ben-reel-slide.tb-anim-atelier-tilt .ben-reel-media,
+.ben-reel-slide.tb-anim-atelier-tilt .ben-reel-exterior-layout {
+  animation: tbReelAtelierTilt 660ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.ben-reel-slide.tb-anim-emerald-iris .ben-reel-media,
+.ben-reel-slide.tb-anim-emerald-iris .ben-reel-exterior-layout {
+  animation: tbReelEmeraldIris 680ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.ben-reel-slide.tb-anim-prism-glaze .ben-reel-media,
+.ben-reel-slide.tb-anim-prism-glaze .ben-reel-exterior-layout {
+  animation: tbReelPrismGlaze 660ms ease-out both;
+}
+
+.ben-reel-slide.tb-anim-curtain-sweep .ben-reel-media,
+.ben-reel-slide.tb-anim-curtain-sweep .ben-reel-exterior-layout {
+  animation: tbReelCurtainSweep 660ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.ben-reel-slide.tb-anim-crystal-focus .ben-reel-media,
+.ben-reel-slide.tb-anim-crystal-focus .ben-reel-exterior-layout {
+  animation: tbReelCrystalFocus 640ms ease-out both;
+}
+
+.ben-reel-slide.tb-anim-royal-flip .ben-reel-media,
+.ben-reel-slide.tb-anim-royal-flip .ben-reel-exterior-layout {
+  animation: tbReelRoyalFlip 680ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes tbReelVelvetZoom {
+  0% { opacity: 0.45; transform: scale(1.13); }
+  100% { opacity: 1; transform: scale(1); }
+}
+
+@keyframes tbReelGoldReveal {
+  0% { opacity: 0.55; clip-path: polygon(0 100%, 100% 82%, 100% 100%, 0 100%); filter: brightness(1.18); }
+  100% { opacity: 1; clip-path: polygon(0 0, 100% 0, 100% 100%, 0 100%); filter: brightness(1); }
+}
+
+@keyframes tbReelSilkRise {
+  0% { opacity: 0.35; transform: translateY(36px) scale(0.95); }
+  100% { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+@keyframes tbReelCinemaPan {
+  0% { opacity: 0.45; transform: translateX(-28px) scale(1.06); }
+  100% { opacity: 1; transform: translateX(0) scale(1); }
+}
+
+@keyframes tbReelAtelierTilt {
+  0% { opacity: 0.45; transform: perspective(900px) rotateX(9deg) rotateZ(-1.6deg) scale(0.95); }
+  100% { opacity: 1; transform: perspective(900px) rotateX(0) rotateZ(0) scale(1); }
+}
+
+@keyframes tbReelEmeraldIris {
+  0% { opacity: 0.5; clip-path: circle(16% at 50% 50%); transform: scale(1.06); }
+  100% { opacity: 1; clip-path: circle(100% at 50% 50%); transform: scale(1); }
+}
+
+@keyframes tbReelPrismGlaze {
+  0% { opacity: 0.5; transform: scale(0.94); filter: brightness(1.32) saturate(1.25) contrast(1.08); }
+  100% { opacity: 1; transform: scale(1); filter: brightness(1) saturate(1) contrast(1); }
+}
+
+@keyframes tbReelCurtainSweep {
+  0% { opacity: 0.55; clip-path: inset(0 44% 0 44%); transform: scale(1.04); }
+  100% { opacity: 1; clip-path: inset(0 0 0 0); transform: scale(1); }
+}
+
+@keyframes tbReelCrystalFocus {
+  0% { opacity: 0.4; filter: blur(11px) brightness(1.12); transform: scale(1.04); }
+  100% { opacity: 1; filter: blur(0) brightness(1); transform: scale(1); }
+}
+
+@keyframes tbReelRoyalFlip {
+  0% { opacity: 0.4; transform: perspective(1000px) rotateY(-14deg) scale(0.94); }
+  100% { opacity: 1; transform: perspective(1000px) rotateY(0deg) scale(1); }
 }
