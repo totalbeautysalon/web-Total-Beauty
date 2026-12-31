@@ -6144,6 +6144,10 @@
       handleMercadoPagoReturn,
       renderBookingWizard,
       getBookingState: () => state.booking,
+      getServiceBaseAppPrice,
+      getServiceCardAppPrice,
+      getServicePvComparePrices,
+      getServiceDisplayPrice,
       loadReelFeedItems,
       getReelItems: () => state.reel.items,
       getAllReelItems: () => state.reel.allItems,
@@ -6259,7 +6263,9 @@
     return `${String(h).padStart(2, '0')}:${String(mm).padStart(2, '0')}`;
   }
 
-  const CLIENT_APP_SURCHARGE_RATE = 0.05; // +5% ajustado para App de Clientas
+  const CLIENT_APP_SURCHARGE_RATE = 0; // App sin el 5% extra de sucursal
+  const PV_BASE_SURCHARGE_RATE = 0.05; // +5% aplicado en pv.html / sucursal
+  const CARD_APLAZO_SURCHARGE_RATE = 0.07; // +7% costo por pago con Tarjeta o Aplazo
 
   function isBookingCategoryHiddenInApp(catKey) {
     const key = normalizeReelCategoryKey(catKey) || String(catKey || '').trim().toLowerCase();
@@ -6298,10 +6304,35 @@
     return Number.isFinite(raw) && raw >= 15 ? Math.round(raw) : 60;
   }
 
-  function getServiceDisplayPrice(service) {
+  function getServiceBaseAppPrice(service) {
     if (service && service.requiresEvaluation === true) return 0;
     const base = Number((service && (service.salePrice != null ? service.salePrice : service.price)) || 0) || 0;
     return Math.round(base * (1 + CLIENT_APP_SURCHARGE_RATE) * 100) / 100;
+  }
+
+  function getServiceCardAppPrice(service) {
+    if (service && service.requiresEvaluation === true) return 0;
+    const base = getServiceBaseAppPrice(service);
+    return Math.round(base * (1 + CARD_APLAZO_SURCHARGE_RATE) * 100) / 100;
+  }
+
+  function getServicePvComparePrices(service) {
+    if (service && service.requiresEvaluation === true) {
+      return { transfer: 0, card: 0 };
+    }
+    const raw = Number((service && (service.salePrice != null ? service.salePrice : service.price)) || 0) || 0;
+    const pvTransfer = Math.round(raw * (1 + PV_BASE_SURCHARGE_RATE) * 100) / 100;
+    const pvCard = Math.round(pvTransfer * (1 + CARD_APLAZO_SURCHARGE_RATE) * 100) / 100;
+    return { transfer: pvTransfer, card: pvCard };
+  }
+
+  function getServiceDisplayPrice(service, paymentMethod = null) {
+    if (service && service.requiresEvaluation === true) return 0;
+    const method = String(paymentMethod || (state.booking && state.booking.paymentMethod) || 'Tarjeta').trim();
+    if (method === 'Transferencia' || method === 'Efectivo') {
+      return getServiceBaseAppPrice(service);
+    }
+    return getServiceCardAppPrice(service);
   }
 
   const NAIL_REMOVAL_OPTIONS = {
@@ -6827,7 +6858,15 @@
   }
 
   function getPendingAndDraftBookingItems() {
-    const committed = Array.isArray(state.booking.items) ? [...state.booking.items] : [];
+    const committedRaw = Array.isArray(state.booking.items) ? state.booking.items : [];
+    const activePaymentMethod = String((state.booking && state.booking.paymentMethod) || 'Tarjeta');
+    const committed = committedRaw.map((item) => {
+      if (!item || item.isNailRemoval || item.requiresEvaluation) return item;
+      const matchedSrv = (Array.isArray(state.services) ? state.services : []).find((s) => s && String(s.id) === String(item.serviceId || ''));
+      if (!matchedSrv) return item;
+      const recomputedPrice = getServiceDisplayPrice(matchedSrv, activePaymentMethod);
+      return { ...item, salePrice: recomputedPrice };
+    });
     const batch = getSelectedBatchServices();
     if (batch.length > 0 && state.booking.date && state.booking.time) {
       const performers = getActiveBookingSpecialists();
@@ -6838,7 +6877,7 @@
         spec = performers.find((p) => isSlotFreeForSpecialist(p, state.booking.date, startMin, dur)) || null;
       }
       batch.forEach((sv) => {
-        const price = getServiceDisplayPrice(sv);
+        const price = getServiceDisplayPrice(sv, activePaymentMethod);
         const isEval = Boolean(sv && sv.requiresEvaluation === true);
         committed.push({
           serviceId: sv.id,
@@ -6890,8 +6929,9 @@
       const startMin = parseHHMMToMin(state.booking.time);
       spec = performers.find((p) => isSlotFreeForSpecialist(p, state.booking.date, startMin, dur)) || null;
     }
+    const activePaymentMethod = String((state.booking && state.booking.paymentMethod) || 'Tarjeta');
     batch.forEach((sv) => {
-      const price = getServiceDisplayPrice(sv);
+      const price = getServiceDisplayPrice(sv, activePaymentMethod);
       const isEval = Boolean(sv && sv.requiresEvaluation === true);
       itemsNow.push({
         serviceId: sv.id,
@@ -7067,21 +7107,28 @@
 
     if (isCategoryStage) {
       if (catGridEl) {
-        if (categories.length === 0) {
+        const chosenCatKey = String(state.booking.selectedCategoryKey || '');
+        const visibleCategories = chosenCatKey
+          ? categories.filter((c) => c.key === chosenCatKey)
+          : categories;
+        if (catGridEl.classList && typeof catGridEl.classList.toggle === 'function') {
+          catGridEl.classList.toggle('has-single-selected', Boolean(chosenCatKey && visibleCategories.length === 1));
+        }
+        if (visibleCategories.length === 0) {
           catGridEl.innerHTML = '<div class="ben-empty" style="grid-column:1/-1;">No hay categorías disponibles por ahora.</div>';
         } else {
-          catGridEl.innerHTML = categories.map((cat) => {
-            const isCatSel = state.booking.selectedCategoryKey === cat.key;
+          catGridEl.innerHTML = visibleCategories.map((cat) => {
+            const isCatSel = chosenCatKey === cat.key;
             return `
               <button type="button" class="ben-book-cat-card${isCatSel ? ' is-selected' : ''}" data-book-category-card="${escapeHtml(cat.key)}" aria-pressed="${isCatSel ? 'true' : 'false'}">
                 <div class="ben-book-cat-inner">
                   <div class="ben-book-cat-img-wrap">
                     <img class="ben-book-cat-img" src="${escapeHtml(cat.imageSrc)}" alt="${escapeHtml(cat.label)}" loading="lazy" />
-                    ${isCatSel ? '<span class="ben-book-cat-check">✓ Elegida</span>' : ''}
+                    ${isCatSel ? '<span class="ben-book-cat-check">✓ Elegida · Toca para desseleccionar</span>' : ''}
                   </div>
                   <div class="ben-book-cat-label-bar">
                     <strong>${escapeHtml(cat.label)}</strong>
-                    <span>${cat.count} ${cat.count === 1 ? 'tratamiento' : 'tratamientos'}</span>
+                    <span>${isCatSel ? 'Toca de nuevo para ver todas las categorías' : `${cat.count} ${cat.count === 1 ? 'tratamiento' : 'tratamientos'}`}</span>
                   </div>
                 </div>
               </button>
@@ -7134,6 +7181,25 @@
         const isEval = sv.requiresEvaluation === true;
         const vis = getBookingServiceVisual(sv);
         const refImg = String(sv.referenceImage || '').trim() || getReelCoverImageForCategory(vis.key);
+        const appTransfer = getServiceBaseAppPrice(sv);
+        const appCard = getServiceCardAppPrice(sv);
+        const pvCmp = getServicePvComparePrices(sv);
+        const priceHtml = isEval
+          ? '<span class="ben-srv-price-free">✨ Valoración sin costo · $0.00</span>'
+          : `
+            <div class="ben-srv-price-box">
+              <span class="ben-srv-app-save-pill">🏷️ Más barato en la App (sin +5% de sucursal)</span>
+              <div class="ben-srv-price-main-row">
+                <span class="ben-srv-pv-strike tabular">Sucursal: ${escapeHtml(formatMoney(pvCmp.transfer))}</span>
+                <strong class="ben-srv-app-price tabular">App: ${escapeHtml(formatMoney(appTransfer))}</strong>
+                <small class="ben-srv-app-paytag">Transferencia</small>
+              </div>
+              <div class="ben-srv-card-price tabular">
+                💳 Tarjeta / Aplazo (+7%): ${escapeHtml(formatMoney(appCard))}
+                <s class="ben-srv-pv-mini">${escapeHtml(formatMoney(pvCmp.card))}</s>
+              </div>
+            </div>
+          `;
         return `
           <button type="button" class="ben-service-option${isSel ? ' active selected' : ''}" aria-pressed="${isSel ? 'true' : 'false'}" data-book-service-id="${escapeHtml(sv.id)}">
             <div class="ben-service-left">
@@ -7147,6 +7213,7 @@
                   ${vis.label ? `<span class="ben-service-cat">${escapeHtml(vis.label)}</span>` : ''}
                   ${isEval ? '<span class="ben-service-eval-tag">📋 Con valoración previa</span>' : ''}
                 </div>
+                ${priceHtml}
                 ${isSel ? '<small class="ben-service-unselect-hint">Toca para eliminar selección</small>' : ''}
               </div>
             </div>
@@ -7184,16 +7251,23 @@
         const rem = getSelectedNailRemovalInfo();
         const sumDur = getServiceDurationMin(sv);
         const isEval = sv.requiresEvaluation === true;
+        const appTransfer = getServiceBaseAppPrice(sv);
+        const appCard = getServiceCardAppPrice(sv);
+        const pvCmp = getServicePvComparePrices(sv);
+        const appSavingTransfer = Math.max(0, Math.round((pvCmp.transfer - appTransfer) * 100) / 100);
         selectedSummaryEl.hidden = false;
         selectedSummaryEl.innerHTML = `
           <div class="ben-selected-summary-head">
-            <span>✅ Seleccionaste: ${escapeHtml(sv.name || 'Servicio')}${rem.fee > 0 ? ` + ${escapeHtml(rem.shortLabel)}` : ''}</span>
+            <span>✅ Seleccionaste: ${escapeHtml(sv.name || 'Servicio')}${rem.fee > 0 ? ` + ${escapeHtml(rem.shortLabel)} (+${escapeHtml(formatMoney(rem.fee))})` : ''}</span>
             <span class="tabular">⏱️ ${sumDur} min</span>
           </div>
           <div class="ben-selected-summary-chips">
             <span class="ben-selected-chip">✓ Toca la tarjeta verde de arriba para eliminar selección</span>
-            ${rem.fee > 0 ? `<span class="ben-selected-chip">💅 Con ${escapeHtml(rem.label)}</span>` : ''}
-            <span class="ben-selected-chip">${isEval ? '📋 Valoración previa en sucursal' : '🧾 El costo total se mostrará en tu resumen final'}</span>
+            ${rem.fee > 0 ? `<span class="ben-selected-chip">💅 Con ${escapeHtml(rem.label)} (+${escapeHtml(formatMoney(rem.fee))})</span>` : ''}
+            ${isEval
+              ? '<span class="ben-selected-chip">📋 Valoración previa sin costo ($0.00)</span>'
+              : `<span class="ben-selected-chip tabular">🏦 En App Transferencia: ${escapeHtml(formatMoney(appTransfer + rem.fee))} · Ahorras ${escapeHtml(formatMoney(appSavingTransfer))} vs sucursal</span>
+                 <span class="ben-selected-chip tabular">💳 En App Tarjeta/Aplazo (+7%): ${escapeHtml(formatMoney(appCard + rem.fee))} (vs ${escapeHtml(formatMoney(pvCmp.card + rem.fee))} en sucursal)</span>`}
           </div>
         `;
       }
@@ -7501,16 +7575,30 @@
 
     const depField = document.getElementById('ben-book-deposit-field');
     const payField = document.getElementById('ben-book-pay-methods-field');
+    const mpAllowed = cfg.mpEnabled !== false;
+    if (!mpAllowed && state.booking.paymentMethod !== 'Transferencia') {
+      state.booking.paymentMethod = 'Transferencia';
+    }
+    const isCardPay = state.booking.paymentMethod !== 'Transferencia';
     const items = getPendingAndDraftBookingItems();
     const isFreeEval = items.length > 0 && items.every((it) => it && it.requiresEvaluation === true);
     const total = Math.round(items.reduce((s, it) => s + Number(it.salePrice || 0), 0) * 100) / 100;
+    const pvCompareTotal = Math.round(items.reduce((s, it) => {
+      if (!it || it.requiresEvaluation) return s;
+      if (it.isNailRemoval) return s + Number(it.salePrice || 0);
+      const matchedSrv = (Array.isArray(state.services) ? state.services : []).find((sv) => sv && String(sv.id) === String(it.serviceId || ''));
+      if (!matchedSrv) return s + Number(it.salePrice || 0);
+      const cmp = getServicePvComparePrices(matchedSrv);
+      return s + (isCardPay ? cmp.card : cmp.transfer);
+    }, 0) * 100) / 100;
+    const appSavingsTotal = Math.max(0, Math.round((pvCompareTotal - total) * 100) / 100);
 
     if (sumEl) {
       const firstIt = items[0] || {};
       const itemRowsHtml = items.length > 0
         ? items.map((it) => `
           <div class="ben-visit-row">
-            <span class="ben-visit-row-lbl">${escapeHtml(it.isNailRemoval ? 'Adicional retiro' : (isFreeEval ? 'Valoración' : 'Servicio'))}</span>
+            <span class="ben-visit-row-lbl">${escapeHtml(it.isNailRemoval ? 'Adicional retiro' : (isFreeEval ? 'Valoración' : (isCardPay ? 'Servicio (Tarj +7%)' : 'Servicio (App)'))) }</span>
             <span class="ben-visit-row-val tabular">${escapeHtml(it.name || 'Servicio')} — ${it.requiresEvaluation ? 'Sin costo ($0.00)' : escapeHtml(formatMoney(Number(it.salePrice || 0)))}</span>
           </div>
         `).join('')
@@ -7526,6 +7614,12 @@
           <span class="ben-visit-row-lbl">Fecha y hora</span>
           <span class="ben-visit-row-val">${escapeHtml(formatReadableDate(firstIt.date) || firstIt.date || '')}${firstIt.time ? ` · ${escapeHtml(formatTime12h(firstIt.time) || firstIt.time)}` : ''}</span>
         </div>
+        ${!isFreeEval && appSavingsTotal > 0 ? `
+          <div class="ben-visit-row">
+            <span class="ben-visit-row-lbl">Beneficio App</span>
+            <span class="ben-visit-row-val tabular" style="color:#15803d; font-weight:800;">🏷️ Ahorras ${escapeHtml(formatMoney(appSavingsTotal))} vs sucursal (${escapeHtml(formatMoney(pvCompareTotal))})</span>
+          </div>
+        ` : ''}
         <div class="ben-visit-row">
           <span class="ben-visit-row-lbl">${isFreeEval ? 'Costo valoración' : 'Total a pagar'}</span>
           <span class="ben-visit-row-val tabular" style="color:var(--ben-primary-deep); font-weight:800;">${isFreeEval ? 'Sin costo ($0.00)' : escapeHtml(formatMoney(total))}</span>
@@ -7543,14 +7637,9 @@
 
     applyDepositPreset(state.booking.depositPreset || 'min50');
 
-    const mpAllowed = cfg.mpEnabled !== false;
-    const isCardPay = state.booking.paymentMethod !== 'Transferencia';
     if (mpCard) {
       mpCard.hidden = !mpAllowed;
       mpCard.classList.toggle('active', isCardPay);
-    }
-    if (!mpAllowed && isCardPay) {
-      state.booking.paymentMethod = 'Transferencia';
     }
     if (trfCard) {
       trfCard.classList.toggle('active', state.booking.paymentMethod === 'Transferencia');
@@ -8299,8 +8388,13 @@
         if (!cardBtn) return;
         const key = String(cardBtn.dataset.bookCategoryCard || '').trim();
         if (!key) return;
-        state.booking.selectedCategoryKey = key;
-        state.booking.categoryFilter = key;
+        if (state.booking.selectedCategoryKey === key) {
+          state.booking.selectedCategoryKey = '';
+          state.booking.categoryFilter = 'all';
+        } else {
+          state.booking.selectedCategoryKey = key;
+          state.booking.categoryFilter = key;
+        }
         setInlineFeedback('ben-book-step1-err', '');
         renderBookingServiceList();
       });

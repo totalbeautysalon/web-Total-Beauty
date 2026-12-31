@@ -228,8 +228,9 @@
         const srv = state.services.find((s) => s && String(s.id) === String(item.serviceId || ''));
         if (!srv) return item;
         const rawSrv = roundMoneyVal(srv.salePrice);
-        const adjSrv = roundMoneyVal(Number(srv.salePrice || 0) * (1 + CARD_APLAZO_SURCHARGE_RATE));
-        if (roundMoneyVal(item.salePrice) === rawSrv && adjSrv !== rawSrv) {
+        const legacyCardSrv = roundMoneyVal(rawSrv * (1 + CARD_APLAZO_SURCHARGE_RATE));
+        const adjSrv = getPvCardSalePrice(srv);
+        if ((roundMoneyVal(item.salePrice) === rawSrv || roundMoneyVal(item.salePrice) === legacyCardSrv) && adjSrv !== roundMoneyVal(item.salePrice)) {
           return { ...item, originalSalePrice: adjSrv, salePrice: adjSrv };
         }
         return item;
@@ -705,7 +706,7 @@
           .map((service) => {
             const stationName = getStationName(service.stationId);
             const hasStation = Boolean(service.stationId && state.stations.some((s) => s.id === service.stationId));
-            const adjSalePrice = roundMoneyVal(Number(service.salePrice || 0) * (1 + CARD_APLAZO_SURCHARGE_RATE));
+            const adjSalePrice = getPvCardSalePrice(service);
             return `
               <button type="button" class="service-card" data-add-service="${escapeHtml(service.id)}" ${hasStation ? '' : 'title="Asigna una estación en Configuración"'}>
                 <div class="service-card-top">
@@ -714,7 +715,7 @@
                 </div>
                 <div class="service-card-prices">
                   <div class="price-main">
-                    <span>Venta (+7%)</span>
+                    <span>Venta (+5% · Tarj +7%)</span>
                     <strong class="tabular">${formatMoney(adjSalePrice)}</strong>
                   </div>
                   <div class="price-salon-tag tabular">Salón: ${formatMoney(service.salonPrice)}</div>
@@ -728,10 +729,22 @@
   }
 
   const CARD_APLAZO_SURCHARGE_RATE = 0.07;
-  const CLIENT_APP_SURCHARGE_RATE = 0.05;
+  const PV_PRICE_SURCHARGE_RATE = 0.05;
+  const CLIENT_APP_SURCHARGE_RATE = 0;
 
   function roundMoneyVal(val) {
     return Math.round((Number(val) || 0) * 100) / 100;
+  }
+
+  function getPvBaseSalePrice(serviceOrAmount) {
+    const raw = typeof serviceOrAmount === 'object' && serviceOrAmount !== null
+      ? Number(serviceOrAmount.salePrice || 0)
+      : Number(serviceOrAmount || 0);
+    return roundMoneyVal(raw * (1 + PV_PRICE_SURCHARGE_RATE));
+  }
+
+  function getPvCardSalePrice(serviceOrAmount) {
+    return roundMoneyVal(getPvBaseSalePrice(serviceOrAmount) * (1 + CARD_APLAZO_SURCHARGE_RATE));
   }
 
   function isCardOrAplazoPaymentMethod(method) {
@@ -781,7 +794,7 @@
       return;
     }
 
-    const baseSale = roundMoneyVal(service.salePrice);
+    const baseSale = getPvBaseSalePrice(service);
     const baseSalon = roundMoneyVal(service.salonPrice);
     const existing = state.cart.find((item) => item.serviceId === serviceId);
     if (existing) {
@@ -4870,7 +4883,7 @@
     selectEl.innerHTML = filtered
       .map(
         (srv) =>
-          `<option value="${escapeHtml(srv.id)}" ${srv.id === chosenId ? 'selected' : ''}>${escapeHtml(srv.name)} (${escapeHtml(getStationName(srv.stationId))}) · ${getServiceDurationMinutes(srv)} min — ${formatMoney(roundMoneyVal(Number(srv.salePrice || 0) * (1 + CARD_APLAZO_SURCHARGE_RATE)))}</option>`
+          `<option value="${escapeHtml(srv.id)}" ${srv.id === chosenId ? 'selected' : ''}>${escapeHtml(srv.name)} (${escapeHtml(getStationName(srv.stationId))}) · ${getServiceDurationMinutes(srv)} min — ${formatMoney(getPvCardSalePrice(srv))}</option>`
       )
       .join('');
     selectEl.value = chosenId;
@@ -4922,7 +4935,7 @@
       }
     }
 
-    const adjSalePrice = roundMoneyVal(Number(service.salePrice || 0) * (1 + CARD_APLAZO_SURCHARGE_RATE));
+    const adjSalePrice = getPvCardSalePrice(service);
     const baseSalonPrice = roundMoneyVal(Number(service.salonPrice || 0));
 
     state.apartadoDraftItems.push({
@@ -8992,8 +9005,10 @@
         const refImg = String(service.referenceImage || '').trim();
         const visApp = service.visibleInClientApp !== false;
         const reqEval = service.requiresEvaluation === true;
-        const pvAdj = roundMoneyVal(Number(service.salePrice || 0) * (1 + CARD_APLAZO_SURCHARGE_RATE));
+        const pvBase = getPvBaseSalePrice(service);
+        const pvAdj = getPvCardSalePrice(service);
         const appAdj = reqEval ? 0 : roundMoneyVal(Number(service.salePrice || 0) * (1 + CLIENT_APP_SURCHARGE_RATE));
+        const appCardAdj = reqEval ? 0 : roundMoneyVal(appAdj * (1 + CARD_APLAZO_SURCHARGE_RATE));
         const performers = getSalonServicePerformers();
         const assignedSpecIds = Array.isArray(service.specialistUserIds) ? service.specialistUserIds.map(String) : [];
         const srvMode = String(service.appointmentMode || 'auto');
@@ -9024,7 +9039,7 @@
             </td>
             <td class="text-right">
               <input type="number" class="inline-price-input tabular" min="0" step="0.01" value="${Number(service.salePrice).toFixed(2)}" data-edit-sale-price="${escapeHtml(service.id)}" aria-label="Precio de venta de ${escapeHtml(service.name)}" />
-              <div style="font-size:10.5px; color:#6b5b63; margin-top:2px;" class="tabular">PV +7%: ${formatMoney(pvAdj)} · App: ${reqEval ? 'Valoración $0' : formatMoney(appAdj)}</div>
+              <div style="font-size:10.5px; color:#6b5b63; margin-top:2px;" class="tabular">PV +5%: ${formatMoney(pvBase)} / Tarj +7%: ${formatMoney(pvAdj)} · App: ${reqEval ? 'Valoración $0' : `${formatMoney(appAdj)} (Tarj ${formatMoney(appCardAdj)})`}</div>
             </td>
             <td class="text-right">
               <input type="number" class="inline-price-input tabular" min="0" step="0.01" value="${Number(service.salonPrice).toFixed(2)}" data-edit-salon-price="${escapeHtml(service.id)}" aria-label="Precio del salón de ${escapeHtml(service.name)}" />
