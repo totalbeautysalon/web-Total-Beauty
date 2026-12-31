@@ -144,6 +144,16 @@
     aptDraftItems: [],
   };
 
+  const PV_SURCHARGE_RATE = 0.07;
+
+  function roundMoneyVal(val) {
+    return Math.round((Number(val) || 0) * 100) / 100;
+  }
+
+  function getPvAdjustedServicePrice(rawPrice) {
+    return roundMoneyVal(Math.max(0, Number(rawPrice || 0)) * (1 + PV_SURCHARGE_RATE));
+  }
+
   function saveRetoques() {
     localStorage.setItem(STORAGE_KEYS.retoques, JSON.stringify(state.retoques));
     persistDraft();
@@ -697,7 +707,7 @@
     selectEl.innerHTML = list
       .map(
         (srv) =>
-          `<option value="${escapeHtml(srv.id)}">${escapeHtml(srv.name)} (${escapeHtml(getStationName(srv.stationId))}) — ${formatMoney(srv.salePrice)}</option>`
+          `<option value="${escapeHtml(srv.id)}">${escapeHtml(srv.name)} (${escapeHtml(getStationName(srv.stationId))}) — ${formatMoney(getPvAdjustedServicePrice(srv.salePrice))}</option>`
       )
       .join('');
 
@@ -745,11 +755,11 @@
   }
 
   function updateApartadoTotals() {
-    const total = state.aptDraftItems.reduce((sum, item) => sum + Number(item.salePrice || 0), 0);
+    const total = roundMoneyVal(state.aptDraftItems.reduce((sum, item) => sum + Number(item.salePrice || 0), 0));
     const depositInput = document.getElementById('ret-apt-deposit');
     const depositRaw = Number(depositInput ? depositInput.value || 0 : 0);
-    const deposit = Number.isFinite(depositRaw) && depositRaw > 0 ? depositRaw : 0;
-    const remaining = Math.max(0, total - deposit);
+    const deposit = Number.isFinite(depositRaw) && depositRaw > 0 ? roundMoneyVal(depositRaw) : 0;
+    const remaining = Math.max(0, roundMoneyVal(total - deposit));
 
     document.getElementById('ret-apt-total').textContent = formatMoney(total);
     document.getElementById('ret-apt-remaining').textContent = formatMoney(remaining);
@@ -771,14 +781,17 @@
       return;
     }
 
+    const adjSalePrice = getPvAdjustedServicePrice(service.salePrice);
+    const baseSalonPrice = roundMoneyVal(Number(service.salonPrice || 0));
+
     state.aptDraftItems.push({
       uid: generateId('aptitem'),
       serviceId: service.id,
       name: service.name,
       stationId: service.stationId,
       stationName: getStationName(service.stationId),
-      salePrice: Number(service.salePrice),
-      salonPrice: Number(service.salonPrice),
+      salePrice: adjSalePrice,
+      salonPrice: baseSalonPrice,
       date: dateVal,
       time: timeVal,
     });

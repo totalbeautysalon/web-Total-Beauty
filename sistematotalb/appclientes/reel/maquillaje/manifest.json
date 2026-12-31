@@ -1,1 +1,88 @@
-{ "items": [] }
+{
+  "items": [
+    {
+      "file": "WhatsApp Image 2024-04-06 at 00.14.36.jpeg",
+      "title": "Look Maquillaje #1",
+      "category": "Maquillaje",
+      "mediaType": "image"
+    },
+    {
+      "file": "WhatsApp Image 2024-04-19 at 14.29.07 (1).jpeg",
+      "title": "Look Maquillaje #2",
+      "category": "Maquillaje",
+      "mediaType": "image"
+    },
+    {
+      "file": "WhatsApp Image 2024-04-19 at 14.29.07 (2).jpeg",
+      "title": "Look Maquillaje #3",
+      "category": "Maquillaje",
+      "mediaType": "image"
+    },
+    {
+      "file": "WhatsApp Image 2024-04-19 at 14.29.08 (1).jpeg",
+      "title": "Look Maquillaje #4",
+      "category": "Maquillaje",
+      "mediaType": "image"
+    },
+    {
+      "file": "WhatsApp Image 2024-04-19 at 14.29.08 (2).jpeg",
+      "title": "Look Maquillaje #5",
+      "category": "Maquillaje",
+      "mediaType": "image"
+    },
+    {
+      "file": "WhatsApp Image 2024-04-19 at 14.29.08 (3).jpeg",
+      "title": "Look Maquillaje #6",
+      "category": "Maquillaje",
+      "mediaType": "image"
+    },
+    {
+      "file": "WhatsApp Image 2024-04-19 at 14.29.08 (4).jpeg",
+      "title": "Look Maquillaje #7",
+      "category": "Maquillaje",
+      "mediaType": "image"
+    },
+    {
+      "file": "WhatsApp Image 2024-04-19 at 14.29.09 (1).jpeg",
+      "title": "Look Maquillaje #8",
+      "category": "Maquillaje",
+      "mediaType": "image"
+    },
+    {
+      "file": "WhatsApp Image 2024-04-19 at 14.29.09 (2).jpeg",
+      "title": "Look Maquillaje #9",
+      "category": "Maquillaje",
+      "mediaType": "image"
+    },
+    {
+      "file": "WhatsApp Image 2024-04-19 at 14.29.09 (3).jpeg",
+      "title": "Look Maquillaje #10",
+      "category": "Maquillaje",
+      "mediaType": "image"
+    },
+    {
+      "file": "WhatsApp Image 2024-04-19 at 14.29.09 (4).jpeg",
+      "title": "Look Maquillaje #11",
+      "category": "Maquillaje",
+      "mediaType": "image"
+    },
+    {
+      "file": "WhatsApp Image 2024-04-19 at 14.29.09 (5).jpeg",
+      "title": "Look Maquillaje #12",
+      "category": "Maquillaje",
+      "mediaType": "image"
+    },
+    {
+      "file": "WhatsApp Image 2024-04-19 at 14.29.10 (1).jpeg",
+      "title": "Look Maquillaje #13",
+      "category": "Maquillaje",
+      "mediaType": "image"
+    },
+    {
+      "file": "WhatsApp Image 2024-04-19 at 14.29.10 (2).jpeg",
+      "title": "Look Maquillaje #14",
+      "category": "Maquillaje",
+      "mediaType": "image"
+    }
+  ]
+}

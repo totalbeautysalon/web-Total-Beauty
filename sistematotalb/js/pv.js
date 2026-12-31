@@ -222,7 +222,19 @@
     }
     if (typeof d.retoqueDate === 'string') state.retoqueDate = d.retoqueDate;
     if (['menu', 'registrar', 'sin_apartado', 'abonar', 'liquidar', 'lista'].includes(d.apartadoSubView)) state.apartadoSubView = d.apartadoSubView;
-    if (Array.isArray(d.apartadoDraftItems)) state.apartadoDraftItems = d.apartadoDraftItems;
+    if (Array.isArray(d.apartadoDraftItems)) {
+      state.apartadoDraftItems = d.apartadoDraftItems.map((item) => {
+        if (!item || typeof item !== 'object' || item.priceModified) return item;
+        const srv = state.services.find((s) => s && String(s.id) === String(item.serviceId || ''));
+        if (!srv) return item;
+        const rawSrv = roundMoneyVal(srv.salePrice);
+        const adjSrv = roundMoneyVal(Number(srv.salePrice || 0) * (1 + CARD_APLAZO_SURCHARGE_RATE));
+        if (roundMoneyVal(item.salePrice) === rawSrv && adjSrv !== rawSrv) {
+          return { ...item, originalSalePrice: adjSrv, salePrice: adjSrv };
+        }
+        return item;
+      });
+    }
     if (d.apartadoFilter) state.apartadoFilter = d.apartadoFilter;
     if (typeof d.apartadoDateFilter === 'string') state.apartadoDateFilter = d.apartadoDateFilter;
     if (typeof d.apartadoSpecialistFilter === 'string') state.apartadoSpecialistFilter = d.apartadoSpecialistFilter;
@@ -4910,6 +4922,9 @@
       }
     }
 
+    const adjSalePrice = roundMoneyVal(Number(service.salePrice || 0) * (1 + CARD_APLAZO_SURCHARGE_RATE));
+    const baseSalonPrice = roundMoneyVal(Number(service.salonPrice || 0));
+
     state.apartadoDraftItems.push({
       uid: generateId('aptitem'),
       serviceId: service.id,
@@ -4917,10 +4932,10 @@
       stationId: service.stationId,
       stationName: getStationName(service.stationId),
       durationMinutes,
-      originalSalePrice: Number(service.salePrice),
-      originalSalonPrice: Number(service.salonPrice),
-      salePrice: Number(service.salePrice),
-      salonPrice: Number(service.salonPrice),
+      originalSalePrice: adjSalePrice,
+      originalSalonPrice: baseSalonPrice,
+      salePrice: adjSalePrice,
+      salonPrice: baseSalonPrice,
       priceModified: false,
       discountReason: '',
       date: dateVal,
@@ -5069,10 +5084,10 @@
 
   function updateApartadoDraftTotals() {
     const isSinApartado = state.apartadoSubView === 'sin_apartado';
-    const total = state.apartadoDraftItems.reduce((sum, item) => sum + Number(item.salePrice), 0);
+    const total = roundMoneyVal(state.apartadoDraftItems.reduce((sum, item) => sum + Number(item.salePrice || 0), 0));
     const depositRaw = isSinApartado ? 0 : Number(document.getElementById('apt-deposit-input').value || 0);
-    const deposit = Number.isFinite(depositRaw) && depositRaw > 0 ? depositRaw : 0;
-    const remaining = Math.max(0, total - deposit);
+    const deposit = Number.isFinite(depositRaw) && depositRaw > 0 ? roundMoneyVal(depositRaw) : 0;
+    const remaining = Math.max(0, roundMoneyVal(total - deposit));
 
     document.getElementById('apt-total-display').textContent = formatMoney(total);
     document.getElementById('apt-remaining-display').textContent = formatMoney(remaining);
@@ -5427,8 +5442,8 @@
     const primarySpecUsername = uniqueSpecUsers.length === 1 ? uniqueSpecUsers[0] : (selectedSpecialist ? selectedSpecialist.username : (uniqueSpecUsers[0] || ''));
     const combinedSpecNames = uniqueSpecNames.join(', ') || specialistName;
 
-    const totalSale = state.apartadoDraftItems.reduce((sum, item) => sum + Number(item.salePrice), 0);
-    const totalSalon = state.apartadoDraftItems.reduce((sum, item) => sum + Number(item.salonPrice), 0);
+    const totalSale = roundMoneyVal(state.apartadoDraftItems.reduce((sum, item) => sum + Number(item.salePrice || 0), 0));
+    const totalSalon = roundMoneyVal(state.apartadoDraftItems.reduce((sum, item) => sum + Number(item.salonPrice || 0), 0));
     const depositVal = isWithoutApartado ? 0 : Number(depositInput.value || 0);
 
     if (!isWithoutApartado && (!Number.isFinite(depositVal) || depositVal < 50)) {
@@ -6927,7 +6942,7 @@
     }
   }
 
-  function resizeImageFileToBase64(file, maxSide = 980) {
+  function resizeImageFileToBase64(file, maxSide = 980, quality = 0.8) {
     return new Promise((resolve, reject) => {
       if (!file || typeof FileReader === 'undefined') {
         reject(new Error('Archivo no válido'));
@@ -6945,7 +6960,7 @@
           canvas.height = h;
           const ctx = canvas.getContext('2d');
           ctx.drawImage(img, 0, 0, w, h);
-          resolve(canvas.toDataURL('image/jpeg', 0.8));
+          resolve(canvas.toDataURL('image/jpeg', quality));
         };
         img.onerror = () => reject(new Error('No se pudo leer la imagen'));
         img.src = String(reader.result || '');
@@ -6953,6 +6968,21 @@
       reader.onerror = () => reject(new Error('Error leyendo archivo'));
       reader.readAsDataURL(file);
     });
+  }
+
+  let pendingNewServiceRefImage = '';
+
+  function renderPendingNewServiceImagePreview() {
+    const previewEl = document.getElementById('service-ref-image-preview');
+    if (!previewEl) return;
+    if (!pendingNewServiceRefImage) {
+      previewEl.innerHTML = '';
+      return;
+    }
+    previewEl.innerHTML = `
+      <img src="${escapeHtml(pendingNewServiceRefImage)}" alt="Vista previa" style="width:46px; height:46px; object-fit:cover; border-radius:10px; border:1px solid #d4a94f;" />
+      <button type="button" class="btn-danger-ghost" style="padding:3px 8px; font-size:11px;" data-clear-form-service-image="1">Quitar imagen</button>
+    `;
   }
 
   async function refreshApartadoPhotoUploadLink(apartadoId, options = {}) {
@@ -8654,8 +8684,131 @@
   // TAB 4: CONFIGURACIÓN (Estaciones, Servicios y Precios)
   // =========================================================================
 
+  const PV_APP_BOOKING_CATEGORIES = [
+    { key: 'unas', label: '💅 Uñas' },
+    { key: 'cejas', label: '✨ Cejas' },
+    { key: 'pestanas', label: '👁️ Pestañas' },
+    { key: 'maquillaje', label: '💄 Maquillaje' },
+    { key: 'pedicure', label: '🦶 Pedicure' },
+    { key: 'cabello', label: '💇‍♀️ Tratamientos capilares y balayage' },
+    { key: 'academia', label: '🎓 Academia' },
+  ];
+
+  function loadClientBookingConfig() {
+    try {
+      const raw = localStorage.getItem('tb_client_booking_config');
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (parsed && typeof parsed === 'object') return parsed;
+      }
+    } catch { /* ignore */ }
+    return {};
+  }
+
+  function saveClientBookingConfig(nextCfg) {
+    const clean = nextCfg && typeof nextCfg === 'object' ? { ...nextCfg } : {};
+    saveKeyIfChanged('tb_client_booking_config', JSON.stringify(clean));
+    if (window.TBFBSSync && typeof window.TBFBSSync.syncKey === 'function') {
+      try { window.TBFBSSync.syncKey('tb_client_booking_config', clean); } catch { /* ignore */ }
+    }
+  }
+
+  function normalizePvBookingCategoryKey(raw) {
+    const clean = String(raw || '')
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .toLowerCase()
+      .trim();
+    if (!clean) return '';
+    if (/una|gel|acrilic|manicur|polygel|soft\s*gel/.test(clean)) return 'unas';
+    if (/ceja|laminad|microblad|brow|planchad/.test(clean)) return 'cejas';
+    if (/pestan|lash|lifting|mink|volumen/.test(clean)) return 'pestanas';
+    if (/maquill|makeup|novia|social|peinad/.test(clean)) return 'maquillaje';
+    if (/pedic|pie|spa\s*pies/.test(clean)) return 'pedicure';
+    if (/cabell|balayage|capilar|tinte|keratin|alaciad|hidratac|tratamiento|mecha/.test(clean)) return 'cabello';
+    if (/academia|curso|taller|clase|diplomad|capacitac/.test(clean)) return 'academia';
+    return '';
+  }
+
+  function renderConfigAppCategories() {
+    const listEl = document.getElementById('config-app-categories-list');
+    const badgeEl = document.getElementById('config-app-cats-badge');
+    if (!listEl) return;
+
+    const cfg = loadClientBookingConfig();
+    const hiddenSet = new Set(Array.isArray(cfg.hiddenBookingCategories) ? cfg.hiddenBookingCategories.map(String) : []);
+
+    const catHtml = PV_APP_BOOKING_CATEGORIES.map((cat) => {
+      const visible = !hiddenSet.has(cat.key);
+      const count = state.services.filter((sv) => {
+        if (!sv || sv.active === false || sv.archived || sv.visibleInClientApp === false) return false;
+        const stName = getStationName(sv.stationId);
+        return normalizePvBookingCategoryKey(`${sv.category || ''} ${stName} ${sv.name || ''}`) === cat.key;
+      }).length;
+      return `
+        <div class="station-item">
+          <div class="station-item-info">
+            <strong>${escapeHtml(cat.label)}</strong>
+            <span>${count} ${count === 1 ? 'servicio visible en App' : 'servicios visibles en App'} · <strong style="color:${visible ? '#15803d' : '#b91c1c'};">${visible ? 'Visible en Agendar' : 'Oculta en Agendar'}</strong></span>
+          </div>
+          <label style="display:inline-flex; align-items:center; gap:7px; font-size:12.5px; font-weight:700; cursor:pointer;">
+            <input type="checkbox" ${visible ? 'checked' : ''} data-toggle-app-category="${escapeHtml(cat.key)}" />
+            <span>${visible ? 'Activa' : 'Desactivada'}</span>
+          </label>
+        </div>
+      `;
+    });
+
+    const extraStations = (Array.isArray(state.stations) ? state.stations : []).filter((st) => st && !normalizePvBookingCategoryKey(st.name));
+    const extraHtml = extraStations.map((st) => {
+      const visible = st.visibleInClientApp !== false;
+      const count = state.services.filter((sv) => sv && sv.stationId === st.id && sv.visibleInClientApp !== false).length;
+      return `
+        <div class="station-item">
+          <div class="station-item-info">
+            <strong>🌸 ${escapeHtml(st.name)} <small style="font-weight:600; color:#6b5b63;">(Estación adicional)</small></strong>
+            <span>${count} ${count === 1 ? 'servicio visible' : 'servicios visibles'} · <strong style="color:${visible ? '#15803d' : '#b91c1c'};">${visible ? 'Visible en Agendar' : 'Oculta en Agendar'}</strong></span>
+          </div>
+          <label style="display:inline-flex; align-items:center; gap:7px; font-size:12.5px; font-weight:700; cursor:pointer;">
+            <input type="checkbox" ${visible ? 'checked' : ''} data-toggle-station-app="${escapeHtml(st.id)}" />
+            <span>${visible ? 'Activa' : 'Desactivada'}</span>
+          </label>
+        </div>
+      `;
+    });
+
+    const totalCount = PV_APP_BOOKING_CATEGORIES.length + extraStations.length;
+    if (badgeEl) badgeEl.textContent = String(totalCount);
+    listEl.innerHTML = [...catHtml, ...extraHtml].join('');
+  }
+
+  function toggleAppCategoryVisibility(catKey, isVisible) {
+    const key = String(catKey || '').trim();
+    if (!key) return;
+    const cfg = loadClientBookingConfig();
+    const cur = new Set(Array.isArray(cfg.hiddenBookingCategories) ? cfg.hiddenBookingCategories.map(String) : []);
+    if (isVisible) cur.delete(key);
+    else cur.add(key);
+    cfg.hiddenBookingCategories = [...cur];
+    saveClientBookingConfig(cfg);
+    renderConfigAppCategories();
+    const catObj = PV_APP_BOOKING_CATEGORIES.find((c) => c.key === key);
+    const label = catObj ? catObj.label : key;
+    showToast(`Categoría ${label} ${isVisible ? 'activada' : 'desactivada'} en Agendar (App Clientas).`, isVisible ? 'success' : 'info');
+  }
+
+  function toggleStationClientVisibility(stationId, isVisible) {
+    const st = state.stations.find((s) => s && String(s.id) === String(stationId || ''));
+    if (!st) return;
+    st.visibleInClientApp = Boolean(isVisible);
+    saveState();
+    renderAll();
+    showToast(`Estación "${st.name}" ${st.visibleInClientApp ? 'visible' : 'oculta'} en App Clientas.`, st.visibleInClientApp ? 'success' : 'info');
+  }
+
   function renderConfigView() {
     renderConfigStations();
+    renderConfigAppCategories();
     renderConfigServiceFormSelect();
     renderConfigServicesTable();
     renderConfigRetroactiveSales();
@@ -8678,13 +8831,20 @@
     listEl.innerHTML = state.stations
       .map((station) => {
         const count = state.services.filter((s) => s.stationId === station.id).length;
+        const visApp = station.visibleInClientApp !== false;
         return `
           <div class="station-item">
             <div class="station-item-info">
               <strong>${escapeHtml(station.name)}</strong>
               <span>${count} ${count === 1 ? 'servicio asignado' : 'servicios asignados'}</span>
             </div>
-            <button type="button" class="btn-danger-ghost" data-delete-station="${escapeHtml(station.id)}">Eliminar</button>
+            <div style="display:flex; align-items:center; gap:10px;">
+              <label style="display:inline-flex; align-items:center; gap:5px; font-size:12px; font-weight:700; cursor:pointer;">
+                <input type="checkbox" ${visApp ? 'checked' : ''} data-toggle-station-app="${escapeHtml(station.id)}" />
+                📱 App Agendar
+              </label>
+              <button type="button" class="btn-danger-ghost" data-delete-station="${escapeHtml(station.id)}">Eliminar</button>
+            </div>
           </div>
         `;
       })
@@ -8823,12 +8983,13 @@
           lastStationGroup = stLabel;
           groupRow = `
             <tr class="cfg-station-group-row" style="background:#f6eff4;">
-              <td colspan="8" style="padding:7px 12px; font-size:11.5px; font-weight:800; letter-spacing:0.04em; text-transform:uppercase; color:#7d2552;">
+              <td colspan="9" style="padding:7px 12px; font-size:11.5px; font-weight:800; letter-spacing:0.04em; text-transform:uppercase; color:#7d2552;">
                 📍 ${escapeHtml(stLabel)}
               </td>
             </tr>
           `;
         }
+        const refImg = String(service.referenceImage || '').trim();
         const visApp = service.visibleInClientApp !== false;
         const reqEval = service.requiresEvaluation === true;
         const pvAdj = roundMoneyVal(Number(service.salePrice || 0) * (1 + CARD_APLAZO_SURCHARGE_RATE));
@@ -8890,6 +9051,20 @@
                 </label>
               </div>
             </td>
+            <td>
+              <div style="display:flex; align-items:center; gap:6px; min-width:128px;">
+                ${refImg
+                  ? `<img src="${escapeHtml(refImg)}" alt="Ref ${escapeHtml(service.name)}" style="width:44px; height:44px; object-fit:cover; border-radius:10px; border:1px solid #d4a94f; flex-shrink:0;" />`
+                  : `<span style="font-size:11px; color:#6b5b63;">Sin imagen</span>`}
+                <div style="display:flex; flex-direction:column; gap:3px;">
+                  <label style="display:inline-flex; align-items:center; gap:4px; padding:4px 8px; border-radius:8px; border:1px solid #d4a94f; background:#fffbeb; color:#78350f; font-size:11px; font-weight:700; cursor:pointer;">
+                    📷 ${refImg ? 'Cambiar' : 'Subir'}
+                    <input type="file" accept="image/*" data-edit-service-image="${escapeHtml(service.id)}" hidden />
+                  </label>
+                  ${refImg ? `<button type="button" class="btn-danger-ghost" style="padding:2px 6px; font-size:10.5px;" data-clear-service-image="${escapeHtml(service.id)}">Quitar</button>` : ''}
+                </div>
+              </div>
+            </td>
             <td class="text-right">
               <button type="button" class="btn-danger-ghost" data-delete-service="${escapeHtml(service.id)}">Eliminar</button>
             </td>
@@ -8909,6 +9084,7 @@
             <th class="text-right">Precio del Salón</th>
             <th>Especialistas / Modalidad</th>
             <th>App Clientas</th>
+            <th>Imagen App</th>
             <th class="text-right">Acciones</th>
           </tr>
         </thead>
@@ -8931,7 +9107,7 @@
       return;
     }
 
-    state.stations.push({ id: generateId('st'), name });
+    state.stations.push({ id: generateId('st'), name, visibleInClientApp: true });
     saveState();
     input.value = '';
     renderAll();
@@ -8981,6 +9157,7 @@
     const reqEvalCheck = document.getElementById('service-requires-eval');
     const modeSelect = document.getElementById('service-schedule-mode');
     const specBox = document.getElementById('service-specialists-box');
+    const refImgInput = document.getElementById('service-ref-image-input');
 
     const name = nameInput.value.trim();
     const stationId = stationSelect.value;
@@ -9024,6 +9201,7 @@
       requiresEvaluation,
       specialistUserIds,
       appointmentMode,
+      referenceImage: pendingNewServiceRefImage || '',
     });
 
     saveState();
@@ -9034,6 +9212,9 @@
     if (visAppCheck) visAppCheck.checked = true;
     if (reqEvalCheck) reqEvalCheck.checked = false;
     if (modeSelect) modeSelect.value = 'auto';
+    pendingNewServiceRefImage = '';
+    if (refImgInput) refImgInput.value = '';
+    renderPendingNewServiceImagePreview();
     renderAll();
     showToast(`Servicio "${name}" (${estimatedDurationMinutes} min) agregado.`, 'success');
   }
@@ -9097,6 +9278,19 @@
       saveState();
       renderAll();
       showToast(`Modalidad actualizada para "${service.name}".`, 'success');
+      return;
+    }
+
+    if (field === 'referenceImage') {
+      service.referenceImage = String(rawValue || '').trim();
+      saveState();
+      renderAll();
+      showToast(
+        service.referenceImage
+          ? `Imagen de referencia actualizada para "${service.name}".`
+          : `Imagen de referencia eliminada de "${service.name}".`,
+        service.referenceImage ? 'success' : 'info'
+      );
       return;
     }
 
@@ -9170,6 +9364,7 @@
     const map = {
       estaciones: ['config-pane-estaciones', 'btn-cfg-subtab-estaciones'],
       servicios: ['config-pane-servicios', 'btn-cfg-subtab-servicios'],
+      categorias: ['config-pane-categorias', 'btn-cfg-subtab-categorias'],
       'ventas-anteriores': ['config-pane-ventas-anteriores', 'btn-cfg-subtab-retro'],
     };
     Object.entries(map).forEach(([key, [paneId, btnId]]) => {
@@ -9193,9 +9388,10 @@
       showToast('Solo Administrador o Gerente puede acceder a Ventas Anteriores.', 'error');
       return false;
     }
-    if (!['estaciones', 'servicios', 'ventas-anteriores'].includes(subtabName)) return false;
+    if (!['estaciones', 'servicios', 'categorias', 'ventas-anteriores'].includes(subtabName)) return false;
     state.configSubtab = subtabName;
     applyConfigSubtabUi();
+    if (subtabName === 'categorias') renderConfigAppCategories();
     return true;
   }
 
@@ -10287,10 +10483,30 @@
       });
     }
 
-    document.getElementById('config-stations-list').addEventListener('click', (e) => {
-      const btn = e.target.closest('[data-delete-station]');
-      if (btn) confirmDeleteStation(btn.dataset.deleteStation);
-    });
+    const stationsListEl = document.getElementById('config-stations-list');
+    if (stationsListEl) {
+      stationsListEl.addEventListener('click', (e) => {
+        const btn = e.target.closest('[data-delete-station]');
+        if (btn) confirmDeleteStation(btn.dataset.deleteStation);
+      });
+      stationsListEl.addEventListener('change', (e) => {
+        const stToggle = e.target.closest('[data-toggle-station-app]');
+        if (stToggle) toggleStationClientVisibility(stToggle.dataset.toggleStationApp, Boolean(stToggle.checked));
+      });
+    }
+
+    const appCatsListEl = document.getElementById('config-app-categories-list');
+    if (appCatsListEl) {
+      appCatsListEl.addEventListener('change', (e) => {
+        const catToggle = e.target.closest('[data-toggle-app-category]');
+        if (catToggle) {
+          toggleAppCategoryVisibility(catToggle.dataset.toggleAppCategory, Boolean(catToggle.checked));
+          return;
+        }
+        const stToggle = e.target.closest('[data-toggle-station-app]');
+        if (stToggle) toggleStationClientVisibility(stToggle.dataset.toggleStationApp, Boolean(stToggle.checked));
+      });
+    }
 
     const configServicesContainer = document.getElementById('config-services-container');
     const cfgSearchEl = document.getElementById('config-services-search');
@@ -10352,12 +10568,54 @@
 
       const modeSelInput = e.target.closest('[data-edit-service-mode]');
       if (modeSelInput) return updateServiceField(modeSelInput.dataset.editServiceMode, 'appointmentMode', modeSelInput.value);
+
+      const refImgFile = e.target.closest('[data-edit-service-image]');
+      if (refImgFile) {
+        const srvId = refImgFile.dataset.editServiceImage;
+        const file = refImgFile.files && refImgFile.files[0];
+        if (!file) return;
+        resizeImageFileToBase64(file, 480, 0.78)
+          .then((dataUrl) => updateServiceField(srvId, 'referenceImage', dataUrl))
+          .catch(() => showToast('No se pudo procesar la imagen seleccionada.', 'error'));
+        refImgFile.value = '';
+        return;
+      }
     });
 
     configServicesContainer.addEventListener('click', (e) => {
+      const clearImgBtn = e.target.closest('[data-clear-service-image]');
+      if (clearImgBtn) return updateServiceField(clearImgBtn.dataset.clearServiceImage, 'referenceImage', '');
       const delBtn = e.target.closest('[data-delete-service]');
       if (delBtn) confirmDeleteService(delBtn.dataset.deleteService);
     });
+
+    const formServiceImgIn = document.getElementById('service-ref-image-input');
+    if (formServiceImgIn) {
+      formServiceImgIn.addEventListener('change', () => {
+        const file = formServiceImgIn.files && formServiceImgIn.files[0];
+        if (!file) {
+          pendingNewServiceRefImage = '';
+          renderPendingNewServiceImagePreview();
+          return;
+        }
+        resizeImageFileToBase64(file, 480, 0.78)
+          .then((dataUrl) => {
+            pendingNewServiceRefImage = dataUrl;
+            renderPendingNewServiceImagePreview();
+          })
+          .catch(() => showToast('No se pudo procesar la imagen seleccionada.', 'error'));
+      });
+    }
+    const formServiceImgPreview = document.getElementById('service-ref-image-preview');
+    if (formServiceImgPreview) {
+      formServiceImgPreview.addEventListener('click', (e) => {
+        if (e.target.closest('[data-clear-form-service-image]')) {
+          pendingNewServiceRefImage = '';
+          if (formServiceImgIn) formServiceImgIn.value = '';
+          renderPendingNewServiceImagePreview();
+        }
+      });
+    }
 
     // Cash register open / close / reminders
     document.getElementById('form-cash-open').addEventListener('submit', handleOpenCashRegister);

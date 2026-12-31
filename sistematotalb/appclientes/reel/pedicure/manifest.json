@@ -1,1 +1,34 @@
-{ "items": [] }
+{
+  "items": [
+    {
+      "file": "WhatsApp Image 2024-04-05 at 17.30.29 (1).jpeg",
+      "title": "Look Pedicure #1",
+      "category": "Pedicure",
+      "mediaType": "image"
+    },
+    {
+      "file": "WhatsApp Image 2024-04-05 at 17.30.30.jpeg",
+      "title": "Look Pedicure #2",
+      "category": "Pedicure",
+      "mediaType": "image"
+    },
+    {
+      "file": "WhatsApp Image 2024-04-05 at 23.46.52 (1).jpeg",
+      "title": "Look Pedicure #3",
+      "category": "Pedicure",
+      "mediaType": "image"
+    },
+    {
+      "file": "WhatsApp Image 2024-04-05 at 23.46.52 (11).jpeg",
+      "title": "Look Pedicure #4",
+      "category": "Pedicure",
+      "mediaType": "image"
+    },
+    {
+      "file": "WhatsApp Image 2024-04-06 at 00.14.36.jpeg",
+      "title": "Look Pedicure #5",
+      "category": "Pedicure",
+      "mediaType": "image"
+    }
+  ]
+}

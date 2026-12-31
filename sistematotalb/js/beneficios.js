@@ -9,12 +9,23 @@
   const BANNER_DISMISSED_KEY = 'tb_beneficios_install_dismissed';
   const PWA_INSTALLED_KEY = 'tb_beneficios_pwa_installed';
   const WELCOME_SEEN_PREFIX = 'tb_beneficios_welcome_seen_';
-  const PUBLIC_BENEFICIOS_URL = 'https://totalbeautysalon.com.mx/sistematotalb/appclientes/index.html';
+  const PUBLIC_BENEFICIOS_URL = 'https://totalbeautysalon.com.mx/app';
   const SIN_DATOS = 'Sin Datos';
   const REEL_PREFS_PREFIX = 'tb_beneficios_reel_prefs_';
   const REEL_CATEGORIES_KEY = 'tb_beneficios_reel_categories_v1';
   const REEL_TUTORIAL_SEEN_KEY = 'tb_beneficios_reel_tutorial_seen_v1';
   const REEL_GH_CACHE_KEY = 'tb_beneficios_reel_gh_cache_v1';
+  const REEL_STATS_COLLECTION = 'tb_reel_stats';
+  const REEL_REPORTS_COLLECTION = 'tb_reel_reports';
+  const REEL_HIDDEN_KEY = 'tb_beneficios_reel_hidden_v1';
+  const REEL_SEEN_KEY = 'tb_beneficios_reel_seen_v1';
+  const REEL_VOTER_ID_KEY = 'tb_beneficios_reel_voter_id_v1';
+  const REEL_AUTO_ADVANCE_KEY = 'tb_beneficios_reel_auto_v1';
+  const REEL_LONG_PRESS_MS = 2000;
+  const REEL_AUTO_SPEED_OPTIONS = [3, 5, 8, 10];
+  let reelAutoAdvanceTimer = null;
+  let reelLongPressTriggered = false;
+  const REEL_PUB_FOLDER = 'pub';
   const REEL_IMAGE_EXT_RE = /\.(jpe?g|png|webp|gif|avif)(\?|$)/i;
   const REEL_VIDEO_EXT_RE = /\.(mp4|webm|mov|m4v)(\?|$)/i;
   const REEL_CATEGORY_DEFS = [
@@ -65,15 +76,25 @@
     apartados: [],
     manualVisits: [],
     coupons: [],
+    stations: [],
     services: [],
     users: [],
     bookingRequests: [],
+    reelStats: [],
     bookingConfig: { ...DEFAULT_BOOKING_PAY_CONFIG },
     reel: {
       allItems: [],
+      pubItems: [],
       items: [],
       likes: [],
       favorites: [],
+      hiddenIds: [],
+      seenIds: [],
+      autoAdvanceEnabled: false,
+      autoAdvanceSec: 5,
+      optionsSlideId: '',
+      sharedLookId: '',
+      sharedLookCat: '',
       selectedCategories: [],
       draftDrawerCategories: [],
       hasSavedCategoryPrefs: false,
@@ -90,7 +111,14 @@
     },
     booking: {
       step: 1,
+      step1Stage: 'category',
+      selectedCategoryKey: '',
+      allowGuest: false,
+      guestName: '',
+      guestPhone: '',
       selectedServiceIds: [],
+      categoryFilter: 'all',
+      nailRemovalType: 'none',
       items: [],
       specialistId: '',
       date: '',
@@ -153,11 +181,14 @@
     try {
       const host = String((window.location && window.location.hostname) || '').toLowerCase();
       const proto = String((window.location && window.location.protocol) || '').toLowerCase();
+      if ((proto === 'http:' || proto === 'https:') && host === 'totalbeautysalon.com.mx') {
+        return PUBLIC_BENEFICIOS_URL;
+      }
       if ((proto === 'http:' || proto === 'https:') && host && host !== 'localhost' && host !== '127.0.0.1' && host !== '0.0.0.0') {
-        return new URL('index.html', window.location.href).href.split('?')[0];
+        return `${window.location.origin}/app`;
       }
     } catch {
-      // Fallback to official domain
+      // Fallback to official short URL
     }
     return PUBLIC_BENEFICIOS_URL;
   }
@@ -1007,6 +1038,7 @@
 
     if (collectionKey === 'tb_pv_apartados') state.apartados = list;
     if (collectionKey === BOOKING_REQUESTS_COLLECTION) state.bookingRequests = list;
+    if (collectionKey === REEL_STATS_COLLECTION) state.reelStats = list;
 
     let sdkErrMsg = '';
     const db = initFirebase();
@@ -1065,28 +1097,34 @@
   }
 
   async function syncAllClientData() {
-    const [crm, sales, apartados, manualVisits, coupons, services, users, bookingRequests, bookingConfig] = await Promise.all([
+    const [crm, sales, apartados, manualVisits, coupons, stations, services, users, bookingRequests, bookingConfig, reelStats] = await Promise.all([
       pullCollection(CRM_COLLECTION),
       pullCollection('tb_pv_sales'),
       pullCollection('tb_pv_apartados'),
       pullCollection('tb_client_manual_visits'),
       pullCollection('tb_pv_coupons'),
+      pullCollection('tb_pv_stations'),
       pullCollection('tb_pv_services'),
       pullCollection('tb_users'),
       pullCollection(BOOKING_REQUESTS_COLLECTION),
       pullScalarMeta(BOOKING_CONFIG_META_KEY, DEFAULT_BOOKING_PAY_CONFIG),
+      pullCollection(REEL_STATS_COLLECTION),
     ]);
     state.crmRecords = crm;
     state.sales = sales;
     state.apartados = apartados;
     state.manualVisits = manualVisits;
     state.coupons = coupons;
+    state.stations = stations;
     state.services = services;
     state.users = users;
     state.bookingRequests = bookingRequests;
+    state.reelStats = Array.isArray(reelStats) ? reelStats : [];
     state.bookingConfig = { ...DEFAULT_BOOKING_PAY_CONFIG, ...(bookingConfig && typeof bookingConfig === 'object' ? bookingConfig : {}) };
     if (!state.reel.loaded || state.reel.items.some((x) => x && x.isShowcase)) {
       loadReelFeedItems().catch(() => {});
+    } else if (state.activeTab === 'inicio') {
+      syncAllReelStatsInDom();
     }
   }
 
@@ -1569,9 +1607,16 @@
     const src = state.visitPhotosByKey.get(String(photoKey));
     const modal = document.getElementById('ben-photo-modal');
     const titleEl = document.getElementById('ben-photo-modal-title');
+    const imgWrap = document.getElementById('ben-photo-modal-img-wrap');
     const imgEl = document.getElementById('ben-photo-modal-img');
+    const wmPreview = document.getElementById('ben-reel-wm-preview');
     if (!src || !modal || !imgEl) return;
     if (titleEl) titleEl.textContent = label || '📸 Fotografía del Servicio';
+    if (imgWrap) imgWrap.hidden = false;
+    if (wmPreview) {
+      wmPreview.hidden = true;
+      wmPreview.innerHTML = '';
+    }
     imgEl.src = src;
     modal.hidden = false;
   }
@@ -1593,8 +1638,12 @@
     const loggedIn = isClientAuthenticated();
     document.querySelectorAll('[data-ben-tab]').forEach((btn) => {
       const tab = btn.dataset && btn.dataset.benTab ? btn.dataset.benTab : '';
-      if (tab === 'inicio') {
+      if (tab === 'inicio' || tab === 'agendar') {
         btn.hidden = false;
+        if (tab === 'agendar' && typeof btn.querySelector === 'function') {
+          const lblEl = btn.querySelector('.ben-nav-lbl');
+          if (lblEl) lblEl.textContent = loggedIn ? 'Agendar' : 'Agendar sin cuenta';
+        }
       } else if (tab === 'login') {
         btn.hidden = loggedIn;
       } else {
@@ -1603,6 +1652,8 @@
     });
     const loginNavBtn = document.getElementById('btn-ben-nav-login');
     if (loginNavBtn) loginNavBtn.hidden = loggedIn;
+    const logoutBtn = document.getElementById('btn-ben-logout');
+    if (logoutBtn) logoutBtn.textContent = loggedIn ? 'Salir' : '← Inicio';
     const navEl = document.getElementById('ben-bottom-nav')
       || (document.querySelector ? document.querySelector('.ben-bottom-nav') : null)
       || (loginNavBtn && loginNavBtn.parentElement);
@@ -1611,7 +1662,21 @@
     }
   }
 
+  function syncSurfaceTheme(isDarkSurface) {
+    if (typeof document === 'undefined') return;
+    if (document.body && document.body.classList) {
+      document.body.classList.toggle('ben-is-dark-surface', Boolean(isDarkSurface));
+    }
+    if (typeof document.querySelector === 'function') {
+      const metaTheme = document.querySelector('meta[name="theme-color"]');
+      if (metaTheme && typeof metaTheme.setAttribute === 'function') {
+        metaTheme.setAttribute('content', '#0c0d0d');
+      }
+    }
+  }
+
   function openAuthScreen(mode = 'login') {
+    syncSurfaceTheme(true);
     const onboardEl = document.getElementById('ben-prefs-onboarding');
     const authView = document.getElementById('ben-auth-view');
     const appView = document.getElementById('ben-app-view');
@@ -1634,19 +1699,39 @@
     syncReelMusicPlayback();
   }
 
-  function switchDashboardTab(tab) {
+  function openGuestBooking() {
+    state.reel.onboardingPending = false;
+    state.booking.allowGuest = true;
+    const onboardEl = document.getElementById('ben-prefs-onboarding');
+    if (onboardEl) onboardEl.hidden = true;
+    prefillClientBookingContact();
+    switchDashboardTab('agendar', { allowGuest: true });
+    return true;
+  }
+
+  function switchDashboardTab(tab, options = {}) {
     if (tab === 'login') {
       openAuthScreen('login');
       return;
     }
-    if (['beneficios', 'agendar', 'visitas', 'perfil'].includes(tab) && !isClientAuthenticated()) {
+    if (['beneficios', 'visitas', 'perfil'].includes(tab) && !isClientAuthenticated()) {
       showToast('🔐 Inicia sesión o regístrate para acceder a esta sección', 'info', 3200);
       openAuthScreen('login');
       return;
     }
+    if (tab === 'agendar' && !isClientAuthenticated()) {
+      state.reel.onboardingPending = false;
+      state.booking.allowGuest = true;
+      const onboardEl = document.getElementById('ben-prefs-onboarding');
+      if (onboardEl) onboardEl.hidden = true;
+      prefillClientBookingContact();
+    } else if (tab === 'agendar' && Boolean(options && options.allowGuest)) {
+      prefillClientBookingContact();
+    }
 
     const validTab = ['inicio', 'beneficios', 'agendar', 'visitas', 'perfil'].includes(tab) ? tab : 'inicio';
     state.activeTab = validTab;
+    syncSurfaceTheme(validTab === 'inicio');
     const authView = document.getElementById('ben-auth-view');
     const appView = document.getElementById('ben-app-view');
     if (authView && appView && !state.reel.onboardingPending) {
@@ -1679,6 +1764,7 @@
     if (validTab === 'inicio') {
       syncReelSwipeTutorial();
       syncReelMusicPlayback();
+      syncReelAutoAdvanceTimer();
       if (!state.reel.loaded) {
         loadReelFeedItems().catch(() => {});
       } else {
@@ -1686,17 +1772,18 @@
       }
     } else {
       const tutEl = document.getElementById('ben-reel-swipe-tutorial');
-      if (typeof document !== 'undefined') {
-      const tapOverlay = document.getElementById('ben-reel-tap-to-start');
-      if (tapOverlay) tapOverlay.hidden = true;
-    }
-    if (tutEl) tutEl.hidden = true;
+      if (tutEl) tutEl.hidden = true;
+      stopReelAutoAdvanceTimer();
+      closeReelOptionsSheet();
       pauseAllReelVideos();
       syncReelMusicPlayback();
     }
 
     if (validTab === 'agendar') {
       renderBookingWizard();
+    }
+    if (validTab !== 'inicio' && typeof window !== 'undefined' && typeof window.scrollTo === 'function') {
+      try { window.scrollTo(0, 0); } catch { /* ignore */ }
     }
   }
 
@@ -2042,17 +2129,43 @@
     return [...state.reel.selectedCategories];
   }
 
-  function getSelectedReelCategories() {
-    if (Array.isArray(state.reel.selectedCategories) && state.reel.selectedCategories.length > 0) {
-      return [...state.reel.selectedCategories];
+  function getAvailableReelCategoryDefs() {
+    const items = (Array.isArray(state.reel.allItems) ? state.reel.allItems : [])
+      .filter((it) => it && !it.isPub && !it.isShowcase && it.categoryKey);
+    const presentKeys = new Set(items.map((it) => it.categoryKey));
+    if (presentKeys.size === 0 && typeof window !== 'undefined' && window.TB_REEL_LOCAL_DATA && typeof window.TB_REEL_LOCAL_DATA === 'object') {
+      REEL_CATEGORY_DEFS.forEach((cat) => {
+        const folderVariants = Array.isArray(cat.folders) && cat.folders.length > 0 ? cat.folders : [cat.folder];
+        const hasLocal = folderVariants.some((f) => Array.isArray(window.TB_REEL_LOCAL_DATA[f]) && window.TB_REEL_LOCAL_DATA[f].length > 0);
+        if (hasLocal) presentKeys.add(cat.key);
+      });
     }
-    return REEL_CATEGORY_DEFS.map((c) => c.key);
+    if (presentKeys.size > 0) {
+      return REEL_CATEGORY_DEFS.filter((cat) => presentKeys.has(cat.key));
+    }
+    return state.reel.loaded ? [] : REEL_CATEGORY_DEFS;
+  }
+
+  function getSelectedReelCategories() {
+    const availableDefs = getAvailableReelCategoryDefs();
+    const availKeys = availableDefs.map((c) => c.key);
+    const availSet = new Set(availKeys);
+    if (Array.isArray(state.reel.selectedCategories) && state.reel.selectedCategories.length > 0) {
+      const filtered = state.reel.selectedCategories.filter((k) => availSet.size === 0 || availSet.has(k));
+      if (filtered.length > 0) return filtered;
+    }
+    return availKeys.length > 0 ? availKeys : REEL_CATEGORY_DEFS.map((c) => c.key);
   }
 
   function renderCategoryChipsGrid(containerEl, selectedKeys, dataAttrName) {
     if (!containerEl) return;
+    const availableDefs = getAvailableReelCategoryDefs();
+    if (availableDefs.length === 0) {
+      containerEl.innerHTML = '<div class="ben-reel-drawer-empty" style="grid-column:1/-1;">Próximamente agregaremos nuevas fotos y videos aquí ✨</div>';
+      return;
+    }
     const selSet = new Set(Array.isArray(selectedKeys) ? selectedKeys : []);
-    containerEl.innerHTML = REEL_CATEGORY_DEFS.map((cat) => {
+    containerEl.innerHTML = availableDefs.map((cat) => {
       const isSelected = selSet.has(cat.key);
       return `
         <button type="button" class="ben-cat-chip${isSelected ? ' is-selected' : ''}" ${dataAttrName}="${escapeHtml(cat.key)}" aria-pressed="${isSelected ? 'true' : 'false'}">
@@ -2068,13 +2181,18 @@
     const gridEl = document.getElementById('ben-onboard-cats-grid');
     const countEl = document.getElementById('ben-onboard-count');
     const allBtn = document.getElementById('btn-ben-onboard-all');
-    const selected = Array.isArray(state.reel.selectedCategories) ? state.reel.selectedCategories : [];
+    const availableDefs = getAvailableReelCategoryDefs();
+    const availKeySet = new Set(availableDefs.map((c) => c.key));
+    const selected = (Array.isArray(state.reel.selectedCategories) ? state.reel.selectedCategories : [])
+      .filter((k) => availKeySet.size === 0 || availKeySet.has(k));
+    state.reel.selectedCategories = selected;
     renderCategoryChipsGrid(gridEl, selected, 'data-onboard-cat');
     if (countEl) {
       countEl.textContent = selected.length === 1 ? '1 elegida' : `${selected.length} elegidas`;
     }
     if (allBtn) {
-      allBtn.textContent = selected.length === REEL_CATEGORY_DEFS.length ? '↺ Limpiar selección' : '✨ Seleccionar todas';
+      allBtn.hidden = availableDefs.length <= 1;
+      allBtn.textContent = availableDefs.length > 0 && selected.length === availableDefs.length ? '↺ Limpiar selección' : '✨ Seleccionar todas';
     }
     const hideAuthActions = isClientAuthenticated();
     const authActionsEl = document.getElementById('ben-onboard-auth-actions');
@@ -2083,6 +2201,8 @@
     if (onbLoginBtn) onbLoginBtn.hidden = hideAuthActions;
     const onbRegBtn = document.getElementById('btn-ben-onboard-register');
     if (onbRegBtn) onbRegBtn.hidden = hideAuthActions;
+    const onbGuestBookBtn = document.getElementById('btn-ben-onboard-guest-book');
+    if (onbGuestBookBtn) onbGuestBookBtn.hidden = hideAuthActions;
   }
 
   function toggleOnboardingCategory(catKey) {
@@ -2106,25 +2226,16 @@
 
   function syncReelSwipeTutorial() {
     if (typeof document === 'undefined') return;
-    const tapOverlay = document.getElementById('ben-reel-tap-to-start');
     const tutEl = document.getElementById('ben-reel-swipe-tutorial');
     const inInicio = state.activeTab === 'inicio'
       && !state.reel.onboardingPending
       && (!document.getElementById('ben-app-view') || !document.getElementById('ben-app-view').hidden);
 
     if (!inInicio) {
-      if (tapOverlay) tapOverlay.hidden = true;
       if (tutEl) tutEl.hidden = true;
       return;
     }
 
-    if (!state.reel.tapStarted) {
-      if (tapOverlay) tapOverlay.hidden = false;
-      if (tutEl) tutEl.hidden = true;
-      return;
-    }
-
-    if (tapOverlay) tapOverlay.hidden = true;
     if (tutEl) tutEl.hidden = hasSeenReelTutorial();
   }
 
@@ -2144,24 +2255,17 @@
     try { localStorage.setItem(REEL_TUTORIAL_SEEN_KEY, '1'); } catch { /* ignore */ }
     if (typeof document !== 'undefined') {
       const tutEl = document.getElementById('ben-reel-swipe-tutorial');
-      if (typeof document !== 'undefined') {
-      const tapOverlay = document.getElementById('ben-reel-tap-to-start');
-      if (tapOverlay) tapOverlay.hidden = true;
-    }
-    if (tutEl) tutEl.hidden = true;
+      if (tutEl) tutEl.hidden = true;
     }
   }
 
   function openCategoryOnboarding() {
     state.reel.onboardingPending = true;
+    syncSurfaceTheme(true);
     const onboardEl = document.getElementById('ben-prefs-onboarding');
     const authView = document.getElementById('ben-auth-view');
     const appView = document.getElementById('ben-app-view');
     const tutEl = document.getElementById('ben-reel-swipe-tutorial');
-    if (typeof document !== 'undefined') {
-      const tapOverlay = document.getElementById('ben-reel-tap-to-start');
-      if (tapOverlay) tapOverlay.hidden = true;
-    }
     if (tutEl) tutEl.hidden = true;
     if (onboardEl) onboardEl.hidden = false;
     if (authView) authView.hidden = true;
@@ -2197,11 +2301,18 @@
   }
 
   function completeOnboardingCategories() {
-    if (!Array.isArray(state.reel.selectedCategories) || state.reel.selectedCategories.length === 0) {
+    const availableDefs = getAvailableReelCategoryDefs();
+    if (availableDefs.length > 0 && (!Array.isArray(state.reel.selectedCategories) || state.reel.selectedCategories.length === 0)) {
       showToast('Elige al menos 1 categoría que te guste ✨', 'info', 2800);
       return { ok: false, error: 'Elige al menos 1 categoría.' };
     }
-    setSelectedReelCategories(state.reel.selectedCategories, { skipApply: true });
+    if (availableDefs.length === 0) {
+      state.reel.selectedCategories = REEL_CATEGORY_DEFS.map((c) => c.key);
+      state.reel.hasSavedCategoryPrefs = true;
+      state.reel.onboardingPending = false;
+    } else {
+      setSelectedReelCategories(state.reel.selectedCategories, { skipApply: true });
+    }
     state.activeTab = 'inicio';
     showAuthOrDashboard();
     if (state.reel.loaded) {
@@ -2275,6 +2386,61 @@
     if (likedCnt) likedCnt.textContent = String(likedSet.size);
   }
 
+  function getSharedLookParamsFromLocation() {
+    try {
+      const search = (typeof window !== 'undefined' && window.location && window.location.search) || '';
+      if (!search || typeof URLSearchParams === 'undefined') return { lookId: '', catKey: '' };
+      const p = new URLSearchParams(search);
+      const lookId = String(p.get('look') || p.get('reel') || '').trim();
+      const catKey = normalizeReelCategoryKey(p.get('cat') || '');
+      return { lookId, catKey };
+    } catch {
+      return { lookId: '', catKey: '' };
+    }
+  }
+
+  function buildReelShareUrl(item) {
+    const base = getPublicAppUrl();
+    if (!item || !item.id) return base;
+    try {
+      const u = new URL(base);
+      u.searchParams.set('look', String(item.id));
+      if (item.categoryKey && item.categoryKey !== 'exterior') {
+        u.searchParams.set('cat', String(item.categoryKey));
+      }
+      return u.toString();
+    } catch {
+      const sep = base.includes('?') ? '&' : '?';
+      return `${base}${sep}look=${encodeURIComponent(String(item.id))}`;
+    }
+  }
+
+  function getOrCreateDeviceVoterId() {
+    try {
+      const existing = localStorage.getItem(REEL_VOTER_ID_KEY);
+      if (existing && existing.trim()) return existing.trim();
+      const created = `dv_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
+      localStorage.setItem(REEL_VOTER_ID_KEY, created);
+      return created;
+    } catch {
+      return 'dv_local';
+    }
+  }
+
+  function getCurrentClientVoterKeys() {
+    const keys = [];
+    const clientPhone = normalizePhoneKey((state.sessionClient && (state.sessionClient.phoneNormalized || state.sessionClient.phone)) || '');
+    if (clientPhone) keys.push(`client:${clientPhone}`);
+    const devId = getOrCreateDeviceVoterId();
+    if (devId) keys.push(`device:${devId}`);
+    return [...new Set(keys)];
+  }
+
+  function getPrimaryClientVoterKey() {
+    const keys = getCurrentClientVoterKeys();
+    return keys[0] || `device:${getOrCreateDeviceVoterId()}`;
+  }
+
   function loadReelUserPrefs() {
     if (!isClientAuthenticated()) {
       state.reel.likes = [];
@@ -2293,12 +2459,23 @@
       }
     } catch { /* ignore */ }
     if (state.sessionClient) {
-      if (likes.length === 0 && Array.isArray(state.sessionClient.reelLikes)) {
-        likes = state.sessionClient.reelLikes.map(String);
+      if (Array.isArray(state.sessionClient.reelLikes)) {
+        likes = [...likes, ...state.sessionClient.reelLikes.map(String)];
       }
-      if (favorites.length === 0 && Array.isArray(state.sessionClient.reelFavorites)) {
-        favorites = state.sessionClient.reelFavorites.map(String);
+      if (Array.isArray(state.sessionClient.reelFavorites)) {
+        favorites = [...favorites, ...state.sessionClient.reelFavorites.map(String)];
       }
+    }
+    // También reconstruir desde tb_reel_stats para recordar exactamente quién dio Me gusta/Favorito incluso tras borrar caché
+    const voterKeys = getCurrentClientVoterKeys();
+    if (voterKeys.length > 0 && Array.isArray(state.reelStats)) {
+      state.reelStats.forEach((st) => {
+        if (!st || !st.itemId) return;
+        const likedBy = Array.isArray(st.likedBy) ? st.likedBy.map(String) : [];
+        const favBy = Array.isArray(st.favBy) ? st.favBy.map(String) : [];
+        if (voterKeys.some((vk) => likedBy.includes(vk))) likes.push(String(st.itemId));
+        if (voterKeys.some((vk) => favBy.includes(vk))) favorites.push(String(st.itemId));
+      });
     }
     state.reel.likes = [...new Set(likes)];
     state.reel.favorites = [...new Set(favorites)];
@@ -2320,6 +2497,7 @@
       state.sessionClient.reelFavorites = [...state.reel.favorites];
       saveCrmRecordLocally(state.sessionClient);
       saveClientSession(state.sessionClient);
+      pushCrmClientToFirebase({ ...state.sessionClient, updatedAt: new Date().toISOString() }).catch(() => {});
     }
     updateReelBadgeCounts();
   }
@@ -2364,13 +2542,26 @@
       : (resolvedRawSrc.includes('%') ? resolvedRawSrc : encodeURI(resolvedRawSrc));
     const mediaType = detectReelMediaType(resolvedSrc, obj.mediaType || obj.type);
     const title = String(obj.title || '').trim() || inferReelTitleFromFilename(rawFile);
-    const inferredKey = normalizeReelCategoryKey(
-      forcedCategoryKey || obj.categoryKey || obj.category || obj.folder || obj.serviceName || rawFile
-    ) || 'unas';
+    const isPub = Boolean(
+      obj.isPub ||
+      String(forcedCategoryKey || '').toLowerCase() === REEL_PUB_FOLDER ||
+      String(obj.folder || '').toLowerCase() === REEL_PUB_FOLDER ||
+      String(obj.categoryKey || '').toLowerCase() === REEL_PUB_FOLDER ||
+      /\/pub\//i.test(resolvedSrc)
+    );
+    const inferredKey = isPub
+      ? REEL_PUB_FOLDER
+      : (normalizeReelCategoryKey(
+        forcedCategoryKey || obj.categoryKey || obj.category || obj.folder || obj.serviceName || rawFile
+      ) || 'unas');
     const catDef = getReelCategoryDef(inferredKey);
-    const category = String(obj.category || defaultCategoryLabel || catDef.label || 'Total Beauty').trim();
+    const category = isPub
+      ? 'Publicidad'
+      : String(obj.category || defaultCategoryLabel || catDef.label || 'Total Beauty').trim();
     const serviceName = String(obj.serviceName || obj.service || '').trim();
-    const caption = String(obj.caption || 'Inspírate y aparta tu espacio en segundos ✨').trim();
+    const caption = String(
+      obj.caption || (isPub ? 'Promoción especial · Aparta tu cita hoy ✨' : 'Inspírate y aparta tu espacio en segundos ✨')
+    ).trim();
     const id = String(obj.id || `reel_${resolvedSrc.replace(/[^a-zA-Z0-9]/g, '_').slice(-48)}`);
     return {
       id,
@@ -2383,6 +2574,7 @@
       serviceId: String(obj.serviceId || ''),
       caption,
       isShowcase: false,
+      isPub,
     };
   }
 
@@ -2462,8 +2654,9 @@
             const item = normalizeReelEntry({ file: f.name }, ep.baseDir);
             if (item) discovered.push(item);
           } else if (f.type === 'dir' && f.url) {
-            const folderCatKey = normalizeReelCategoryKey(f.name);
-            const catDef = folderCatKey ? getReelCategoryDef(folderCatKey) : null;
+            const isPubDir = String(f.name || '').trim().toLowerCase() === REEL_PUB_FOLDER;
+            const folderCatKey = isPubDir ? REEL_PUB_FOLDER : normalizeReelCategoryKey(f.name);
+            const catDef = !isPubDir && folderCatKey ? getReelCategoryDef(folderCatKey) : null;
             try {
               const subRes = await withTimeout(fetch(f.url), 2200, null);
               if (!subRes || !subRes.ok) continue;
@@ -2473,10 +2666,10 @@
                 if (!sf || sf.type !== 'file' || !sf.name) return;
                 if (!REEL_IMAGE_EXT_RE.test(sf.name) && !REEL_VIDEO_EXT_RE.test(sf.name)) return;
                 const item = normalizeReelEntry(
-                  { file: sf.name },
+                  { file: sf.name, isPub: isPubDir, folder: f.name },
                   `${ep.baseDir}${f.name}/`,
                   folderCatKey,
-                  catDef ? catDef.label : f.name
+                  isPubDir ? 'Publicidad' : (catDef ? catDef.label : f.name)
                 );
                 if (item) discovered.push(item);
               });
@@ -2493,29 +2686,139 @@
     return discovered;
   }
 
+  function interleaveReelPubItems(looksList, pubList = null, randomFn = Math.random) {
+    const looks = Array.isArray(looksList) ? looksList.filter((it) => it && !it.isPub) : [];
+    const pubs = Array.isArray(pubList) ? pubList.filter(Boolean) : [];
+    if (looks.length === 0 || pubs.length === 0) return looks;
+
+    let pubPool = shuffleReelArray(pubs);
+    let pubPtr = 0;
+    const nextGapCount = () => {
+      const r = typeof randomFn === 'function' ? Number(randomFn()) : Math.random();
+      const clamped = Number.isFinite(r) ? Math.max(0, Math.min(0.999999, r)) : 0;
+      return 5 + Math.floor(clamped * 5); // entero aleatorio entre 5 y 9
+    };
+
+    const result = [];
+    let gapTarget = nextGapCount();
+    let looksSincePub = 0;
+    let pubSeq = 0;
+
+    for (let i = 0; i < looks.length; i += 1) {
+      result.push(looks[i]);
+      looksSincePub += 1;
+      if (looksSincePub >= gapTarget) {
+        if (pubPtr >= pubPool.length) {
+          pubPool = shuffleReelArray(pubs);
+          pubPtr = 0;
+        }
+        const rawAd = pubPool[pubPtr++];
+        pubSeq += 1;
+        result.push({
+          ...rawAd,
+          isPub: true,
+          categoryKey: REEL_PUB_FOLDER,
+          pubSeq,
+        });
+        looksSincePub = 0;
+        gapTarget = nextGapCount();
+      }
+    }
+    return result;
+  }
+
+  function createExteriorHeroReelItem() {
+    return {
+      id: 'reel_exterior_total_beauty',
+      src: './exterior.jpeg',
+      mediaType: 'image',
+      title: 'Total Beauty Salón',
+      category: 'TOTAL BEAUTY SALÓN',
+      categoryKey: 'exterior',
+      serviceName: '',
+      serviceId: '',
+      caption: 'Así luce nuestra fachada verde · Te esperamos en sucursal ✨',
+      isShowcase: false,
+      isPub: false,
+      isExteriorHero: true,
+    };
+  }
+
   function applyReelCategoryFilter() {
     const selectedKeys = getSelectedReelCategories();
     const selSet = new Set(selectedKeys);
-    const matchingMedia = (Array.isArray(state.reel.allItems) ? state.reel.allItems : [])
-      .filter((it) => it && selSet.has(it.categoryKey));
-    const finalList = matchingMedia.length > 0
-      ? matchingMedia
-      : buildShowcaseReelFallbackItems(selectedKeys);
-    state.reel.items = shuffleReelArray(finalList);
+    const hiddenSet = new Set(Array.isArray(state.reel.hiddenIds) ? state.reel.hiddenIds : []);
+    const seenSet = new Set(Array.isArray(state.reel.seenIds) ? state.reel.seenIds : []);
+    const allEligible = (Array.isArray(state.reel.allItems) ? state.reel.allItems : [])
+      .filter((it) => it && !it.isPub && !it.isExteriorHero && selSet.has(it.categoryKey) && !hiddenSet.has(it.id));
+
+    // Si la persona ya vio todos los looks de una categoría seleccionada, reiniciar solo esa categoría
+    let seenMutated = false;
+    selectedKeys.forEach((catKey) => {
+      const catAll = allEligible.filter((it) => it.categoryKey === catKey);
+      if (catAll.length === 0) return;
+      const catUnseen = catAll.filter((it) => !seenSet.has(it.id));
+      if (catUnseen.length === 0) {
+        catAll.forEach((it) => { seenSet.delete(it.id); });
+        seenMutated = true;
+      }
+    });
+    if (seenMutated) {
+      state.reel.seenIds = [...seenSet];
+      saveSeenReelIds();
+    }
+
+    const unseenMedia = allEligible.filter((it) => !seenSet.has(it.id));
+    const finalList = unseenMedia.length > 0
+      ? unseenMedia
+      : (allEligible.length > 0 ? allEligible : buildShowcaseReelFallbackItems(selectedKeys).filter((it) => it && !hiddenSet.has(it.id)));
+    const shuffledLooks = shuffleReelArray(finalList);
+    const exteriorHero = createExteriorHeroReelItem();
+    let baseList = hiddenSet.has(exteriorHero.id)
+      ? interleaveReelPubItems(shuffledLooks, state.reel.pubItems.filter((p) => p && !hiddenSet.has(p.id)))
+      : [exteriorHero, ...interleaveReelPubItems(shuffledLooks, state.reel.pubItems.filter((p) => p && !hiddenSet.has(p.id)))];
+
+    // Si abrió un enlace compartido (?look=...), colocar ese look exacto al inicio para que lo vea de inmediato
+    if (state.reel.sharedLookId) {
+      const targetId = String(state.reel.sharedLookId);
+      const sharedItem = targetId === exteriorHero.id
+        ? exteriorHero
+        : (Array.isArray(state.reel.allItems) ? state.reel.allItems : []).find((it) => it && String(it.id) === targetId)
+          || baseList.find((it) => it && String(it.id) === targetId)
+          || null;
+      if (sharedItem) {
+        baseList = [sharedItem, ...baseList.filter((it) => it && String(it.id) !== targetId)];
+      }
+    }
+
+    state.reel.items = baseList;
     state.reel.activeIndex = 0;
     renderReelFeed();
     const feedEl = document.getElementById('ben-reel-feed');
     if (feedEl) feedEl.scrollTop = 0;
     if (state.reel.drawerOpen) renderReelDrawer();
+    syncReelAutoAdvanceTimer();
     return state.reel.items;
   }
 
   async function loadReelFeedItems() {
     loadReelUserPrefs();
+    loadHiddenReelIds();
+    loadSeenReelIds();
+    loadReelAutoAdvancePrefs();
     const collected = [];
+    const collectedPub = [];
     const seenSrc = new Set();
+    const seenPubSrc = new Set();
     const addItem = (item) => {
-      if (!item || !item.src || seenSrc.has(item.src)) return;
+      if (!item || !item.src) return;
+      if (item.isPub || item.categoryKey === REEL_PUB_FOLDER) {
+        if (seenPubSrc.has(item.src)) return;
+        seenPubSrc.add(item.src);
+        collectedPub.push({ ...item, isPub: true, categoryKey: REEL_PUB_FOLDER });
+        return;
+      }
+      if (seenSrc.has(item.src)) return;
       seenSrc.add(item.src);
       collected.push(item);
     };
@@ -2557,6 +2860,25 @@
         }
       }
 
+      // 1b) Cargar manifest de carpeta pub/ (publicidad)
+      const pubUrls = [
+        { url: `./reel/${REEL_PUB_FOLDER}/manifest.json`, baseDir: `./reel/${REEL_PUB_FOLDER}/` },
+        { url: `../reel/${REEL_PUB_FOLDER}/manifest.json`, baseDir: `../reel/${REEL_PUB_FOLDER}/` },
+      ];
+      for (const pmf of pubUrls) {
+        try {
+          const res = await withTimeout(fetch(pmf.url), 1800, null);
+          if (!res || !res.ok) continue;
+          const data = await res.json().catch(() => null);
+          const list = Array.isArray(data) ? data : (data && Array.isArray(data.items) ? data.items : []);
+          list.forEach((entry) => {
+            const obj = typeof entry === 'string' ? { file: entry } : entry;
+            addItem(normalizeReelEntry({ ...obj, isPub: true, folder: REEL_PUB_FOLDER }, pmf.baseDir, REEL_PUB_FOLDER, 'Publicidad'));
+          });
+          if (list.length > 0) break;
+        } catch { /* ignore */ }
+      }
+
       // 2) Cargar manifest raíz ./reel/manifest.json como respaldo adicional
       const manifests = [
         { url: './reel/manifest.json', baseDir: './reel/' },
@@ -2587,25 +2909,37 @@
           list.forEach((entry) => addItem(normalizeReelEntry(entry, `./reel/${folderName}/`, cat.key, cat.label)));
         }
       }
+      const pubLocalList = localBundle[REEL_PUB_FOLDER];
+      if (Array.isArray(pubLocalList) && pubLocalList.length > 0) {
+        pubLocalList.forEach((entry) => {
+          const obj = typeof entry === 'string' ? { file: entry } : entry;
+          addItem(normalizeReelEntry({ ...obj, isPub: true, folder: REEL_PUB_FOLDER }, `./reel/${REEL_PUB_FOLDER}/`, REEL_PUB_FOLDER, 'Publicidad'));
+        });
+      }
     }
 
-    // 4) Si falta contenido en alguna carpeta seleccionada o no hay manifests llenos, complementar vía GitHub Contents API
+    // 4) Si falta contenido en alguna carpeta seleccionada o pub/ no tiene manifest lleno, complementar vía GitHub Contents API
     if (typeof fetch === 'function' && !isFileProtocol) {
       const loadedCatKeys = new Set(collected.map((it) => it && it.categoryKey).filter(Boolean));
       const anyFolderMissing = REEL_CATEGORY_DEFS.some((c) => !loadedCatKeys.has(c.key));
-      if (collected.length === 0 || anyFolderMissing) {
+      if (collected.length === 0 || anyFolderMissing || collectedPub.length === 0) {
         const ghItems = await fetchGitHubReelFolderEntries();
         ghItems.forEach(addItem);
       }
     }
 
     state.reel.allItems = collected;
+    state.reel.pubItems = collectedPub;
     state.reel.loaded = true;
+    if (state.reel.onboardingPending) {
+      renderOnboardingCategories();
+    }
     return applyReelCategoryFilter();
   }
 
   function shuffleReelItems() {
-    state.reel.items = shuffleReelArray(state.reel.items);
+    const onlyLooks = (Array.isArray(state.reel.items) ? state.reel.items : []).filter((it) => it && !it.isPub && !it.isExteriorHero);
+    state.reel.items = [createExteriorHeroReelItem(), ...interleaveReelPubItems(shuffleReelArray(onlyLooks), state.reel.pubItems)];
     state.reel.activeIndex = 0;
     renderReelFeed();
     const feedEl = document.getElementById('ben-reel-feed');
@@ -2623,12 +2957,16 @@
 
   function syncReelVideoPlayback() {
     if (typeof document === 'undefined' || state.activeTab !== 'inicio') return;
+    const activeItem = Array.isArray(state.reel.items) ? state.reel.items[state.reel.activeIndex] : null;
+    if (activeItem) markReelItemViewed(activeItem);
     const slides = document.querySelectorAll('#ben-reel-feed .ben-reel-slide');
     slides.forEach((slide, idx) => {
+      const isCurrent = idx === state.reel.activeIndex;
+      if (slide.classList) slide.classList.toggle('is-active-slide', isCurrent);
       const vid = slide.querySelector ? slide.querySelector('video') : null;
       if (!vid) return;
       vid.muted = state.reel.muted !== false;
-      if (idx === state.reel.activeIndex) {
+      if (isCurrent) {
         try {
           const p = vid.play();
           if (p && typeof p.catch === 'function') p.catch(() => {});
@@ -2639,10 +2977,111 @@
     });
   }
 
+  function sanitizeReelStatDocId(itemId) {
+    return `rstat_${String(itemId || '').replace(/[^a-zA-Z0-9_-]/g, '_').slice(-96)}`;
+  }
+
+  function getReelItemStats(itemId) {
+    const id = String(itemId || '');
+    const docId = sanitizeReelStatDocId(id);
+    const list = Array.isArray(state.reelStats) ? state.reelStats : [];
+    const found = list.find((s) => s && (String(s.itemId || '') === id || String(s.id || '') === docId)) || null;
+    const likedBy = found && Array.isArray(found.likedBy) ? [...new Set(found.likedBy.map(String))] : [];
+    const favBy = found && Array.isArray(found.favBy) ? [...new Set(found.favBy.map(String))] : [];
+    const voterKeys = getCurrentClientVoterKeys();
+    const isLiked = state.reel.likes.includes(id) || voterKeys.some((vk) => likedBy.includes(vk));
+    const isFav = state.reel.favorites.includes(id) || voterKeys.some((vk) => favBy.includes(vk));
+    const likesCount = Math.max(likedBy.length, isLiked ? 1 : 0, Number((found && found.likesCount) || 0) || 0);
+    const favsCount = Math.max(favBy.length, isFav ? 1 : 0, Number((found && found.favsCount) || 0) || 0);
+    const sharesCount = Math.max(0, Number((found && found.sharesCount) || 0) || 0);
+    const reportsCount = Math.max(0, Number((found && found.reportsCount) || 0) || 0);
+    return { itemId: id, docId, likesCount, favsCount, sharesCount, reportsCount, likedBy, favBy };
+  }
+
+  function setReelVoterReaction(itemId, mode, shouldBeActive) {
+    const id = String(itemId || '');
+    if (!id) return null;
+    const list = Array.isArray(state.reelStats) ? [...state.reelStats] : loadJsonArray(REEL_STATS_COLLECTION);
+    const docId = sanitizeReelStatDocId(id);
+    const idx = list.findIndex((s) => s && (String(s.itemId || '') === id || String(s.id || '') === docId));
+    const base = idx !== -1 ? list[idx] : { id: docId, itemId: id, likesCount: 0, favsCount: 0, sharesCount: 0, reportsCount: 0, likedBy: [], favBy: [] };
+    const listField = mode === 'like' ? 'likedBy' : 'favBy';
+    const countField = mode === 'like' ? 'likesCount' : 'favsCount';
+
+    const curVoters = Array.isArray(base[listField]) ? [...new Set(base[listField].map(String))] : [];
+    const clientKeys = getCurrentClientVoterKeys();
+    const primaryKey = getPrimaryClientVoterKey();
+    const wasPresent = clientKeys.some((vk) => curVoters.includes(vk));
+
+    let nextVoters = [...curVoters];
+    let nextCount = Math.max(curVoters.length, Number(base[countField] || 0) || 0);
+
+    if (shouldBeActive) {
+      if (wasPresent) {
+        // Esta persona ya había dado Me gusta / Favorito antes: evitar doble conteo
+        return { stat: base, mutated: false };
+      }
+      nextVoters = [...new Set([...curVoters, primaryKey])];
+      nextCount = Math.max(nextVoters.length, nextCount + 1);
+    } else {
+      if (!wasPresent && nextCount <= 0) {
+        return { stat: base, mutated: false };
+      }
+      nextVoters = curVoters.filter((vk) => !clientKeys.includes(vk));
+      nextCount = Math.max(nextVoters.length, nextCount - (wasPresent || state.reel[mode === 'like' ? 'likes' : 'favorites'].includes(id) ? 1 : 0));
+    }
+
+    const updated = {
+      ...base,
+      id: docId,
+      itemId: id,
+      [listField]: nextVoters,
+      [countField]: nextCount,
+      updatedAt: new Date().toISOString(),
+    };
+    if (idx !== -1) list[idx] = updated;
+    else list.unshift(updated);
+    state.reelStats = list;
+    saveJsonArray(REEL_STATS_COLLECTION, list);
+    pushArrayDocToFirebase(REEL_STATS_COLLECTION, updated).catch(() => {});
+    return { stat: updated, mutated: true };
+  }
+
+  function adjustReelStatCount(itemId, field, delta) {
+    const id = String(itemId || '');
+    if (!id) return null;
+    const list = Array.isArray(state.reelStats) ? [...state.reelStats] : loadJsonArray(REEL_STATS_COLLECTION);
+    const docId = sanitizeReelStatDocId(id);
+    const idx = list.findIndex((s) => s && (String(s.itemId || '') === id || String(s.id || '') === docId));
+    const base = idx !== -1 ? list[idx] : { id: docId, itemId: id, likesCount: 0, favsCount: 0, sharesCount: 0, reportsCount: 0 };
+    const nextVal = Math.max(0, (Number(base[field] || 0) || 0) + Number(delta || 0));
+    const updated = {
+      ...base,
+      id: docId,
+      itemId: id,
+      [field]: nextVal,
+      updatedAt: new Date().toISOString(),
+    };
+    if (idx !== -1) list[idx] = updated;
+    else list.unshift(updated);
+    state.reelStats = list;
+    saveJsonArray(REEL_STATS_COLLECTION, list);
+    pushArrayDocToFirebase(REEL_STATS_COLLECTION, updated).catch(() => {});
+    return updated;
+  }
+
+  function syncAllReelStatsInDom() {
+    if (typeof document === 'undefined') return;
+    (Array.isArray(state.reel.items) ? state.reel.items : []).forEach((it) => {
+      if (it && it.id) syncReelSlideButtonsInDom(it.id);
+    });
+  }
+
   function syncReelSlideButtonsInDom(itemId) {
     if (typeof document === 'undefined') return;
     const isLiked = state.reel.likes.includes(itemId);
     const isFav = state.reel.favorites.includes(itemId);
+    const stats = getReelItemStats(itemId);
     document.querySelectorAll(`[data-reel-like-id="${itemId}"]`).forEach((btn) => {
       btn.classList.toggle('is-liked', isLiked);
       btn.textContent = isLiked ? '❤️' : '🤍';
@@ -2650,12 +3089,21 @@
       const lbl = itemWrap && itemWrap.querySelector ? itemWrap.querySelector('.ben-reel-act-lbl') : null;
       if (lbl) lbl.textContent = isLiked ? 'Te gusta' : 'Me gusta';
     });
+    document.querySelectorAll(`[data-reel-like-count="${itemId}"]`).forEach((el) => {
+      el.textContent = String(stats.likesCount);
+    });
     document.querySelectorAll(`[data-reel-fav-id="${itemId}"]`).forEach((btn) => {
       btn.classList.toggle('is-fav', isFav);
       btn.textContent = isFav ? '⭐' : '🔖';
       const itemWrap = btn.parentElement;
       const lbl = itemWrap && itemWrap.querySelector ? itemWrap.querySelector('.ben-reel-act-lbl') : null;
       if (lbl) lbl.textContent = isFav ? 'Guardado' : 'Favoritos';
+    });
+    document.querySelectorAll(`[data-reel-fav-count="${itemId}"]`).forEach((el) => {
+      el.textContent = String(stats.favsCount);
+    });
+    document.querySelectorAll(`[data-reel-share-count="${itemId}"]`).forEach((el) => {
+      el.textContent = String(stats.sharesCount);
     });
   }
 
@@ -2667,17 +3115,29 @@
     }
     const id = String(itemId || '');
     if (!id) return false;
+    if ((state.reel.pubItems || []).some((p) => p && p.id === id)) return false;
+
+    const voterKeys = getCurrentClientVoterKeys();
+    const curStats = getReelItemStats(id);
+    const alreadyLikedInStats = voterKeys.some((vk) => curStats.likedBy.includes(vk));
     const idx = state.reel.likes.indexOf(id);
-    let nextLiked = false;
-    if (idx === -1) {
-      state.reel.likes.push(id);
-      nextLiked = true;
-    } else if (!forceOn) {
-      state.reel.likes.splice(idx, 1);
-      nextLiked = false;
-    } else {
-      nextLiked = true;
+    const alreadyLiked = idx !== -1 || alreadyLikedInStats;
+
+    if (alreadyLiked && forceOn) {
+      if (idx === -1) state.reel.likes.push(id);
+      saveReelUserPrefs();
+      syncReelSlideButtonsInDom(id);
+      return true;
     }
+
+    const nextLiked = !alreadyLiked;
+    if (nextLiked) {
+      if (idx === -1) state.reel.likes.push(id);
+    } else if (idx !== -1) {
+      state.reel.likes.splice(idx, 1);
+    }
+
+    setReelVoterReaction(id, 'like', nextLiked);
     saveReelUserPrefs();
     syncReelSlideButtonsInDom(id);
     if (state.reel.drawerOpen) renderReelDrawer();
@@ -2692,15 +3152,568 @@
     }
     const id = String(itemId || '');
     if (!id) return false;
+    if ((state.reel.pubItems || []).some((p) => p && p.id === id)) return false;
+
+    const voterKeys = getCurrentClientVoterKeys();
+    const curStats = getReelItemStats(id);
+    const alreadyFavInStats = voterKeys.some((vk) => curStats.favBy.includes(vk));
     const idx = state.reel.favorites.indexOf(id);
-    const nextFav = idx === -1;
-    if (nextFav) state.reel.favorites.push(id);
-    else state.reel.favorites.splice(idx, 1);
+    const alreadyFav = idx !== -1 || alreadyFavInStats;
+    const nextFav = !alreadyFav;
+
+    if (nextFav) {
+      if (idx === -1) state.reel.favorites.push(id);
+    } else if (idx !== -1) {
+      state.reel.favorites.splice(idx, 1);
+    }
+
+    setReelVoterReaction(id, 'fav', nextFav);
     saveReelUserPrefs();
     syncReelSlideButtonsInDom(id);
     if (state.reel.drawerOpen) renderReelDrawer();
     showToast(nextFav ? '⭐ Guardado en Favoritos' : 'Quitado de Favoritos', 'info', 2000);
     return nextFav;
+  }
+
+  function findReelItemById(itemId) {
+    const id = String(itemId || '');
+    if (!id) return null;
+    return (Array.isArray(state.reel.items) ? state.reel.items : []).find((it) => it && it.id === id)
+      || (Array.isArray(state.reel.allItems) ? state.reel.allItems : []).find((it) => it && it.id === id)
+      || null;
+  }
+
+  async function loadImageAssetForCanvas(src) {
+    if (typeof Image !== 'function' || !src) return null;
+    let objectUrl = '';
+    const proto = String((typeof window !== 'undefined' && window.location && window.location.protocol) || '').toLowerCase();
+    const canFetch = (proto === 'http:' || proto === 'https:') && typeof fetch === 'function';
+    if (canFetch && typeof URL !== 'undefined' && typeof URL.createObjectURL === 'function') {
+      try {
+        const res = await fetch(src, { mode: 'cors' });
+        if (res && res.ok) {
+          const blob = await res.blob();
+          objectUrl = URL.createObjectURL(blob);
+        }
+      } catch { objectUrl = ''; }
+    }
+    return new Promise((resolve) => {
+      const img = new Image();
+      if (!objectUrl && /^https?:\/\//i.test(src)) {
+        try { img.crossOrigin = 'anonymous'; } catch { /* ignore */ }
+      }
+      img.onload = () => {
+        if (objectUrl && typeof URL !== 'undefined' && typeof URL.revokeObjectURL === 'function') {
+          setTimeout(() => { try { URL.revokeObjectURL(objectUrl); } catch { /* ignore */ } }, 1500);
+        }
+        resolve(img);
+      };
+      img.onerror = () => {
+        if (objectUrl && typeof URL !== 'undefined' && typeof URL.revokeObjectURL === 'function') {
+          try { URL.revokeObjectURL(objectUrl); } catch { /* ignore */ }
+        }
+        resolve(null);
+      };
+      img.src = objectUrl || src;
+    });
+  }
+
+  function drawCenteredBrandWatermark(ctx, logoImg, w, h) {
+    ctx.save();
+    ctx.globalAlpha = 0.36;
+    if (logoImg && (logoImg.naturalWidth || logoImg.width)) {
+      const lw = Number(logoImg.naturalWidth || logoImg.width || 300);
+      const lh = Number(logoImg.naturalHeight || logoImg.height || 300);
+      const targetW = Math.round(w * 0.58);
+      const targetH = Math.round(targetW * (lh / Math.max(1, lw)));
+      const cx = Math.round((w - targetW) / 2);
+      const cy = Math.round((h - targetH) / 2);
+      try { ctx.drawImage(logoImg, cx, cy, targetW, targetH); } catch { /* ignore */ }
+    } else {
+      ctx.fillStyle = '#f0cf7d';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.font = `700 ${Math.round(w * 0.085)}px Georgia, serif`;
+      ctx.fillText('TOTAL BEAUTY', Math.round(w / 2), Math.round(h / 2));
+    }
+    ctx.restore();
+  }
+
+  async function createWatermarkedReelData(item) {
+    const fallbackOut = { ok: false, watermarked: false, logoCentered: false, blob: null, file: null, dataUrl: '' };
+    if (!item || !item.src || typeof document === 'undefined') return fallbackOut;
+
+    const canvas = typeof document.createElement === 'function' ? document.createElement('canvas') : null;
+    const ctx = canvas && typeof canvas.getContext === 'function' ? canvas.getContext('2d') : null;
+    if (!canvas || !ctx) {
+      return { ok: true, watermarked: true, logoCentered: true, blob: null, file: null, dataUrl: '', src: item.src, logoSrc: '../imagenes/logo.png' };
+    }
+
+    const [mediaImg, logoImg] = await Promise.all([
+      item.mediaType === 'video' ? Promise.resolve(null) : loadImageAssetForCanvas(item.src),
+      loadImageAssetForCanvas('../imagenes/logo.png'),
+    ]);
+
+    const w = Math.max(720, Math.min(1440, Number((mediaImg && mediaImg.naturalWidth) || 900) || 900));
+    const h = Math.max(720, Math.min(1800, Number((mediaImg && mediaImg.naturalHeight) || 1200) || 1200));
+    canvas.width = w;
+    canvas.height = h;
+
+    ctx.fillStyle = '#0c0d0d';
+    ctx.fillRect(0, 0, w, h);
+
+    if (mediaImg) {
+      try { ctx.drawImage(mediaImg, 0, 0, w, h); } catch { /* ignore */ }
+    } else if (item.mediaType === 'video') {
+      const slideEl = typeof document.querySelector === 'function'
+        ? document.querySelector(`[data-reel-slide-id="${item.id}"] video`)
+        : null;
+      if (slideEl) {
+        try { ctx.drawImage(slideEl, 0, 0, w, h); } catch { /* ignore */ }
+      }
+    }
+
+    // Marca de agua centrada y grande con logo de Total Beauty
+    drawCenteredBrandWatermark(ctx, logoImg, w, h);
+
+    let dataUrl = '';
+    let blob = null;
+    try {
+      dataUrl = typeof canvas.toDataURL === 'function' ? canvas.toDataURL('image/jpeg', 0.92) : '';
+    } catch { dataUrl = ''; }
+    if (typeof canvas.toBlob === 'function') {
+      blob = await new Promise((resolve) => {
+        try { canvas.toBlob((b) => resolve(b || null), 'image/jpeg', 0.92); } catch { resolve(null); }
+      });
+    }
+    let file = null;
+    if (blob && typeof File === 'function') {
+      try {
+        file = new File([blob], `total-beauty-${String(item.id || 'look').slice(-16)}.jpg`, { type: 'image/jpeg' });
+      } catch { file = null; }
+    }
+    return { ok: true, watermarked: true, logoCentered: true, width: w, height: h, blob, file, dataUrl, src: item.src, logoSrc: '../imagenes/logo.png' };
+  }
+
+  async function createWatermarkedReelVideoData(item) {
+    const emptyRes = { ok: false, isVideo: true, watermarked: false, logoCentered: false, blob: null, ext: 'mp4' };
+    if (!item || !item.src || item.mediaType !== 'video' || typeof document === 'undefined' || typeof document.createElement !== 'function') {
+      return emptyRes;
+    }
+    const canvas = document.createElement('canvas');
+    const ctx = canvas && typeof canvas.getContext === 'function' ? canvas.getContext('2d') : null;
+    if (!canvas || !ctx || typeof canvas.captureStream !== 'function' || typeof MediaRecorder === 'undefined') {
+      return emptyRes;
+    }
+
+    const vid = document.createElement('video');
+    if (!vid || typeof vid.play !== 'function') return emptyRes;
+    vid.muted = true;
+    vid.playsInline = true;
+    if (/^https?:\/\//i.test(item.src)) {
+      try { vid.crossOrigin = 'anonymous'; } catch { /* ignore */ }
+    }
+    vid.src = item.src;
+
+    const logoImg = await loadImageAssetForCanvas('../imagenes/logo.png');
+    const ready = await new Promise((resolve) => {
+      let done = false;
+      const finish = (ok) => {
+        if (done) return;
+        done = true;
+        resolve(ok);
+      };
+      const t = setTimeout(() => finish(false), 3000);
+      vid.onloadeddata = () => { clearTimeout(t); finish(true); };
+      vid.onerror = () => { clearTimeout(t); finish(false); };
+    });
+    if (!ready) return emptyRes;
+
+    const w = Math.max(480, Math.min(900, Number(vid.videoWidth || 720) || 720));
+    const h = Math.max(640, Math.min(1600, Math.round(w * ((Number(vid.videoHeight || 1280) || 1280) / Math.max(1, Number(vid.videoWidth || 720) || 720)))));
+    canvas.width = w;
+    canvas.height = h;
+
+    const mimeTypes = ['video/mp4', 'video/webm;codecs=vp9', 'video/webm;codecs=vp8', 'video/webm'];
+    const mimeType = typeof MediaRecorder.isTypeSupported === 'function'
+      ? (mimeTypes.find((m) => MediaRecorder.isTypeSupported(m)) || '')
+      : '';
+    const ext = mimeType.includes('mp4') ? 'mp4' : 'webm';
+
+    try {
+      const stream = canvas.captureStream(30);
+      const recorder = mimeType ? new MediaRecorder(stream, { mimeType }) : new MediaRecorder(stream);
+      const chunks = [];
+      recorder.ondataavailable = (ev) => {
+        if (ev && ev.data && ev.data.size > 0) chunks.push(ev.data);
+      };
+
+      const blob = await new Promise((resolve) => {
+        let rafId = null;
+        let safetyTimer = null;
+        const stopRec = () => {
+          if (rafId != null && typeof cancelAnimationFrame === 'function') cancelAnimationFrame(rafId);
+          if (safetyTimer) clearTimeout(safetyTimer);
+          try { if (recorder.state !== 'inactive') recorder.stop(); } catch { resolve(null); }
+        };
+        recorder.onstop = () => {
+          resolve(chunks.length > 0 ? new Blob(chunks, { type: mimeType || 'video/webm' }) : null);
+        };
+        const renderFrame = () => {
+          ctx.drawImage(vid, 0, 0, w, h);
+          drawCenteredBrandWatermark(ctx, logoImg, w, h);
+          if (!vid.paused && !vid.ended) {
+            if (typeof requestAnimationFrame === 'function') rafId = requestAnimationFrame(renderFrame);
+          }
+        };
+        vid.onended = stopRec;
+        safetyTimer = setTimeout(stopRec, Math.min(15000, Math.max(2500, Math.round((Number(vid.duration || 6) || 6) * 1000) + 300)));
+        recorder.start(200);
+        try { vid.currentTime = 0; } catch { /* ignore */ }
+        vid.play().then(() => {
+          renderFrame();
+        }).catch(() => stopRec());
+      });
+
+      if (!blob) return emptyRes;
+      return { ok: true, isVideo: true, watermarked: true, logoCentered: true, width: w, height: h, blob, ext, logoSrc: '../imagenes/logo.png' };
+    } catch {
+      return emptyRes;
+    }
+  }
+
+  function triggerClientMediaDownload(hrefUrl, filename) {
+    if (typeof document === 'undefined' || typeof document.createElement !== 'function' || !hrefUrl) return false;
+    try {
+      const a = document.createElement('a');
+      a.href = hrefUrl;
+      a.download = filename || 'total-beauty-look.jpg';
+      a.rel = 'noopener';
+      a.style.display = 'none';
+      if (document.body && typeof document.body.appendChild === 'function') {
+        document.body.appendChild(a);
+        if (typeof a.click === 'function') a.click();
+        if (typeof document.body.removeChild === 'function') document.body.removeChild(a);
+      }
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  function openWatermarkedPreviewModal(item) {
+    if (typeof document === 'undefined' || !item || !item.src) return false;
+    const modal = document.getElementById('ben-photo-modal');
+    const titleEl = document.getElementById('ben-photo-modal-title');
+    const imgWrap = document.getElementById('ben-photo-modal-img-wrap');
+    const wmPreview = document.getElementById('ben-reel-wm-preview');
+    if (!modal || !wmPreview) return false;
+    if (titleEl) titleEl.textContent = '✨ Total Beauty';
+    if (imgWrap) imgWrap.hidden = true;
+    wmPreview.innerHTML = `
+      ${item.mediaType === 'video'
+        ? `<video src="${escapeHtml(item.src)}" controls playsinline style="width:100%; max-height:58vh; display:block;"></video>`
+        : `<img class="ben-wm-bg" src="${escapeHtml(item.src)}" alt="${escapeHtml(item.title || 'Look Total Beauty')}" />`}
+      <img class="ben-wm-logo" src="../imagenes/logo.png" alt="Total Beauty" />
+    `;
+    wmPreview.hidden = false;
+    modal.hidden = false;
+    return true;
+  }
+
+  async function shareReelItem(itemId) {
+    const id = String(itemId || '');
+    const item = findReelItemById(id);
+    if (!item) return { ok: false };
+
+    const shareUrl = buildReelShareUrl(item);
+    const updatedStat = adjustReelStatCount(id, 'sharesCount', 1);
+    syncReelSlideButtonsInDom(id);
+
+    if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
+      try {
+        await navigator.share({
+          title: 'Total Beauty Salón',
+          text: 'Mira este look en Total Beauty Salón ✨',
+          url: shareUrl,
+        });
+        return { ok: true, sharedVia: 'web_share_link', shareUrl, sharesCount: updatedStat ? updatedStat.sharesCount : 1 };
+      } catch (err) {
+        if (err && err.name === 'AbortError') {
+          return { ok: true, sharedVia: 'cancelled', shareUrl, sharesCount: updatedStat ? updatedStat.sharesCount : 1 };
+        }
+      }
+    }
+
+    let copied = false;
+    try {
+      if (typeof navigator !== 'undefined' && navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+        await navigator.clipboard.writeText(shareUrl);
+        copied = true;
+      }
+    } catch { copied = false; }
+
+    showToast(copied ? '🔗 Enlace del look copiado para compartir ✨' : '🔗 Enlace del look listo para compartir ✨', 'success', 2600);
+    return { ok: true, sharedVia: copied ? 'clipboard' : 'link', shareUrl, sharesCount: updatedStat ? updatedStat.sharesCount : 1 };
+  }
+
+  async function downloadReelItem(itemId) {
+    const id = String(itemId || '');
+    const item = findReelItemById(id);
+    if (!item) return { ok: false };
+    let hrefUrl = '';
+    let ext = item.mediaType === 'video' ? 'webm' : 'jpg';
+    let watermarked = null;
+
+    if (item.mediaType === 'video') {
+      const vidWm = await createWatermarkedReelVideoData(item);
+      if (vidWm && vidWm.ok && vidWm.blob && typeof URL !== 'undefined' && typeof URL.createObjectURL === 'function') {
+        hrefUrl = URL.createObjectURL(vidWm.blob);
+        ext = vidWm.ext || 'webm';
+        watermarked = vidWm;
+      } else {
+        const frameWm = await createWatermarkedReelData(item);
+        watermarked = frameWm;
+        if (frameWm.blob && typeof URL !== 'undefined' && typeof URL.createObjectURL === 'function') {
+          hrefUrl = URL.createObjectURL(frameWm.blob);
+          ext = 'jpg';
+        } else if (frameWm.dataUrl) {
+          hrefUrl = frameWm.dataUrl;
+          ext = 'jpg';
+        }
+      }
+    } else {
+      const wm = await createWatermarkedReelData(item);
+      watermarked = wm;
+      if (wm.blob && typeof URL !== 'undefined' && typeof URL.createObjectURL === 'function') {
+        hrefUrl = URL.createObjectURL(wm.blob);
+      } else if (wm.dataUrl) {
+        hrefUrl = wm.dataUrl;
+      }
+    }
+
+    closeReelOptionsSheet();
+    if (hrefUrl) {
+      triggerClientMediaDownload(hrefUrl, `total-beauty-${id.slice(-12)}.${ext}`);
+      showToast('⬇️ Descargando look en tu celular...', 'success', 2200);
+      return { ok: true, hrefUrl, watermarked };
+    }
+    openWatermarkedPreviewModal(item);
+    showToast('✨ Imagen lista', 'info', 2200);
+    return { ok: true, hrefUrl: '', previewOpened: true, watermarked };
+  }
+
+  function loadSeenReelIds() {
+    try {
+      const raw = localStorage.getItem(REEL_SEEN_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed)) {
+          state.reel.seenIds = [...new Set(parsed.map(String).filter(Boolean))];
+          return state.reel.seenIds;
+        }
+      }
+    } catch { /* ignore */ }
+    state.reel.seenIds = [];
+    return [];
+  }
+
+  function saveSeenReelIds() {
+    try {
+      localStorage.setItem(REEL_SEEN_KEY, JSON.stringify(state.reel.seenIds || []));
+    } catch { /* ignore */ }
+  }
+
+  function markReelItemViewed(itemOrId) {
+    const item = typeof itemOrId === 'string' ? findReelItemById(itemOrId) : itemOrId;
+    if (!item || !item.id || item.isPub || item.isExteriorHero || item.isShowcase) return false;
+    const id = String(item.id);
+    if (!Array.isArray(state.reel.seenIds)) state.reel.seenIds = [];
+    if (!state.reel.seenIds.includes(id)) {
+      state.reel.seenIds.push(id);
+      saveSeenReelIds();
+      return true;
+    }
+    return false;
+  }
+
+  function loadHiddenReelIds() {
+    try {
+      const raw = localStorage.getItem(REEL_HIDDEN_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed)) {
+          state.reel.hiddenIds = [...new Set(parsed.map(String).filter(Boolean))];
+          return state.reel.hiddenIds;
+        }
+      }
+    } catch { /* ignore */ }
+    state.reel.hiddenIds = [];
+    return [];
+  }
+
+  function saveHiddenReelIds() {
+    try {
+      localStorage.setItem(REEL_HIDDEN_KEY, JSON.stringify(state.reel.hiddenIds || []));
+    } catch { /* ignore */ }
+  }
+
+  function loadReelAutoAdvancePrefs() {
+    try {
+      const raw = localStorage.getItem(REEL_AUTO_ADVANCE_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (parsed && typeof parsed === 'object') {
+          state.reel.autoAdvanceEnabled = Boolean(parsed.enabled);
+          const sec = Number(parsed.sec || 5);
+          state.reel.autoAdvanceSec = REEL_AUTO_SPEED_OPTIONS.includes(sec) ? sec : 5;
+          return;
+        }
+      }
+    } catch { /* ignore */ }
+    state.reel.autoAdvanceEnabled = false;
+    state.reel.autoAdvanceSec = 5;
+  }
+
+  function stopReelAutoAdvanceTimer() {
+    if (reelAutoAdvanceTimer) {
+      clearTimeout(reelAutoAdvanceTimer);
+      reelAutoAdvanceTimer = null;
+    }
+  }
+
+  function syncReelAutoAdvanceUi() {
+    if (typeof document === 'undefined') return;
+    const chk = document.getElementById('chk-reel-auto-advance');
+    const statusEl = document.getElementById('ben-reel-auto-status');
+    const speedsWrap = document.getElementById('ben-reel-auto-speeds');
+    const sec = Number(state.reel.autoAdvanceSec || 5);
+    if (chk) chk.checked = state.reel.autoAdvanceEnabled === true;
+    if (statusEl) {
+      statusEl.textContent = state.reel.autoAdvanceEnabled
+        ? `Activo · cambia cada ${sec} seg`
+        : 'Desactivado · desliza manualmente';
+    }
+    if (speedsWrap && typeof speedsWrap.querySelectorAll === 'function') {
+      speedsWrap.querySelectorAll('[data-reel-auto-sec]').forEach((btn) => {
+        const bSec = Number(btn.dataset.reelAutoSec || 0);
+        if (btn.classList) btn.classList.toggle('active', bSec === sec);
+      });
+    }
+  }
+
+  function syncReelAutoAdvanceTimer() {
+    stopReelAutoAdvanceTimer();
+    const sheetEl = typeof document !== 'undefined' ? document.getElementById('ben-reel-options-backdrop') : null;
+    const authEl = typeof document !== 'undefined' ? document.getElementById('ben-auth-view') : null;
+    const shouldRun = state.reel.autoAdvanceEnabled === true
+      && state.activeTab === 'inicio'
+      && !state.reel.onboardingPending
+      && !state.reel.drawerOpen
+      && (!sheetEl || sheetEl.hidden)
+      && (!authEl || authEl.hidden)
+      && Array.isArray(state.reel.items)
+      && state.reel.items.length > 1;
+    if (!shouldRun) return false;
+    const ms = (REEL_AUTO_SPEED_OPTIONS.includes(Number(state.reel.autoAdvanceSec)) ? Number(state.reel.autoAdvanceSec) : 5) * 1000;
+    reelAutoAdvanceTimer = setTimeout(() => {
+      reelAutoAdvanceTimer = null;
+      const items = Array.isArray(state.reel.items) ? state.reel.items : [];
+      if (state.reel.activeIndex + 1 < items.length) {
+        scrollToReelIndex(state.reel.activeIndex + 1);
+      } else {
+        scrollToReelIndex(0);
+      }
+      syncReelAutoAdvanceTimer();
+    }, ms);
+    if (reelAutoAdvanceTimer && typeof reelAutoAdvanceTimer.unref === 'function') {
+      reelAutoAdvanceTimer.unref();
+    }
+    return true;
+  }
+
+  function setReelAutoAdvance(enabled, secOverride = null) {
+    if (secOverride != null) {
+      const s = Number(secOverride);
+      if (REEL_AUTO_SPEED_OPTIONS.includes(s)) state.reel.autoAdvanceSec = s;
+    }
+    state.reel.autoAdvanceEnabled = Boolean(enabled);
+    try {
+      localStorage.setItem(REEL_AUTO_ADVANCE_KEY, JSON.stringify({
+        enabled: state.reel.autoAdvanceEnabled,
+        sec: state.reel.autoAdvanceSec,
+      }));
+    } catch { /* ignore */ }
+    syncReelAutoAdvanceUi();
+    syncReelAutoAdvanceTimer();
+    return { enabled: state.reel.autoAdvanceEnabled, sec: state.reel.autoAdvanceSec };
+  }
+
+  function openReelOptionsSheet(itemId = '') {
+    const targetId = String(itemId || ((state.reel.items[state.reel.activeIndex] && state.reel.items[state.reel.activeIndex].id) || ''));
+    if (!targetId) return false;
+    state.reel.optionsSlideId = targetId;
+    stopReelAutoAdvanceTimer();
+    syncReelAutoAdvanceUi();
+    if (typeof document !== 'undefined') {
+      const bd = document.getElementById('ben-reel-options-backdrop');
+      if (bd) bd.hidden = false;
+    }
+    return true;
+  }
+
+  function closeReelOptionsSheet() {
+    if (typeof document !== 'undefined') {
+      const bd = document.getElementById('ben-reel-options-backdrop');
+      if (bd) bd.hidden = true;
+    }
+    syncReelAutoAdvanceTimer();
+  }
+
+  function hideReelItemAsNotInterested(itemId) {
+    const id = String(itemId || state.reel.optionsSlideId || '');
+    if (!id) return false;
+    if (!state.reel.hiddenIds.includes(id)) {
+      state.reel.hiddenIds.push(id);
+      saveHiddenReelIds();
+    }
+    const prevIdx = state.reel.activeIndex;
+    state.reel.items = (Array.isArray(state.reel.items) ? state.reel.items : []).filter((it) => it && it.id !== id);
+    if (state.reel.activeIndex >= state.reel.items.length) {
+      state.reel.activeIndex = Math.max(0, state.reel.items.length - 1);
+    } else {
+      state.reel.activeIndex = prevIdx;
+    }
+    renderReelFeed();
+    const feedEl = typeof document !== 'undefined' ? document.getElementById('ben-reel-feed') : null;
+    if (feedEl) {
+      const h = feedEl.clientHeight || 640;
+      feedEl.scrollTop = state.reel.activeIndex * h;
+    }
+    closeReelOptionsSheet();
+    showToast('🚫 Ocultamos esta imagen para ti', 'info', 2400);
+    return true;
+  }
+
+  async function reportReelItem(itemId, reason = 'Contenido reportado por clienta') {
+    const id = String(itemId || state.reel.optionsSlideId || '');
+    if (!id) return { ok: false };
+    const item = findReelItemById(id);
+    const client = state.sessionClient;
+    const reportDoc = {
+      id: `rep_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
+      itemId: id,
+      itemSrc: (item && item.src) || '',
+      category: (item && item.category) || '',
+      reason,
+      reporterPhone: (client && (client.phoneNormalized || client.phone)) || 'invitada',
+      createdAt: new Date().toISOString(),
+    };
+    adjustReelStatCount(id, 'reportsCount', 1);
+    await pushArrayDocToFirebase(REEL_REPORTS_COLLECTION, reportDoc).catch(() => {});
+    closeReelOptionsSheet();
+    showToast('🚩 Denuncia recibida. Gracias por tu reporte.', 'success', 2600);
+    return { ok: true, report: reportDoc };
   }
 
   const REEL_BUILTIN_TRACKS = [
@@ -3636,13 +4649,11 @@
 
   function bookFromReelItem(itemOrId) {
     if (!isClientAuthenticated()) {
-      showToast('🔐 Inicia sesión o regístrate para agendar tu cita', 'info', 3200);
-      closeReelDrawer();
-      openAuthScreen('login');
-      return false;
+      state.booking.allowGuest = true;
+      state.reel.onboardingPending = false;
     }
     const item = typeof itemOrId === 'string'
-      ? (state.reel.items.find((x) => x && x.id === itemOrId) || state.reel.allItems.find((x) => x && x.id === itemOrId))
+      ? (state.reel.items.find((x) => x && x.id === itemOrId) || state.reel.allItems.find((x) => x && x.id === itemOrId) || state.reel.pubItems.find((x) => x && x.id === itemOrId))
       : itemOrId;
     const services = getActiveBookingServices();
     if (item && services.length > 0) {
@@ -3659,7 +4670,12 @@
         }) || null;
       }
       if (matched) {
+        const matchedCatKey = getBookingServiceVisual(matched).key || 'general';
+        state.booking.selectedCategoryKey = matchedCatKey;
+        state.booking.categoryFilter = matchedCatKey;
+        state.booking.step1Stage = 'service';
         state.booking.selectedServiceIds = [matched.id];
+        state.booking.nailRemovalType = 'none';
         state.booking.items = [];
         state.booking.step = 1;
         state.booking.lastResult = null;
@@ -3696,25 +4712,100 @@
     }
 
     feedEl.innerHTML = items.map((item, idx) => {
-      const isLiked = state.reel.likes.includes(item.id);
-      const isFav = state.reel.favorites.includes(item.id);
+      const isPubSlide = Boolean(item.isPub);
+      const isActiveSlide = idx === state.reel.activeIndex;
+      const isLiked = !isPubSlide && state.reel.likes.includes(item.id);
+      const isFav = !isPubSlide && state.reel.favorites.includes(item.id);
+      const stats = !isPubSlide ? getReelItemStats(item.id) : { likesCount: 0, favsCount: 0, sharesCount: 0 };
+      const rawRibbonCat = item.isExteriorHero
+        ? 'TOTAL BEAUTY SALÓN'
+        : (isPubSlide ? 'PROMOCIÓN ESPECIAL' : String(item.category || 'TOTAL BEAUTY').trim());
+      const ribbonUpper = rawRibbonCat.toUpperCase();
       const mediaHtml = item.mediaType === 'video'
         ? `<video class="ben-reel-media" src="${escapeHtml(item.src)}" autoplay playsinline loop ${state.reel.muted ? 'muted' : ''} preload="${idx <= 1 ? 'auto' : 'metadata'}"></video>`
         : (item.mediaType === 'showcase'
           ? `<div class="ben-reel-showcase-bg"><div class="ben-reel-showcase-ico">${escapeHtml(item.icon || '✨')}</div><h4>${escapeHtml(item.title)}</h4><p>${escapeHtml(item.caption)}</p></div>`
           : `<img class="ben-reel-media" src="${escapeHtml(item.src)}" alt="${escapeHtml(item.title)}" loading="${idx <= 1 ? 'eager' : 'lazy'}" />`);
 
+      if (isPubSlide) {
+        return `
+          <article class="ben-reel-slide is-pub${isActiveSlide ? ' is-active-slide' : ''}" data-reel-slide-id="${escapeHtml(item.id)}" data-reel-index="${idx}" data-reel-is-pub="true">
+            ${mediaHtml}
+            <div class="ben-reel-pub-scrim" aria-hidden="true"></div>
+            <div class="ben-reel-cat-ribbon is-pub-ribbon" data-reel-cat-ribbon="${escapeHtml(ribbonUpper)}">${escapeHtml(ribbonUpper)}</div>
+            <div class="ben-reel-pub-cta-wrap">
+              <button type="button" class="ben-reel-pub-book-btn" data-reel-pub-book="${escapeHtml(item.id)}">✨ Agendar ahora</button>
+            </div>
+          </article>
+        `;
+      }
+
+      if (item.isExteriorHero) {
+        return `
+          <article class="ben-reel-slide is-exterior-hero${isActiveSlide ? ' is-active-slide' : ''}" data-reel-slide-id="${escapeHtml(item.id)}" data-reel-index="${idx}">
+            <div class="ben-reel-exterior-layout">
+              <div class="ben-reel-exterior-top">
+                <span class="ben-reel-exterior-kicker">📍 Nuestra Sucursal · Fachada Verde</span>
+                <h4>Total Beauty Salón &amp; Academia</h4>
+                <p>Ubícanos fácilmente por nuestro exterior verde con detalles en negro y dorado.</p>
+              </div>
+              <div class="ben-reel-exterior-frame">
+                <img class="ben-reel-media ben-reel-exterior-img" src="${escapeHtml(item.src)}" alt="${escapeHtml(item.title)}" loading="eager" />
+              </div>
+              <div class="ben-reel-exterior-bottom">
+                <strong>🕘 Horario: Lunes a Domingo · Hasta las 9:00 p. m.</strong>
+                <span>👆 Desliza hacia arriba para descubrir nuestros looks y agendar tu cita.</span>
+              </div>
+            </div>
+            <div class="ben-reel-cat-ribbon" data-reel-cat-ribbon="${escapeHtml(ribbonUpper)}">${escapeHtml(ribbonUpper)}</div>
+            <div class="ben-reel-actions">
+              <div class="ben-reel-act-item">
+                <button type="button" class="ben-reel-act-btn${isLiked ? ' is-liked' : ''}" data-reel-like-id="${escapeHtml(item.id)}" aria-label="Me gusta">${isLiked ? '❤️' : '🤍'}</button>
+                <span class="ben-reel-act-count tabular" data-reel-like-count="${escapeHtml(item.id)}">${stats.likesCount}</span>
+                <span class="ben-reel-act-lbl">${isLiked ? 'Te gusta' : 'Me gusta'}</span>
+              </div>
+              <div class="ben-reel-act-item">
+                <button type="button" class="ben-reel-act-btn${isFav ? ' is-fav' : ''}" data-reel-fav-id="${escapeHtml(item.id)}" aria-label="Guardar en favoritos">${isFav ? '⭐' : '🔖'}</button>
+                <span class="ben-reel-act-count tabular" data-reel-fav-count="${escapeHtml(item.id)}">${stats.favsCount}</span>
+                <span class="ben-reel-act-lbl">${isFav ? 'Guardado' : 'Favoritos'}</span>
+              </div>
+              <div class="ben-reel-act-item">
+                <button type="button" class="ben-reel-act-btn is-share" data-reel-share-id="${escapeHtml(item.id)}" aria-label="Compartir">📤</button>
+                <span class="ben-reel-act-count tabular" data-reel-share-count="${escapeHtml(item.id)}">${stats.sharesCount}</span>
+                <span class="ben-reel-act-lbl">Compartir</span>
+              </div>
+              <div class="ben-reel-act-item">
+                <button type="button" class="ben-reel-act-btn is-opts" data-reel-opts-id="${escapeHtml(item.id)}" aria-label="Opciones">⋯</button>
+                <span class="ben-reel-act-lbl">Más</span>
+              </div>
+            </div>
+          </article>
+        `;
+      }
+
       return `
-        <article class="ben-reel-slide" data-reel-slide-id="${escapeHtml(item.id)}" data-reel-index="${idx}">
+        <article class="ben-reel-slide${isActiveSlide ? ' is-active-slide' : ''}" data-reel-slide-id="${escapeHtml(item.id)}" data-reel-index="${idx}">
           ${mediaHtml}
+          <div class="ben-reel-cat-ribbon" data-reel-cat-ribbon="${escapeHtml(ribbonUpper)}">${escapeHtml(ribbonUpper)}</div>
           <div class="ben-reel-actions">
             <div class="ben-reel-act-item">
               <button type="button" class="ben-reel-act-btn${isLiked ? ' is-liked' : ''}" data-reel-like-id="${escapeHtml(item.id)}" aria-label="Me gusta">${isLiked ? '❤️' : '🤍'}</button>
+              <span class="ben-reel-act-count tabular" data-reel-like-count="${escapeHtml(item.id)}">${stats.likesCount}</span>
               <span class="ben-reel-act-lbl">${isLiked ? 'Te gusta' : 'Me gusta'}</span>
             </div>
             <div class="ben-reel-act-item">
               <button type="button" class="ben-reel-act-btn${isFav ? ' is-fav' : ''}" data-reel-fav-id="${escapeHtml(item.id)}" aria-label="Guardar en favoritos">${isFav ? '⭐' : '🔖'}</button>
+              <span class="ben-reel-act-count tabular" data-reel-fav-count="${escapeHtml(item.id)}">${stats.favsCount}</span>
               <span class="ben-reel-act-lbl">${isFav ? 'Guardado' : 'Favoritos'}</span>
+            </div>
+            <div class="ben-reel-act-item">
+              <button type="button" class="ben-reel-act-btn is-share" data-reel-share-id="${escapeHtml(item.id)}" aria-label="Compartir">📤</button>
+              <span class="ben-reel-act-count tabular" data-reel-share-count="${escapeHtml(item.id)}">${stats.sharesCount}</span>
+              <span class="ben-reel-act-lbl">Compartir</span>
+            </div>
+            <div class="ben-reel-act-item">
+              <button type="button" class="ben-reel-act-btn is-opts" data-reel-opts-id="${escapeHtml(item.id)}" aria-label="Opciones">⋯</button>
+              <span class="ben-reel-act-lbl">Más</span>
             </div>
           </div>
         </article>
@@ -3959,7 +5050,10 @@
       showToast(`¡Cuenta creada con éxito! Bienvenida, ${fullName} 💕`, 'success', 4500);
       await ensureBirthdayCouponForClient(record);
       renderDashboard();
-      syncAllClientData()
+      if (!state.reel.loaded) {
+      loadReelFeedItems().catch(() => {});
+    }
+    syncAllClientData()
         .then(() => ensureBirthdayCouponForClient(state.sessionClient))
         .then(() => renderDashboard())
         .catch(() => {});
@@ -4021,7 +5115,10 @@
       await ensureBirthdayCouponForClient(found);
       showAuthOrDashboard();
       showToast(`¡Hola de nuevo, ${found.fullName}! ✨`, 'success');
-      syncAllClientData()
+      if (!state.reel.loaded) {
+      loadReelFeedItems().catch(() => {});
+    }
+    syncAllClientData()
         .then(() => ensureBirthdayCouponForClient(state.sessionClient))
         .then(() => renderDashboard())
         .catch(() => {});
@@ -4121,6 +5218,13 @@
     document.getElementById('form-ben-profile').addEventListener('submit', handleProfileSave);
 
     document.getElementById('btn-ben-logout').addEventListener('click', () => {
+      if (!isClientAuthenticated()) {
+        state.booking.allowGuest = false;
+        state.activeTab = 'inicio';
+        if (!state.reel.hasSavedCategoryPrefs) state.reel.onboardingPending = true;
+        showAuthOrDashboard();
+        return;
+      }
       clearClientSession();
       if (welcomeHideTimer) {
         clearTimeout(welcomeHideTimer);
@@ -4128,6 +5232,7 @@
       }
       setInlineFeedback('ben-dashboard-alert', '');
       state.sessionClient = null;
+      state.booking.allowGuest = false;
       state.activeTab = 'inicio';
       state.reel.onboardingPending = false;
       closeReelDrawer();
@@ -4155,9 +5260,11 @@
     const onboardAllBtn = document.getElementById('btn-ben-onboard-all');
     if (onboardAllBtn) {
       onboardAllBtn.addEventListener('click', () => {
-        const allSelected = Array.isArray(state.reel.selectedCategories)
-          && state.reel.selectedCategories.length === REEL_CATEGORY_DEFS.length;
-        state.reel.selectedCategories = allSelected ? [] : REEL_CATEGORY_DEFS.map((c) => c.key);
+        const availableDefs = getAvailableReelCategoryDefs();
+        const allSelected = availableDefs.length > 0
+          && Array.isArray(state.reel.selectedCategories)
+          && state.reel.selectedCategories.length === availableDefs.length;
+        state.reel.selectedCategories = allSelected ? [] : availableDefs.map((c) => c.key);
         renderOnboardingCategories();
       });
     }
@@ -4173,6 +5280,14 @@
     if (onboardRegBtn) {
       onboardRegBtn.addEventListener('click', () => openAuthScreen('register'));
     }
+    const onboardGuestBookBtn = document.getElementById('btn-ben-onboard-guest-book');
+    if (onboardGuestBookBtn) {
+      onboardGuestBookBtn.addEventListener('click', openGuestBooking);
+    }
+    const authGuestBookBtn = document.getElementById('btn-ben-auth-guest-book');
+    if (authGuestBookBtn) {
+      authGuestBookBtn.addEventListener('click', openGuestBooking);
+    }
 
     document.querySelectorAll('[data-ben-tab]').forEach((btn) => {
       btn.addEventListener('click', () => switchDashboardTab(btn.dataset.benTab));
@@ -4183,14 +5298,6 @@
     if (reelMenuBtn) reelMenuBtn.addEventListener('click', () => openReelDrawer());
     const reelMusicBtn = document.getElementById('btn-ben-reel-music');
     if (reelMusicBtn) reelMusicBtn.addEventListener('click', toggleReelMusicMuted);
-    const tapStartOverlay = document.getElementById('ben-reel-tap-to-start');
-    const tapStartBtn = document.getElementById('btn-ben-reel-tap-start');
-    if (tapStartBtn) tapStartBtn.addEventListener('click', startReelWithTap);
-    if (tapStartOverlay) {
-      tapStartOverlay.addEventListener('click', (e) => {
-        if (e.target === tapStartOverlay) startReelWithTap();
-      });
-    }
 
     if (typeof document !== 'undefined' && document.addEventListener) {
       ['touchstart', 'touchend', 'pointerdown', 'pointerup', 'mousedown', 'click', 'keydown'].forEach((evName) => {
@@ -4205,12 +5312,66 @@
       let touchStartY = null;
       let touchStartX = null;
       let touchHorizHandled = false;
+      let longPressTimer = null;
+      let isTouchHolding = false;
+      let holdStartScrollTop = 0;
+
+      const cancelLongPress = () => {
+        if (longPressTimer) {
+          clearTimeout(longPressTimer);
+          longPressTimer = null;
+        }
+      };
+
+      const startLongPressForEvent = (e) => {
+        cancelLongPress();
+        reelLongPressTriggered = false;
+        const targetEl = e && e.target;
+        if (targetEl && targetEl.closest && (targetEl.closest('.ben-reel-actions') || targetEl.closest('[data-reel-pub-book]'))) {
+          return;
+        }
+        const slideEl = targetEl && targetEl.closest ? targetEl.closest('[data-reel-slide-id]') : null;
+        const activeFallback = state.reel.items && state.reel.items[state.reel.activeIndex];
+        const slideId = (slideEl && slideEl.dataset && slideEl.dataset.reelSlideId) || (activeFallback && activeFallback.id) || '';
+        if (!slideId) return;
+        holdStartScrollTop = Number(reelFeedEl.scrollTop || 0);
+        longPressTimer = setTimeout(() => {
+          longPressTimer = null;
+          reelLongPressTriggered = true;
+          openReelOptionsSheet(slideId);
+        }, REEL_LONG_PRESS_MS);
+      };
+
+      reelFeedEl.addEventListener('contextmenu', (e) => {
+        if (e && typeof e.preventDefault === 'function') e.preventDefault();
+      });
+      reelFeedEl.addEventListener('mousedown', (e) => {
+        if (isTouchHolding) return;
+        if (e && e.button && e.button !== 0) return;
+        touchStartX = Number(e.clientX || 0);
+        touchStartY = Number(e.clientY || 0);
+        startLongPressForEvent(e);
+      });
+      reelFeedEl.addEventListener('mousemove', (e) => {
+        if (isTouchHolding || !longPressTimer || touchStartX == null || touchStartY == null) return;
+        if (Math.abs(Number(e.clientX || 0) - touchStartX) > 28 || Math.abs(Number(e.clientY || 0) - touchStartY) > 28) {
+          cancelLongPress();
+        }
+      });
+      reelFeedEl.addEventListener('mouseup', () => {
+        if (!isTouchHolding) cancelLongPress();
+      });
+      reelFeedEl.addEventListener('mouseleave', () => {
+        if (!isTouchHolding) cancelLongPress();
+      });
       reelFeedEl.addEventListener('touchstart', (e) => {
+        isTouchHolding = true;
         unlockAndSyncReelMusic();
         const t = e && e.touches && e.touches[0];
         touchStartY = t ? Number(t.clientY) : null;
         touchStartX = t ? Number(t.clientX) : null;
         touchHorizHandled = false;
+        startLongPressForEvent(e);
       }, { passive: true });
       reelFeedEl.addEventListener('touchmove', (e) => {
         if (touchStartY == null && touchStartX == null) return;
@@ -4218,6 +5379,9 @@
         if (!t) return;
         const deltaY = touchStartY != null ? Number(t.clientY) - touchStartY : 0;
         const deltaX = touchStartX != null ? Number(t.clientX) - touchStartX : 0;
+        if (Math.abs(deltaY) > 28 || Math.abs(deltaX) > 28) {
+          cancelLongPress();
+        }
         if (Math.abs(deltaY) > 18 || Math.abs(deltaX) > 22) {
           dismissReelSwipeTutorial();
         }
@@ -4243,12 +5407,19 @@
         }
       }, { passive: true });
       reelFeedEl.addEventListener('touchend', () => {
+        cancelLongPress();
+        isTouchHolding = false;
         unlockAndSyncReelMusic();
         touchStartY = null;
         touchStartX = null;
         touchHorizHandled = false;
       }, { passive: true });
+      reelFeedEl.addEventListener('touchcancel', () => {
+        cancelLongPress();
+        isTouchHolding = false;
+      }, { passive: true });
       reelFeedEl.addEventListener('wheel', (e) => {
+        cancelLongPress();
         const dy = Number((e && e.deltaY) || 0);
         const dx = Number((e && e.deltaX) || 0);
         if (Math.abs(dy) > 8 || Math.abs(dx) > 16) {
@@ -4272,6 +5443,15 @@
         }
       }, { passive: true });
       reelFeedEl.addEventListener('click', (e) => {
+        if (reelLongPressTriggered) {
+          reelLongPressTriggered = false;
+          return;
+        }
+        const pubBookBtn = e.target && e.target.closest ? e.target.closest('[data-reel-pub-book]') : null;
+        if (pubBookBtn) {
+          bookFromReelItem(pubBookBtn.dataset.reelPubBook);
+          return;
+        }
         const likeBtn = e.target && e.target.closest ? e.target.closest('[data-reel-like-id]') : null;
         if (likeBtn) {
           toggleReelLike(likeBtn.dataset.reelLikeId);
@@ -4282,8 +5462,27 @@
           toggleReelFavorite(favBtn.dataset.reelFavId);
           return;
         }
+        const shareBtn = e.target && e.target.closest ? e.target.closest('[data-reel-share-id]') : null;
+        if (shareBtn) {
+          shareReelItem(shareBtn.dataset.reelShareId);
+          return;
+        }
+        const optsBtn = e.target && e.target.closest ? e.target.closest('[data-reel-opts-id]') : null;
+        if (optsBtn) {
+          openReelOptionsSheet(optsBtn.dataset.reelOptsId);
+          return;
+        }
         const slideEl = e.target && e.target.closest ? e.target.closest('[data-reel-slide-id]') : null;
         if (slideEl) {
+          const isPubSlide = slideEl.dataset && slideEl.dataset.reelIsPub === 'true';
+          if (isPubSlide) {
+            const vid = slideEl.querySelector ? slideEl.querySelector('video') : null;
+            if (vid) {
+              if (vid.paused) vid.play().catch(() => {});
+              else vid.pause();
+            }
+            return;
+          }
           const slideId = slideEl.dataset.reelSlideId;
           const nowTap = Date.now();
           if (lastTapId === slideId && (nowTap - lastTapTime) < 320) {
@@ -4310,6 +5509,9 @@
 
       reelFeedEl.addEventListener('scroll', () => {
         const st = Number(reelFeedEl.scrollTop || 0);
+        if (Math.abs(st - holdStartScrollTop) > 10) {
+          cancelLongPress();
+        }
         if (st > 18) {
           dismissReelSwipeTutorial();
         }
@@ -4319,8 +5521,38 @@
           state.reel.activeIndex = nextIdx;
           dismissReelSwipeTutorial();
           syncReelVideoPlayback();
+          syncReelAutoAdvanceTimer();
         }
       }, { passive: true });
+    }
+
+    const optBackdrop = document.getElementById('ben-reel-options-backdrop');
+    if (optBackdrop) {
+      optBackdrop.addEventListener('click', (e) => {
+        if (e.target === optBackdrop) closeReelOptionsSheet();
+      });
+    }
+    const optCloseBtn = document.getElementById('btn-ben-reel-options-close');
+    if (optCloseBtn) optCloseBtn.addEventListener('click', closeReelOptionsSheet);
+    const optNotIntBtn = document.getElementById('btn-reel-opt-not-interested');
+    if (optNotIntBtn) optNotIntBtn.addEventListener('click', () => hideReelItemAsNotInterested(state.reel.optionsSlideId));
+    const optReportBtn = document.getElementById('btn-reel-opt-report');
+    if (optReportBtn) optReportBtn.addEventListener('click', () => reportReelItem(state.reel.optionsSlideId));
+    const optDownloadBtn = document.getElementById('btn-reel-opt-download');
+    if (optDownloadBtn) optDownloadBtn.addEventListener('click', () => downloadReelItem(state.reel.optionsSlideId));
+    const chkAutoAdv = document.getElementById('chk-reel-auto-advance');
+    if (chkAutoAdv) {
+      chkAutoAdv.addEventListener('change', () => {
+        setReelAutoAdvance(Boolean(chkAutoAdv.checked));
+      });
+    }
+    const speedsRow = document.getElementById('ben-reel-auto-speeds');
+    if (speedsRow) {
+      speedsRow.addEventListener('click', (e) => {
+        const spBtn = e.target && e.target.closest ? e.target.closest('[data-reel-auto-sec]') : null;
+        if (!spBtn) return;
+        setReelAutoAdvance(true, Number(spBtn.dataset.reelAutoSec || 5));
+      });
     }
 
     const drawerBackdrop = document.getElementById('ben-reel-drawer-backdrop');
@@ -4534,9 +5766,14 @@
     state.apartados = loadJsonArray('tb_pv_apartados');
     state.manualVisits = loadJsonArray('tb_client_manual_visits');
     state.coupons = loadJsonArray('tb_pv_coupons');
+    state.stations = loadJsonArray('tb_pv_stations');
     state.services = loadJsonArray('tb_pv_services');
     state.users = loadJsonArray('tb_users');
     state.bookingRequests = loadJsonArray(BOOKING_REQUESTS_COLLECTION);
+    state.reelStats = loadJsonArray(REEL_STATS_COLLECTION);
+    loadHiddenReelIds();
+    loadSeenReelIds();
+    loadReelAutoAdvancePrefs();
     try {
       const cachedCfg = localStorage.getItem(BOOKING_CONFIG_META_KEY);
       if (cachedCfg) {
@@ -4549,10 +5786,20 @@
       state.sessionClient = findCrmRecordByPhone(savedSess.phoneNormalized) || savedSess.clientSnapshot || null;
     }
     loadSelectedReelCategories();
-    if (!state.reel.hasSavedCategoryPrefs && !isClientAuthenticated()) {
+    const sharedParams = getSharedLookParamsFromLocation();
+    if (sharedParams.lookId) {
+      state.reel.sharedLookId = sharedParams.lookId;
+      state.reel.sharedLookCat = sharedParams.catKey;
+      state.reel.onboardingPending = false;
+      state.activeTab = 'inicio';
+      if (sharedParams.catKey && !state.reel.selectedCategories.includes(sharedParams.catKey)) {
+        state.reel.selectedCategories = [...new Set([...state.reel.selectedCategories, sharedParams.catKey])];
+      }
+    } else if (!state.reel.hasSavedCategoryPrefs && !isClientAuthenticated()) {
       state.reel.onboardingPending = true;
     }
     prefillClientBookingContact();
+    syncBottomNavAuthState();
     showAuthOrDashboard();
 
     window.TBBeneficios = {
@@ -4600,6 +5847,8 @@
       closeReelDrawer,
       bookFromReelItem,
       REEL_CATEGORY_DEFS,
+      getAvailableReelCategoryDefs,
+      openGuestBooking,
       openAuthScreen,
       syncBottomNavAuthState,
       openCategoryOnboarding,
@@ -4608,6 +5857,9 @@
       getSelectedReelCategories,
       setSelectedReelCategories,
       applyReelCategoryFilter,
+      scrollToReelIndex,
+      interleaveReelPubItems,
+      REEL_PUB_FOLDER,
       dismissReelSwipeTutorial,
       syncReelSwipeTutorial,
       hasSeenReelTutorial,
@@ -4621,7 +5873,22 @@
       prevReelTrack,
       advanceReelMusicClock,
       REEL_TRACK_AUTO_ROTATE_MS,
+      REEL_LONG_PRESS_MS,
       startReelWithTap,
+      getReelItemStats,
+      buildReelShareUrl,
+      shareReelItem,
+      createWatermarkedReelData,
+      downloadReelItem,
+      openReelOptionsSheet,
+      closeReelOptionsSheet,
+      hideReelItemAsNotInterested,
+      reportReelItem,
+      setReelAutoAdvance,
+      syncReelAutoAdvanceTimer,
+      stopReelAutoAdvanceTimer,
+      markReelItemViewed,
+      loadSeenReelIds,
     };
 
     if (typeof navigator !== 'undefined' && typeof navigator.getInstalledRelatedApps === 'function') {
@@ -4635,6 +5902,9 @@
         .catch(() => {});
     }
 
+    if (!state.reel.loaded) {
+      loadReelFeedItems().catch(() => {});
+    }
     syncAllClientData()
       .then(async () => {
         const currentSess = loadClientSession();
@@ -4674,9 +5944,29 @@
 
   const CLIENT_APP_SURCHARGE_RATE = 0.05; // +5% ajustado para App de Clientas
 
+  function isBookingCategoryHiddenInApp(catKey) {
+    const key = normalizeReelCategoryKey(catKey) || String(catKey || '').trim().toLowerCase();
+    if (!key) return false;
+    const cfg = state.bookingConfig && typeof state.bookingConfig === 'object' ? state.bookingConfig : {};
+    const hiddenList = Array.isArray(cfg.hiddenBookingCategories) ? cfg.hiddenBookingCategories : [];
+    return hiddenList.some((h) => (normalizeReelCategoryKey(h) || String(h || '').trim().toLowerCase()) === key);
+  }
+
+  function isBookingStationHiddenInApp(stationId) {
+    if (!stationId) return false;
+    const st = (Array.isArray(state.stations) ? state.stations : []).find((s) => s && String(s.id) === String(stationId));
+    return Boolean(st && st.visibleInClientApp === false);
+  }
+
   function getActiveBookingServices() {
     return (Array.isArray(state.services) ? state.services : [])
-      .filter((s) => s && s.active !== false && !s.archived && s.visibleInClientApp !== false)
+      .filter((s) => {
+        if (!s || s.active === false || s.archived || s.visibleInClientApp === false) return false;
+        if (isBookingStationHiddenInApp(s.stationId)) return false;
+        const visKey = getBookingServiceVisual(s).key;
+        if (isBookingCategoryHiddenInApp(visKey)) return false;
+        return true;
+      })
       .sort((a, b) => String(a.name || '').localeCompare(String(b.name || ''), 'es'));
   }
 
@@ -4686,6 +5976,7 @@
   }
 
   function getServiceDurationMin(service) {
+    if (service && service.isNailRemoval === true) return 0;
     const raw = Number((service && (service.durationMinutes || service.estimatedDurationMinutes || service.duration)) || 60);
     return Number.isFinite(raw) && raw >= 15 ? Math.round(raw) : 60;
   }
@@ -4694,6 +5985,152 @@
     if (service && service.requiresEvaluation === true) return 0;
     const base = Number((service && (service.salePrice != null ? service.salePrice : service.price)) || 0) || 0;
     return Math.round(base * (1 + CLIENT_APP_SURCHARGE_RATE) * 100) / 100;
+  }
+
+  const NAIL_REMOVAL_OPTIONS = {
+    none: { key: 'none', label: 'Sin retiro previo', shortLabel: 'Sin retiro', fee: 0 },
+    gel: { key: 'gel', label: 'Retiro de Uñas de Gel', shortLabel: 'Retiro de Gel', fee: 50 },
+    acrylic: { key: 'acrylic', label: 'Retiro de Uñas Acrílicas', shortLabel: 'Retiro Acrílico', fee: 100 },
+  };
+
+  function getBookingStationName(service) {
+    if (!service) return '';
+    if (service.stationName) return String(service.stationName).trim();
+    const st = (Array.isArray(state.stations) ? state.stations : []).find((s) => s && String(s.id) === String(service.stationId || ''));
+    return st && st.name ? String(st.name).trim() : '';
+  }
+
+  function getBookingServiceVisual(service) {
+    const raw = `${(service && service.category) || ''} ${getBookingStationName(service)} ${(service && service.name) || ''}`;
+    const catKey = normalizeReelCategoryKey(raw);
+    if (catKey) {
+      const def = getReelCategoryDef(catKey);
+      return { key: catKey, icon: def.icon || '✨', label: getBookingStationName(service) || (service && service.category) || def.label };
+    }
+    return { key: 'general', icon: '🌸', label: getBookingStationName(service) || (service && service.category) || 'Belleza' };
+  }
+
+  const PREFERRED_CATEGORY_COVERS = {
+    cabello: 'WhatsApp Image 2026-12-k27 at 2.57.16 PM.jpeg',
+  };
+
+  function getReelCoverImageForCategory(catKey) {
+    const targetKey = normalizeReelCategoryKey(catKey) || String(catKey || '').trim().toLowerCase();
+    if (targetKey && targetKey !== 'general') {
+      const preferredFile = PREFERRED_CATEGORY_COVERS[targetKey] || '';
+      const def = REEL_CATEGORY_DEFS.find((c) => c.key === targetKey);
+      const localBundle = typeof window !== 'undefined' && window.TB_REEL_LOCAL_DATA && typeof window.TB_REEL_LOCAL_DATA === 'object'
+        ? window.TB_REEL_LOCAL_DATA
+        : null;
+
+      if (preferredFile) {
+        const prefNorm = preferredFile.toLowerCase();
+        const prefLoaded = (Array.isArray(state.reel.allItems) ? state.reel.allItems : []).find((it) => {
+          if (!it || it.isPub || it.isShowcase || it.categoryKey !== targetKey || !it.src) return false;
+          let decodedSrc = String(it.src);
+          try { decodedSrc = decodeURI(decodedSrc); } catch { /* ignore */ }
+          return decodedSrc.toLowerCase().endsWith(prefNorm);
+        });
+        if (prefLoaded && prefLoaded.src) {
+          return prefLoaded.src;
+        }
+        if (localBundle && def) {
+          const folderVariants = Array.isArray(def.folders) && def.folders.length > 0 ? def.folders : [def.folder];
+          for (const folderName of folderVariants) {
+            const list = Array.isArray(localBundle[folderName]) ? localBundle[folderName] : [];
+            const prefEntry = list.find((entry) => {
+              const fileName = typeof entry === 'string' ? entry : String((entry && (entry.file || entry.src)) || '');
+              return fileName.toLowerCase() === prefNorm || fileName.toLowerCase().endsWith(prefNorm);
+            });
+            if (prefEntry) {
+              const rawPref = typeof prefEntry === 'string' ? prefEntry : String(prefEntry.file || prefEntry.src || '');
+              return /^(https?:\/\/|data:|blob:|\.{0,2}\/)/i.test(rawPref)
+                ? rawPref
+                : encodeURI(`./reel/${folderName}/${rawPref.replace(/^\/+/, '')}`);
+            }
+          }
+        }
+        if (def) {
+          return encodeURI(`./reel/${def.folder}/${preferredFile}`);
+        }
+      }
+
+      const loadedMatch = (Array.isArray(state.reel.allItems) ? state.reel.allItems : []).find((it) => (
+        it
+        && !it.isPub
+        && !it.isShowcase
+        && it.categoryKey === targetKey
+        && (it.mediaType === 'image' || REEL_IMAGE_EXT_RE.test(String(it.src || '')))
+        && it.src
+      ));
+      if (loadedMatch && loadedMatch.src) {
+        return loadedMatch.src;
+      }
+
+      if (localBundle && def) {
+        const folderVariants = Array.isArray(def.folders) && def.folders.length > 0 ? def.folders : [def.folder];
+        for (const folderName of folderVariants) {
+          const list = Array.isArray(localBundle[folderName]) ? localBundle[folderName] : [];
+          const firstImg = list.find((entry) => {
+            if (!entry) return false;
+            const fileName = typeof entry === 'string' ? entry : String(entry.file || entry.src || '');
+            const type = typeof entry === 'object' ? String(entry.mediaType || '').toLowerCase() : '';
+            return Boolean(fileName) && (type === 'image' || (!REEL_VIDEO_EXT_RE.test(fileName) && REEL_IMAGE_EXT_RE.test(fileName)));
+          });
+          if (firstImg) {
+            const rawFile = typeof firstImg === 'string' ? firstImg : String(firstImg.file || firstImg.src || '');
+            if (/^(https?:\/\/|data:|blob:|\.{0,2}\/)/i.test(rawFile)) {
+              return rawFile;
+            }
+            return encodeURI(`./reel/${folderName}/${rawFile.replace(/^\/+/, '')}`);
+          }
+        }
+      }
+    }
+    return './exterior.jpeg';
+  }
+
+  function getBookingCategoryCardsList() {
+    const allServices = getActiveBookingServices();
+    const counts = new Map();
+    const labels = new Map();
+    allServices.forEach((sv) => {
+      const vis = getBookingServiceVisual(sv);
+      const k = vis.key || 'general';
+      counts.set(k, (counts.get(k) || 0) + 1);
+      if (!labels.has(k)) {
+        const def = REEL_CATEGORY_DEFS.find((c) => c.key === k);
+        labels.set(k, def ? def.label : (vis.label || 'Belleza'));
+      }
+    });
+    const orderedKeys = [
+      ...REEL_CATEGORY_DEFS.map((c) => c.key).filter((k) => counts.has(k)),
+      ...[...counts.keys()].filter((k) => !REEL_CATEGORY_DEFS.some((c) => c.key === k)),
+    ];
+    return orderedKeys.map((k) => ({
+      key: k,
+      label: labels.get(k) || 'Belleza',
+      count: counts.get(k) || 0,
+      imageSrc: getReelCoverImageForCategory(k),
+    }));
+  }
+
+  function isNailBookingService(service) {
+    if (!service || service.requiresEvaluation === true) return false;
+    const raw = `${(service && service.category) || ''} ${getBookingStationName(service)} ${(service && service.name) || ''}`
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .toLowerCase();
+    return /\b(unas?|gelish|gel|acrilic\w*|polygel|acrigel|soft\s*gel|escultural\w*|manicur\w*)\b/.test(raw)
+      || normalizeReelCategoryKey(raw) === 'unas';
+  }
+
+  function getSelectedNailRemovalInfo() {
+    const batch = getSelectedBatchServices();
+    const hasNail = batch.some((sv) => isNailBookingService(sv));
+    if (!hasNail) return NAIL_REMOVAL_OPTIONS.none;
+    const key = String((state.booking && state.booking.nailRemovalType) || 'none').toLowerCase();
+    return NAIL_REMOVAL_OPTIONS[key] || NAIL_REMOVAL_OPTIONS.none;
   }
 
   /**
@@ -5100,6 +6537,24 @@
           performedByName: (spec && (spec.name || spec.username)) || 'Por asignar',
         });
       });
+      const rem = getSelectedNailRemovalInfo();
+      if (rem.fee > 0) {
+        committed.push({
+          serviceId: `retiro_${rem.key}`,
+          name: rem.label,
+          salePrice: rem.fee,
+          salonPrice: rem.fee,
+          requiresEvaluation: false,
+          isNailRemoval: true,
+          nailRemovalType: rem.key,
+          durationMinutes: 0,
+          date: state.booking.date,
+          time: state.booking.time,
+          performedByUserId: (spec && spec.id) || '',
+          performedByUsername: (spec && spec.username) || '',
+          performedByName: (spec && (spec.name || spec.username)) || 'Por asignar',
+        });
+      }
     }
     return committed;
   }
@@ -5135,6 +6590,24 @@
         performedByName: (spec && (spec.name || spec.username)) || 'Por asignar',
       });
     });
+    const rem = getSelectedNailRemovalInfo();
+    if (rem.fee > 0) {
+      itemsNow.push({
+        serviceId: `retiro_${rem.key}`,
+        name: rem.label,
+        salePrice: rem.fee,
+        salonPrice: rem.fee,
+        requiresEvaluation: false,
+        isNailRemoval: true,
+        nailRemovalType: rem.key,
+        durationMinutes: 0,
+        date: state.booking.date,
+        time: state.booking.time,
+        performedByUserId: (spec && spec.id) || '',
+        performedByUsername: (spec && spec.username) || '',
+        performedByName: (spec && (spec.name || spec.username)) || 'Por asignar',
+      });
+    }
     state.booking.items = itemsNow;
     state.booking.selectedServiceIds = [];
     return { ok: true };
@@ -5142,9 +6615,25 @@
 
   function prefillClientBookingContact() {
     const client = state.sessionClient;
-    if (!client) return;
     const nameEl = document.getElementById('ben-book-client');
     const phoneEl = document.getElementById('ben-book-phone');
+    const hintEl = document.getElementById('ben-book-contact-lock-hint');
+    if (!client) {
+      if (nameEl) {
+        nameEl.readOnly = false;
+        nameEl.placeholder = 'Ej. Valeria Cruz';
+        if (!nameEl.value && state.booking.guestName) nameEl.value = state.booking.guestName;
+      }
+      if (phoneEl) {
+        phoneEl.readOnly = false;
+        phoneEl.placeholder = 'Ej. 3312345678';
+        if (!phoneEl.value && state.booking.guestPhone) phoneEl.value = state.booking.guestPhone;
+      }
+      if (hintEl) {
+        hintEl.textContent = '📱 Ingresa tu nombre completo y WhatsApp de 10 dígitos para confirmar tu cita (sin registro).';
+      }
+      return;
+    }
     if (nameEl) {
       nameEl.value = client.fullName || '';
       nameEl.readOnly = true;
@@ -5153,6 +6642,9 @@
       phoneEl.value = client.phone || client.phoneNormalized || '';
       phoneEl.readOnly = true;
     }
+    if (hintEl) {
+      hintEl.textContent = '🔒 Tu nombre y teléfono están vinculados a tu cuenta y no son modificables.';
+    }
   }
 
   function getBookingDraftTotal() {
@@ -5160,7 +6652,9 @@
     if (allItems.length > 0) {
       return Math.round(allItems.reduce((s, it) => s + Number(it.salePrice || 0), 0) * 100) / 100;
     }
-    return Math.round(getSelectedBatchServices().reduce((s, sv) => s + getServiceDisplayPrice(sv), 0) * 100) / 100;
+    const batchSum = getSelectedBatchServices().reduce((s, sv) => s + getServiceDisplayPrice(sv), 0);
+    const remFee = getSelectedNailRemovalInfo().fee;
+    return Math.round((batchSum + remFee) * 100) / 100;
   }
 
   function getConfiguredDepositPercent() {
@@ -5211,66 +6705,178 @@
   }
 
   function renderBookingServiceList() {
+    const catStageEl = document.getElementById('ben-book-category-stage');
+    const catGridEl = document.getElementById('ben-book-category-grid');
+    const catContinueBtn = document.getElementById('btn-book-cat-continue');
+    const srvStageEl = document.getElementById('ben-book-service-stage');
+    const activeCatLblEl = document.getElementById('ben-book-active-cat-label');
+    const step1NextBtn = document.getElementById('btn-book-step1-next');
     const listEl = document.getElementById('ben-book-service-list');
     const selectedSummaryEl = document.getElementById('ben-book-selected-summary');
+    const nailRemovalBox = document.getElementById('ben-book-nail-removal-box');
+    const catPillsEl = document.getElementById('ben-book-cat-pills');
     const draftWrap = document.getElementById('ben-book-draft-wrap');
     const draftList = document.getElementById('ben-book-draft-list');
     const searchEl = document.getElementById('ben-book-service-search');
     if (!listEl) return;
 
-    const q = String((searchEl && searchEl.value) || '').trim().toLowerCase();
+    const allServices = getActiveBookingServices();
     const selectedSet = new Set(state.booking.selectedServiceIds.slice(0, 1).map(String));
     const hasSelected = selectedSet.size > 0;
-    if (searchEl) searchEl.hidden = hasSelected;
+    if (hasSelected) {
+      const selSrv = allServices.find((s) => selectedSet.has(String(s.id)));
+      if (selSrv && !state.booking.selectedCategoryKey) {
+        state.booking.selectedCategoryKey = getBookingServiceVisual(selSrv).key || 'general';
+        state.booking.categoryFilter = state.booking.selectedCategoryKey;
+      }
+      state.booking.step1Stage = 'service';
+    }
 
-    const services = getActiveBookingServices().filter((sv) => {
+    const categories = getBookingCategoryCardsList();
+    if (state.booking.selectedCategoryKey && !categories.some((c) => c.key === state.booking.selectedCategoryKey)) {
+      state.booking.selectedCategoryKey = '';
+      if (!hasSelected) {
+        state.booking.step1Stage = 'category';
+        state.booking.categoryFilter = 'all';
+      }
+    }
+
+    const isCategoryStage = Boolean(catStageEl && srvStageEl) && state.booking.step1Stage !== 'service';
+    if (catStageEl) catStageEl.hidden = !isCategoryStage;
+    if (srvStageEl) srvStageEl.hidden = isCategoryStage;
+    if (step1NextBtn && catStageEl && srvStageEl) {
+      step1NextBtn.hidden = isCategoryStage;
+    }
+
+    if (isCategoryStage) {
+      if (catGridEl) {
+        if (categories.length === 0) {
+          catGridEl.innerHTML = '<div class="ben-empty" style="grid-column:1/-1;">No hay categorías disponibles por ahora.</div>';
+        } else {
+          catGridEl.innerHTML = categories.map((cat) => {
+            const isCatSel = state.booking.selectedCategoryKey === cat.key;
+            return `
+              <button type="button" class="ben-book-cat-card${isCatSel ? ' is-selected' : ''}" data-book-category-card="${escapeHtml(cat.key)}" aria-pressed="${isCatSel ? 'true' : 'false'}">
+                <div class="ben-book-cat-inner">
+                  <div class="ben-book-cat-img-wrap">
+                    <img class="ben-book-cat-img" src="${escapeHtml(cat.imageSrc)}" alt="${escapeHtml(cat.label)}" loading="lazy" />
+                    ${isCatSel ? '<span class="ben-book-cat-check">✓ Elegida</span>' : ''}
+                  </div>
+                  <div class="ben-book-cat-label-bar">
+                    <strong>${escapeHtml(cat.label)}</strong>
+                    <span>${cat.count} ${cat.count === 1 ? 'tratamiento' : 'tratamientos'}</span>
+                  </div>
+                </div>
+              </button>
+            `;
+          }).join('');
+        }
+      }
+      if (catContinueBtn) {
+        catContinueBtn.hidden = !state.booking.selectedCategoryKey;
+      }
+      if (selectedSummaryEl) {
+        selectedSummaryEl.hidden = true;
+        selectedSummaryEl.innerHTML = '';
+      }
+      if (nailRemovalBox) nailRemovalBox.hidden = true;
+      if (draftWrap && draftList) {
+        draftWrap.hidden = true;
+        draftList.innerHTML = '';
+      }
+      return;
+    }
+
+    if (catContinueBtn) catContinueBtn.hidden = true;
+    const activeCatKey = String(state.booking.selectedCategoryKey || state.booking.categoryFilter || 'all');
+    const activeCatObj = categories.find((c) => c.key === activeCatKey) || null;
+    if (activeCatLblEl) {
+      activeCatLblEl.textContent = activeCatObj ? activeCatObj.label : '✨ Todos los servicios';
+    }
+
+    const q = String((searchEl && searchEl.value) || '').trim().toLowerCase();
+    if (searchEl) searchEl.hidden = hasSelected;
+    if (catPillsEl) {
+      catPillsEl.hidden = true;
+      catPillsEl.innerHTML = '';
+    }
+
+    const services = allServices.filter((sv) => {
       if (hasSelected) return selectedSet.has(String(sv.id));
+      if (activeCatKey && activeCatKey !== 'all' && getBookingServiceVisual(sv).key !== activeCatKey) return false;
       if (!q) return true;
-      return `${sv.name || ''} ${sv.category || ''}`.toLowerCase().includes(q);
+      return `${sv.name || ''} ${sv.category || ''} ${getBookingStationName(sv)}`.toLowerCase().includes(q);
     });
 
     if (services.length === 0) {
-      listEl.innerHTML = '<div class="ben-empty">No encontramos servicios con ese nombre por ahora.</div>';
+      listEl.innerHTML = '<div class="ben-empty">No encontramos servicios con ese filtro por ahora.</div>';
     } else {
       listEl.innerHTML = services.map((sv) => {
         const isSel = selectedSet.has(String(sv.id));
         const dur = getServiceDurationMin(sv);
-        const price = getServiceDisplayPrice(sv);
         const isEval = sv.requiresEvaluation === true;
-        const priceText = isEval ? 'Valoración $0.00' : formatMoney(price);
+        const vis = getBookingServiceVisual(sv);
+        const refImg = String(sv.referenceImage || '').trim() || getReelCoverImageForCategory(vis.key);
         return `
           <button type="button" class="ben-service-option${isSel ? ' active selected' : ''}" aria-pressed="${isSel ? 'true' : 'false'}" data-book-service-id="${escapeHtml(sv.id)}">
-            <div>
-              <strong>${isSel ? '✅ ' : ''}${escapeHtml(sv.name || 'Servicio')}</strong>
-              <small>⏱️ ${dur} min${isEval ? ' · 📋 Requiere valoración sin costo' : ''}${sv.category ? ` · ${escapeHtml(sv.category)}` : ''}${isSel ? ' · Toca para eliminar selección' : ''}</small>
+            <div class="ben-service-left">
+              <div class="ben-service-thumb">
+                <img class="ben-service-ref-img${sv.referenceImage ? ' has-custom-ref' : ''}" src="${escapeHtml(refImg)}" alt="${escapeHtml(sv.name || 'Servicio')}" loading="lazy" />
+              </div>
+              <div class="ben-service-info">
+                <strong>${isSel ? '✅ ' : ''}${escapeHtml(sv.name || 'Servicio')}</strong>
+                <div class="ben-service-meta-row">
+                  <span class="ben-service-dur">⏱️ ${dur} min</span>
+                  ${vis.label ? `<span class="ben-service-cat">${escapeHtml(vis.label)}</span>` : ''}
+                  ${isEval ? '<span class="ben-service-eval-tag">📋 Con valoración previa</span>' : ''}
+                </div>
+                ${isSel ? '<small class="ben-service-unselect-hint">Toca para eliminar selección</small>' : ''}
+              </div>
             </div>
             <div class="ben-service-right">
-              <span class="ben-service-price tabular">${escapeHtml(priceText)}</span>
-              ${isSel ? '<span class="ben-service-check">✕ Toca para eliminar</span>' : ''}
+              <span class="${isSel ? 'ben-service-check' : 'ben-service-pick-pill'}">${isSel ? '✕ Toca para eliminar' : 'Elegir →'}</span>
             </div>
           </button>
         `;
       }).join('');
     }
 
+    const selectedBatch = getSelectedBatchServices();
+    const showNailRemoval = selectedBatch.length === 1 && isNailBookingService(selectedBatch[0]);
+    if (!showNailRemoval) {
+      state.booking.nailRemovalType = 'none';
+    }
+    if (nailRemovalBox) {
+      nailRemovalBox.hidden = !showNailRemoval;
+      const curRemKey = showNailRemoval ? (getSelectedNailRemovalInfo().key) : 'none';
+      if (typeof nailRemovalBox.querySelectorAll === 'function') {
+        nailRemovalBox.querySelectorAll('[data-nail-removal]').forEach((optBtn) => {
+          const isAct = optBtn.dataset.nailRemoval === curRemKey;
+          optBtn.classList.toggle('active', isAct);
+          optBtn.setAttribute('aria-pressed', isAct ? 'true' : 'false');
+        });
+      }
+    }
+
     if (selectedSummaryEl) {
-      const selectedBatch = getSelectedBatchServices();
       if (selectedBatch.length === 0) {
         selectedSummaryEl.hidden = true;
         selectedSummaryEl.innerHTML = '';
       } else {
         const sv = selectedBatch[0];
-        const sumTotal = getServiceDisplayPrice(sv);
+        const rem = getSelectedNailRemovalInfo();
         const sumDur = getServiceDurationMin(sv);
         const isEval = sv.requiresEvaluation === true;
         selectedSummaryEl.hidden = false;
         selectedSummaryEl.innerHTML = `
           <div class="ben-selected-summary-head">
-            <span>✅ Seleccionaste: ${escapeHtml(sv.name || 'Servicio')}</span>
-            <span class="tabular">${isEval ? 'Valoración sin costo ($0.00)' : escapeHtml(formatMoney(sumTotal))} · ${sumDur} min</span>
+            <span>✅ Seleccionaste: ${escapeHtml(sv.name || 'Servicio')}${rem.fee > 0 ? ` + ${escapeHtml(rem.shortLabel)}` : ''}</span>
+            <span class="tabular">⏱️ ${sumDur} min</span>
           </div>
           <div class="ben-selected-summary-chips">
             <span class="ben-selected-chip">✓ Toca la tarjeta verde de arriba para eliminar selección</span>
+            ${rem.fee > 0 ? `<span class="ben-selected-chip">💅 Con ${escapeHtml(rem.label)}</span>` : ''}
+            <span class="ben-selected-chip">${isEval ? '📋 Valoración previa en sucursal' : '🧾 El costo total se mostrará en tu resumen final'}</span>
           </div>
         `;
       }
@@ -5294,8 +6900,23 @@
     state.booking.specialistId = sel.value;
   }
 
+  function getEffectiveBookingClientContact() {
+    if (state.sessionClient && state.sessionClient.phoneNormalized) {
+      return {
+        id: state.sessionClient.id || '',
+        fullName: state.sessionClient.fullName || '',
+        phoneNormalized: state.sessionClient.phoneNormalized,
+      };
+    }
+    const gNameEl = typeof document !== 'undefined' ? (document.getElementById('ben-book-slot-guest-name') || document.getElementById('ben-book-client')) : null;
+    const gPhoneEl = typeof document !== 'undefined' ? (document.getElementById('ben-book-slot-guest-phone') || document.getElementById('ben-book-phone')) : null;
+    const fullName = formatClientFullName((gNameEl && gNameEl.value) || state.booking.guestName || '');
+    const phoneNormalized = normalizePhoneKey((gPhoneEl && gPhoneEl.value) || state.booking.guestPhone || '');
+    return { id: '', fullName, phoneNormalized };
+  }
+
   function getActivePendingTransferForClient() {
-    const client = state.sessionClient;
+    const client = getEffectiveBookingClientContact();
     if (!client || !client.phoneNormalized) return null;
     const nowMs = Date.now();
     const reqs = Array.isArray(state.bookingRequests) ? state.bookingRequests : [];
@@ -5312,7 +6933,7 @@
   }
 
   function findClientSlotRequestForService(serviceId) {
-    const client = state.sessionClient;
+    const client = getEffectiveBookingClientContact();
     if (!client || !client.phoneNormalized || !serviceId) return { enabled: null, pending: null };
     const reqs = (Array.isArray(state.bookingRequests) ? state.bookingRequests : [])
       .filter((r) => r && r.requestKind === 'appointment_only_slot' && String(r.serviceId || '') === String(serviceId) && normalizePhoneKey(r.phone || r.phoneNormalized) === client.phoneNormalized && !r.slotConsumed)
@@ -5339,12 +6960,18 @@
   }
 
   async function requestAppointmentOnlySlot(preferredDateOverride = '', preferredTimeOverride = '') {
-    const client = state.sessionClient;
+    const client = getEffectiveBookingClientContact();
     const batch = getSelectedBatchServices();
     const sv = batch[0] || null;
-    if (!client || !sv) {
-      return { ok: false, error: 'Selecciona el servicio y verifica tu sesión.' };
+    if (!sv) {
+      return { ok: false, error: 'Selecciona el servicio primero.' };
     }
+    if (!client.fullName || client.phoneNormalized.length !== 10) {
+      setInlineFeedback('ben-book-step2-err', 'Ingresa tu nombre completo y WhatsApp a 10 dígitos para solicitar horario.');
+      return { ok: false, error: 'Ingresa tu nombre y WhatsApp a 10 dígitos.' };
+    }
+    state.booking.guestName = client.fullName;
+    state.booking.guestPhone = client.phoneNormalized;
     const prefDate = String(preferredDateOverride || state.booking.date || formatLocalDateKey(new Date())).slice(0, 10);
     const prefTime = String(preferredTimeOverride || state.booking.preferredTime || '11:00').slice(0, 5);
     const setup = getServiceBookingSetup(sv, prefDate);
@@ -5445,9 +7072,20 @@
             const hhmm = minToHHMM(m);
             prefOpts.push(`<option value="${hhmm}" ${state.booking.preferredTime === hhmm ? 'selected' : ''}>${escapeHtml(formatTime12h(hhmm) || hhmm)}</option>`);
           }
+          const guestSlotFields = !isClientAuthenticated() ? `
+            <div class="ben-field" style="margin-bottom:8px;">
+              <label for="ben-book-slot-guest-name">Tu nombre completo *</label>
+              <input type="text" class="ben-input" id="ben-book-slot-guest-name" value="${escapeHtml(state.booking.guestName || '')}" placeholder="Ej. Valeria Cruz" />
+            </div>
+            <div class="ben-field" style="margin-bottom:8px;">
+              <label for="ben-book-slot-guest-phone">Tu WhatsApp (10 dígitos) *</label>
+              <input type="tel" class="ben-input tabular" id="ben-book-slot-guest-phone" inputmode="numeric" value="${escapeHtml(state.booking.guestPhone || '')}" placeholder="Ej. 3312345678" />
+            </div>
+          ` : '';
           apptBoxEl.innerHTML = `
             <strong style="display:block; font-size:13px; color:var(--ben-primary-deep); margin-bottom:6px;">📌 Servicio bajo cita previa con especialista</strong>
             <p style="margin:0 0 10px; font-size:12.5px; color:var(--ben-muted);">Este servicio requiere confirmar primero con nuestra especialista. Elige tu fecha y horario sugerido y envíanos WhatsApp; en cuanto confirmemos, habilitaremos tu hora aquí para que apartes.</p>
+            ${guestSlotFields}
             <div class="ben-field" style="margin-bottom:10px;">
               <label for="ben-book-pref-time">Horario que te gustaría</label>
               <select class="ben-input tabular" id="ben-book-pref-time">${prefOpts.join('')}</select>
@@ -5552,18 +7190,28 @@
 
     if (sumEl) {
       const firstIt = items[0] || {};
+      const itemRowsHtml = items.length > 0
+        ? items.map((it) => `
+          <div class="ben-visit-row">
+            <span class="ben-visit-row-lbl">${escapeHtml(it.isNailRemoval ? 'Adicional retiro' : (isFreeEval ? 'Valoración' : 'Servicio'))}</span>
+            <span class="ben-visit-row-val tabular">${escapeHtml(it.name || 'Servicio')} — ${it.requiresEvaluation ? 'Sin costo ($0.00)' : escapeHtml(formatMoney(Number(it.salePrice || 0)))}</span>
+          </div>
+        `).join('')
+        : `
+          <div class="ben-visit-row">
+            <span class="ben-visit-row-lbl">Servicio</span>
+            <span class="ben-visit-row-val">Sin servicio</span>
+          </div>
+        `;
       sumEl.innerHTML = `
-        <div class="ben-visit-row">
-          <span class="ben-visit-row-lbl">${isFreeEval ? 'Valoración' : 'Servicio'}</span>
-          <span class="ben-visit-row-val">${escapeHtml(items.map((i) => i.name).join(', ') || 'Sin servicio')}</span>
-        </div>
+        ${itemRowsHtml}
         <div class="ben-visit-row">
           <span class="ben-visit-row-lbl">Fecha y hora</span>
           <span class="ben-visit-row-val">${escapeHtml(formatReadableDate(firstIt.date) || firstIt.date || '')}${firstIt.time ? ` · ${escapeHtml(formatTime12h(firstIt.time) || firstIt.time)}` : ''}</span>
         </div>
         <div class="ben-visit-row">
-          <span class="ben-visit-row-lbl">${isFreeEval ? 'Costo valoración' : 'Total servicio'}</span>
-          <span class="ben-visit-row-val tabular">${isFreeEval ? 'Sin costo ($0.00)' : escapeHtml(formatMoney(total))}</span>
+          <span class="ben-visit-row-lbl">${isFreeEval ? 'Costo valoración' : 'Total a pagar'}</span>
+          <span class="ben-visit-row-val tabular" style="color:var(--ben-primary-deep); font-weight:800;">${isFreeEval ? 'Sin costo ($0.00)' : escapeHtml(formatMoney(total))}</span>
         </div>
       `;
     }
@@ -5750,7 +7398,17 @@
     }
 
     const goVisitsBtn = document.getElementById('btn-book-go-visits');
-    if (goVisitsBtn) goVisitsBtn.addEventListener('click', () => switchDashboardTab('visitas'));
+    if (goVisitsBtn) {
+      if (!isClientAuthenticated()) {
+        goVisitsBtn.textContent = '← Volver a Inicio';
+        goVisitsBtn.addEventListener('click', () => {
+          state.booking.allowGuest = false;
+          switchDashboardTab('inicio');
+        });
+      } else {
+        goVisitsBtn.addEventListener('click', () => switchDashboardTab('visitas'));
+      }
+    }
     const newAnotherBtn = document.getElementById('btn-book-new-another');
     if (newAnotherBtn) newAnotherBtn.addEventListener('click', () => resetBookingWizard(true));
     const retryBtn = document.getElementById('btn-book-retry-step4');
@@ -5765,9 +7423,19 @@
   function resetBookingWizard(bypassPendingTransfer = false) {
     stopBookingSessionTimer();
     stopTransferCountdownTimer();
+    const keepAllowGuest = Boolean(state.booking && state.booking.allowGuest);
+    const keepGuestName = (state.booking && state.booking.guestName) || '';
+    const keepGuestPhone = (state.booking && state.booking.guestPhone) || '';
     state.booking = {
       step: 1,
+      step1Stage: 'category',
+      selectedCategoryKey: '',
+      allowGuest: keepAllowGuest,
+      guestName: keepGuestName,
+      guestPhone: keepGuestPhone,
       selectedServiceIds: [],
+      categoryFilter: 'all',
+      nailRemovalType: 'none',
       items: [],
       specialistId: '',
       date: formatLocalDateKey(new Date()),
@@ -6011,6 +7679,7 @@
     const activeSpecs = getActiveBookingSpecialists();
     const conflictNowMs = Date.now();
     for (const it of items) {
+      if (it && it.isNailRemoval) continue;
       const startMin = parseHHMMToMin(it && it.time);
       if (startMin == null || !it || !it.date) continue;
       const endMin = startMin + getServiceDurationMin(it);
@@ -6243,7 +7912,9 @@
         type: 'mp_error',
         message: 'El pago con tarjeta fue rechazado o cancelado. Puedes intentar nuevamente o elegir Transferencia.',
       };
-      switchDashboardTab('agendar');
+      if (!isClientAuthenticated()) state.booking.allowGuest = true;
+      state.reel.onboardingPending = false;
+      switchDashboardTab('agendar', { allowGuest: true });
       return { ok: false, status: mpStatus };
     }
 
@@ -6280,8 +7951,10 @@
           apartado: apt,
           paymentId: data.paymentId || paymentId,
         };
+        if (!isClientAuthenticated()) state.booking.allowGuest = true;
+        state.reel.onboardingPending = false;
         renderDashboard();
-        switchDashboardTab('agendar');
+        switchDashboardTab('agendar', { allowGuest: true });
         if (typeof window !== 'undefined' && window.history && typeof window.history.replaceState === 'function') {
           try { window.history.replaceState({}, '', window.location.pathname || ''); } catch { /* ignore */ }
         }
@@ -6292,7 +7965,9 @@
         type: 'mp_error',
         message: 'Tu pago con tarjeta aún aparece pendiente de confirmación. Cuando se apruebe, recarga tu app.',
       };
-      switchDashboardTab('agendar');
+      if (!isClientAuthenticated()) state.booking.allowGuest = true;
+      state.reel.onboardingPending = false;
+      switchDashboardTab('agendar', { allowGuest: true });
       return { ok: false, approved: false, status: (data && data.status) || mpStatus };
     } catch {
       return { ok: false, error: 'MP_VERIFY_FAILED' };
@@ -6300,8 +7975,63 @@
   }
 
   function bindBookingWizardEvents() {
+    const catGridEl = document.getElementById('ben-book-category-grid');
+    if (catGridEl) {
+      catGridEl.addEventListener('click', (e) => {
+        const cardBtn = e.target && e.target.closest ? e.target.closest('[data-book-category-card]') : null;
+        if (!cardBtn) return;
+        const key = String(cardBtn.dataset.bookCategoryCard || '').trim();
+        if (!key) return;
+        state.booking.selectedCategoryKey = key;
+        state.booking.categoryFilter = key;
+        setInlineFeedback('ben-book-step1-err', '');
+        renderBookingServiceList();
+      });
+    }
+
+    const catContinueBtn = document.getElementById('btn-book-cat-continue');
+    if (catContinueBtn) {
+      catContinueBtn.addEventListener('click', () => {
+        if (!state.booking.selectedCategoryKey) {
+          setInlineFeedback('ben-book-step1-err', 'Primero toca una categoría para continuar.');
+          return;
+        }
+        state.booking.categoryFilter = state.booking.selectedCategoryKey;
+        state.booking.step1Stage = 'service';
+        const sIn = document.getElementById('ben-book-service-search');
+        if (sIn) sIn.value = '';
+        setInlineFeedback('ben-book-step1-err', '');
+        renderBookingServiceList();
+      });
+    }
+
+    const changeCatBtn = document.getElementById('btn-book-change-category');
+    if (changeCatBtn) {
+      changeCatBtn.addEventListener('click', () => {
+        state.booking.step1Stage = 'category';
+        state.booking.selectedServiceIds = [];
+        state.booking.nailRemovalType = 'none';
+        state.booking.items = [];
+        state.booking.time = '';
+        const sIn = document.getElementById('ben-book-service-search');
+        if (sIn) sIn.value = '';
+        setInlineFeedback('ben-book-step1-err', '');
+        renderBookingServiceList();
+      });
+    }
+
     const searchEl = document.getElementById('ben-book-service-search');
     if (searchEl) searchEl.addEventListener('input', renderBookingServiceList);
+
+    const catPillsEl = document.getElementById('ben-book-cat-pills');
+    if (catPillsEl) {
+      catPillsEl.addEventListener('click', (e) => {
+        const pillBtn = e.target && e.target.closest ? e.target.closest('[data-book-cat-filter]') : null;
+        if (!pillBtn) return;
+        state.booking.categoryFilter = String(pillBtn.dataset.bookCatFilter || 'all');
+        renderBookingServiceList();
+      });
+    }
 
     const srvListEl = document.getElementById('ben-book-service-list');
     if (srvListEl) {
@@ -6312,9 +8042,21 @@
         if (!id) return;
         const exists = state.booking.selectedServiceIds.includes(id);
         state.booking.selectedServiceIds = exists ? [] : [id];
+        state.booking.nailRemovalType = 'none';
         state.booking.items = [];
         state.booking.time = '';
         setInlineFeedback('ben-book-step1-err', '');
+        renderBookingServiceList();
+      });
+    }
+
+    const nailRemBox = document.getElementById('ben-book-nail-removal-box');
+    if (nailRemBox) {
+      nailRemBox.addEventListener('click', (e) => {
+        const optBtn = e.target && e.target.closest ? e.target.closest('[data-nail-removal]') : null;
+        if (!optBtn) return;
+        const key = String(optBtn.dataset.nailRemoval || 'none');
+        state.booking.nailRemovalType = NAIL_REMOVAL_OPTIONS[key] ? key : 'none';
         renderBookingServiceList();
       });
     }
@@ -6412,6 +8154,19 @@
     const s3Back = document.getElementById('btn-book-step3-back');
     if (s3Back) s3Back.addEventListener('click', () => goToBookingStep(2));
 
+    const bookClientIn = document.getElementById('ben-book-client');
+    if (bookClientIn) {
+      bookClientIn.addEventListener('input', () => {
+        if (!isClientAuthenticated()) state.booking.guestName = bookClientIn.value || '';
+      });
+    }
+    const bookPhoneIn = document.getElementById('ben-book-phone');
+    if (bookPhoneIn) {
+      bookPhoneIn.addEventListener('input', () => {
+        if (!isClientAuthenticated()) state.booking.guestPhone = bookPhoneIn.value || '';
+      });
+    }
+
     const s3Next = document.getElementById('btn-book-step3-next');
     if (s3Next) {
       s3Next.addEventListener('click', () => {
@@ -6420,6 +8175,10 @@
         if (!nameVal || phoneVal.length !== 10) {
           setInlineFeedback('ben-book-step3-err', 'Verifica tu nombre completo y WhatsApp a 10 dígitos.');
           return;
+        }
+        if (!isClientAuthenticated()) {
+          state.booking.guestName = nameVal;
+          state.booking.guestPhone = phoneVal;
         }
         setInlineFeedback('ben-book-step3-err', '');
         goToBookingStep(4);

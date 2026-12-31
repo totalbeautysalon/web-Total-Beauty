@@ -1,1 +1,22 @@
-{ "items": [] }
+{
+  "items": [
+    {
+      "file": "WhatsApp Image 2024-04-06 at 00.25.38.jpeg",
+      "title": "Look Cejas #1",
+      "category": "Cejas",
+      "mediaType": "image"
+    },
+    {
+      "file": "WhatsApp Image 2024-04-06 at 00.32.20.jpeg",
+      "title": "Look Cejas #2",
+      "category": "Cejas",
+      "mediaType": "image"
+    },
+    {
+      "file": "WhatsApp Image 2024-04-06 at 00.56.41.jpeg",
+      "title": "Look Cejas #3",
+      "category": "Cejas",
+      "mediaType": "image"
+    }
+  ]
+}

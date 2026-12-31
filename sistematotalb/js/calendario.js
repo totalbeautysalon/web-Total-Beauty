@@ -77,8 +77,14 @@
     }
   }
 
+  const PV_SURCHARGE_RATE = 0.07;
+
   function roundMoney(v) {
     return Math.round((Number(v) || 0) * 100) / 100;
+  }
+
+  function getPvAdjustedServicePrice(rawPrice) {
+    return roundMoney(Math.max(0, Number(rawPrice || 0)) * (1 + PV_SURCHARGE_RATE));
   }
 
   function formatMoney(v) {
@@ -3003,7 +3009,7 @@
       }
     }
 
-    const totalSale = roundMoney(Number(srv.salePrice || 0));
+    const totalSale = getPvAdjustedServicePrice(srv.salePrice);
     const totalSalon = roundMoney(srv.salonPrice != null ? Number(srv.salonPrice) : totalSale);
     state.newEventDraftItems.push({
       uid: `aptitem_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
@@ -3336,7 +3342,7 @@
     const srv = getSelectedServiceRecord();
     const draftSum = Array.isArray(state.newEventDraftItems) && state.newEventDraftItems.length > 0
       ? state.newEventDraftItems.reduce((acc, it) => acc + Number(it.salePrice || 0), 0)
-      : (srv ? Number(srv.salePrice || 0) : 0);
+      : (srv ? getPvAdjustedServicePrice(srv.salePrice) : 0);
     const totalSale = roundMoney(draftSum);
     const noApartadoEl = document.getElementById('evt-no-apartado');
     const isNoApartado = Boolean(noApartadoEl && noApartadoEl.checked);
@@ -3363,7 +3369,7 @@
     const selectedSrv = getSelectedServiceRecord();
     if (triggerLbl) {
       triggerLbl.textContent = selectedSrv
-        ? `${selectedSrv.name} (${getStationNameById(selectedSrv.stationId)}) — ${formatMoney(selectedSrv.salePrice)}`
+        ? `${selectedSrv.name} (${getStationNameById(selectedSrv.stationId)}) — ${formatMoney(getPvAdjustedServicePrice(selectedSrv.salePrice))}`
         : 'Selecciona un servicio de la lista...';
     }
     if (idEl && selectedSrv) {
@@ -3410,7 +3416,7 @@
             <strong>${escapeHtml(srv.name)}</strong>
             <span>${escapeHtml(stName)}</span>
           </div>
-          <span class="cal-service-option-price tabular">${escapeHtml(formatMoney(srv.salePrice))}</span>
+          <span class="cal-service-option-price tabular">${escapeHtml(formatMoney(getPvAdjustedServicePrice(srv.salePrice)))}</span>
         </button>
       `;
     }).join('');
@@ -3545,7 +3551,7 @@
         return;
       }
       const durMin = getServiceDurationMinutes(service);
-      const srvSale = roundMoney(Number(service.salePrice || 0));
+      const srvSale = getPvAdjustedServicePrice(service.salePrice);
       const srvSalon = roundMoney(service.salonPrice != null ? Number(service.salonPrice) : srvSale);
       resolvedItems.push({
         uid: `aptitem_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,

@@ -906,13 +906,15 @@
   }
 
   function buildBeneficiosPublicUrl() {
-    const fallback = 'https://totalbeautysalon.com.mx/sistematotalb/appclientes/index.html';
+    const fallback = 'https://totalbeautysalon.com.mx/app';
     try {
       const host = String((window.location && window.location.hostname) || '').toLowerCase();
       const proto = String((window.location && window.location.protocol) || '').toLowerCase();
+      if ((proto === 'http:' || proto === 'https:') && host === 'totalbeautysalon.com.mx') {
+        return fallback;
+      }
       if ((proto === 'http:' || proto === 'https:') && host && host !== 'localhost' && host !== '127.0.0.1' && host !== '0.0.0.0') {
-        const isMovil = String(window.location.pathname || '').toLowerCase().includes('/movil/');
-        return new URL(isMovil ? '../appclientes/index.html' : 'appclientes/index.html', window.location.href).href.split('?')[0];
+        return `${window.location.origin}/app`;
       }
     } catch {
       // Fallback to public production URL

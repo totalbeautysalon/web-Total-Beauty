@@ -1,0 +1,23 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Total Beauty VIP · Abriendo App</title>
+  <script>
+    (function () {
+      var target = 'https://totalbeautysalon.com.mx/sistematotalb/appclientes/index.html'
+        + (window.location.search || '')
+        + (window.location.hash || '');
+      window.location.replace(target);
+    })();
+  </script>
+</head>
+<body style="background:#0c0d0d;color:#f0cf7d;font-family:system-ui,-apple-system,sans-serif;display:flex;align-items:center;justify-content:center;min-height:100vh;margin:0;text-align:center;padding:24px;">
+  <p>Abriendo App Total Beauty... <a id="tb-app-redir-link" href="https://totalbeautysalon.com.mx/sistematotalb/appclientes/index.html" style="color:#f0cf7d;">Toca aquí si no redirige</a></p>
+  <script>
+    var l = document.getElementById('tb-app-redir-link');
+    if (l) l.href = 'https://totalbeautysalon.com.mx/sistematotalb/appclientes/index.html' + (window.location.search || '') + (window.location.hash || '');
+  </script>
+</body>
+</html>

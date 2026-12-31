@@ -1,1 +1,80 @@
-{ "items": [] }
+{
+  "items": [
+    {
+      "file": "WhatsApp Image 2024-04-06 at 00.02.36 (1).jpeg",
+      "mediaType": "image"
+    },
+    {
+      "file": "WhatsApp Image 2024-04-06 at 00.02.36 (2).jpeg",
+      "mediaType": "image"
+    },
+    {
+      "file": "WhatsApp Image 2024-04-06 at 00.02.36 (3).jpeg",
+      "mediaType": "image"
+    },
+    {
+      "file": "WhatsApp Image 2024-04-06 at 00.02.36 (4).jpeg",
+      "mediaType": "image"
+    },
+    {
+      "file": "WhatsApp Image 2024-04-06 at 00.02.36 (5).jpeg",
+      "mediaType": "image"
+    },
+    {
+      "file": "WhatsApp Image 2024-04-06 at 00.02.36 (6).jpeg",
+      "mediaType": "image"
+    },
+    {
+      "file": "WhatsApp Image 2024-04-06 at 00.14.36 (1).jpeg",
+      "mediaType": "image"
+    },
+    {
+      "file": "WhatsApp Image 2024-04-06 at 00.14.36 (2).jpeg",
+      "mediaType": "image"
+    },
+    {
+      "file": "WhatsApp Image 2024-04-06 at 00.14.36 (3).jpeg",
+      "mediaType": "image"
+    },
+    {
+      "file": "WhatsApp Image 2024-04-06 at 00.14.36 (4).jpeg",
+      "mediaType": "image"
+    },
+    {
+      "file": "WhatsApp Image 2024-04-06 at 00.25.39.jpeg",
+      "mediaType": "image"
+    },
+    {
+      "file": "WhatsApp Image 2024-04-06 at 00.25.40 (1).jpeg",
+      "mediaType": "image"
+    },
+    {
+      "file": "WhatsApp Image 2024-04-06 at 00.25.40 (2).jpeg",
+      "mediaType": "image"
+    },
+    {
+      "file": "WhatsApp Image 2024-04-06 at 00.25.40 (3).jpeg",
+      "mediaType": "image"
+    },
+    {
+      "file": "WhatsApp Image 2026-12-27 at 2.57.16 PM.jpeg",
+      "mediaType": "image"
+    },
+    {
+      "file": "WhatsApp Image 2026-12-27 at 2.57.k16 PM.jpeg",
+      "mediaType": "image"
+    },
+    {
+      "file": "WhatsApp Image 2026-12-k27 at 2.57.16 PM.jpeg",
+      "mediaType": "image"
+    },
+    {
+      "file": "WhatsApp Video 2024-04-06 at 00.02.36.mp4",
+      "mediaType": "video"
+    },
+    {
+      "file": "WhatsApp Video 2024-04-06 at 00.14.36.mp4",
+      "mediaType": "video"
+    }
+  ]
+}
