@@ -57,6 +57,53 @@
 
   <!-- App móvil (Android / iOS) -->
   <main class="ben-mobile-shell" id="ben-mobile-shell" hidden>
+    <!-- Pantalla de carga inicial (solo móvil) -->
+    <div class="ben-app-splash" id="ben-app-splash" role="status" aria-live="polite" aria-label="Cargando app" hidden>
+      <div class="ben-splash-aurora" aria-hidden="true"></div>
+      <div class="ben-splash-motes" aria-hidden="true">
+        <span class="ben-splash-mote"></span>
+        <span class="ben-splash-mote"></span>
+        <span class="ben-splash-mote"></span>
+        <span class="ben-splash-mote"></span>
+        <span class="ben-splash-mote"></span>
+        <span class="ben-splash-mote"></span>
+        <span class="ben-splash-mote"></span>
+        <span class="ben-splash-mote"></span>
+      </div>
+      <div class="ben-splash-stage">
+        <div class="ben-splash-halo-wrap" aria-hidden="true">
+          <span class="ben-splash-ripple is-r1"></span>
+          <span class="ben-splash-ripple is-r2"></span>
+          <span class="ben-splash-orbit-outer"></span>
+          <span class="ben-splash-orbit-gold"></span>
+          <svg class="ben-splash-astrolabe" viewBox="0 0 180 180">
+            <defs>
+              <linearGradient id="tbSplashGoldGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+                <stop offset="0%" stop-color="#f7e2a8" />
+                <stop offset="50%" stop-color="#d4a94f" />
+                <stop offset="100%" stop-color="#3a7a56" />
+              </linearGradient>
+            </defs>
+            <circle class="ben-splash-ring-track" cx="90" cy="90" r="75" />
+            <circle class="ben-splash-ring-progress" id="ben-splash-ring-progress" cx="90" cy="90" r="75" stroke="url(#tbSplashGoldGrad)" />
+            <polygon class="ben-splash-star is-top" points="90,6 93,14 90,22 87,14" />
+            <polygon class="ben-splash-star is-right" points="174,90 166,93 158,90 166,87" />
+            <polygon class="ben-splash-star is-bottom" points="90,174 87,166 90,158 93,166" />
+            <polygon class="ben-splash-star is-left" points="6,90 14,87 22,90 14,93" />
+          </svg>
+          <div class="ben-splash-medallion">
+            <img src="../imagenes/logo.png" alt="Total Beauty Salon" />
+            <span class="ben-splash-glass-sheen"></span>
+          </div>
+        </div>
+        <span class="ben-splash-brand">Total Beauty</span>
+        <p class="ben-splash-title" id="ben-splash-title">Cargando app</p>
+        <div class="ben-splash-bar" aria-hidden="true">
+          <div class="ben-splash-bar-fill" id="ben-splash-progress-fill"></div>
+        </div>
+      </div>
+    </div>
+
     <!-- Banner de instalación PWA (oculto si ya está instalada) -->
     <div class="ben-install-banner" id="ben-install-banner" hidden>
       <div class="ben-install-banner-top">

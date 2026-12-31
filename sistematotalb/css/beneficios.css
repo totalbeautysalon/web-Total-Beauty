@@ -3661,3 +3661,300 @@ img.ben-reel-media {
   color: #ffffff;
   box-shadow: 0 4px 12px rgba(22, 163, 74, 0.32);
 }
+
+/* ============================================================
+   PANTALLA DE CARGA INICIAL — ASTROLABIO DORADO Y ESMERALDA
+   ============================================================ */
+.ben-app-splash {
+  position: fixed;
+  inset: 0;
+  z-index: 3200;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: calc(24px + env(safe-area-inset-top, 0px)) 24px calc(28px + env(safe-area-inset-bottom, 0px));
+  background:
+    radial-gradient(circle at 50% 34%, rgba(58, 122, 86, 0.34) 0%, rgba(12, 13, 13, 0.94) 54%),
+    radial-gradient(circle at 50% 78%, rgba(212, 169, 79, 0.18) 0%, #090a0a 72%);
+  overflow: hidden;
+  opacity: 1;
+  transform: scale(1);
+  transition: opacity 420ms cubic-bezier(0.22, 1, 0.36, 1), transform 460ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.ben-app-splash[hidden] {
+  display: none !important;
+}
+
+.ben-app-splash.is-leaving {
+  opacity: 0;
+  transform: scale(1.045);
+  pointer-events: none;
+}
+
+.ben-splash-aurora {
+  position: absolute;
+  inset: -35%;
+  background:
+    conic-gradient(from 40deg at 50% 50%,
+      transparent 0deg,
+      rgba(212, 169, 79, 0.13) 65deg,
+      transparent 130deg,
+      rgba(58, 122, 86, 0.2) 210deg,
+      transparent 300deg,
+      rgba(247, 226, 168, 0.1) 360deg);
+  filter: blur(42px);
+  animation: tbSplashSpinCw 18s linear infinite;
+  pointer-events: none;
+}
+
+.ben-splash-motes {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  overflow: hidden;
+}
+
+.ben-splash-mote {
+  position: absolute;
+  bottom: -16px;
+  width: 5px;
+  height: 5px;
+  border-radius: 999px;
+  background: radial-gradient(circle, #fff3c7 0%, #d4a94f 65%, transparent 100%);
+  box-shadow: 0 0 10px rgba(247, 226, 168, 0.8);
+  opacity: 0;
+  animation: tbSplashMote 5.2s ease-in infinite;
+}
+
+.ben-splash-mote:nth-child(1) { left: 14%; animation-delay: 0s; animation-duration: 4.8s; }
+.ben-splash-mote:nth-child(2) { left: 26%; animation-delay: 0.9s; animation-duration: 5.8s; width: 4px; height: 4px; }
+.ben-splash-mote:nth-child(3) { left: 38%; animation-delay: 1.7s; animation-duration: 4.5s; }
+.ben-splash-mote:nth-child(4) { left: 50%; animation-delay: 0.4s; animation-duration: 6.1s; width: 6px; height: 6px; }
+.ben-splash-mote:nth-child(5) { left: 63%; animation-delay: 2.1s; animation-duration: 5.0s; }
+.ben-splash-mote:nth-child(6) { left: 74%; animation-delay: 1.2s; animation-duration: 5.6s; width: 4px; height: 4px; }
+.ben-splash-mote:nth-child(7) { left: 84%; animation-delay: 2.6s; animation-duration: 4.9s; }
+.ben-splash-mote:nth-child(8) { left: 20%; animation-delay: 3.1s; animation-duration: 5.4s; }
+
+.ben-splash-stage {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  width: min(300px, 84vw);
+}
+
+.ben-splash-halo-wrap {
+  position: relative;
+  width: 184px;
+  height: 184px;
+  display: grid;
+  place-items: center;
+  margin-bottom: 22px;
+}
+
+.ben-splash-ripple {
+  position: absolute;
+  inset: 14px;
+  border-radius: 50%;
+  border: 1.5px solid rgba(212, 169, 79, 0.45);
+  box-shadow: 0 0 22px rgba(58, 122, 86, 0.35);
+  animation: tbSplashRipple 2.8s cubic-bezier(0.16, 1, 0.3, 1) infinite;
+}
+
+.ben-splash-ripple.is-r2 {
+  border-color: rgba(82, 168, 120, 0.48);
+  animation-delay: 1.4s;
+}
+
+.ben-splash-orbit-outer {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  border: 1px dashed rgba(212, 169, 79, 0.42);
+  box-shadow: inset 0 0 26px rgba(58, 122, 86, 0.16);
+  animation: tbSplashSpinCcw 16s linear infinite;
+}
+
+.ben-splash-orbit-gold {
+  position: absolute;
+  inset: 9px;
+  border-radius: 50%;
+  padding: 2.5px;
+  background: conic-gradient(
+    from 0deg,
+    transparent 0deg 220deg,
+    rgba(58, 122, 86, 0.85) 265deg,
+    #d4a94f 325deg,
+    #fff3c7 355deg,
+    transparent 360deg
+  );
+  -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+  -webkit-mask-composite: xor;
+  mask-composite: exclude;
+  filter: drop-shadow(0 0 10px rgba(212, 169, 79, 0.7));
+  animation: tbSplashSpinCw 2.2s linear infinite;
+}
+
+.ben-splash-astrolabe {
+  position: absolute;
+  inset: 2px;
+  width: calc(100% - 4px);
+  height: calc(100% - 4px);
+  overflow: visible;
+}
+
+.ben-splash-ring-track {
+  fill: none;
+  stroke: rgba(255, 255, 255, 0.08);
+  stroke-width: 3;
+}
+
+.ben-splash-ring-progress {
+  fill: none;
+  stroke-width: 3.5;
+  stroke-linecap: round;
+  stroke-dasharray: 471.24;
+  stroke-dashoffset: 440;
+  transform: rotate(-90deg);
+  transform-origin: 90px 90px;
+  transition: stroke-dashoffset 220ms ease-out;
+  filter: drop-shadow(0 0 8px rgba(212, 169, 79, 0.65));
+}
+
+.ben-splash-star {
+  fill: #f7e2a8;
+  opacity: 0.9;
+  animation: tbSplashStarPulse 2.4s ease-in-out infinite;
+}
+
+.ben-splash-star.is-right,
+.ben-splash-star.is-left {
+  fill: #5fc48d;
+  animation-delay: 1.2s;
+}
+
+.ben-splash-medallion {
+  position: relative;
+  width: 112px;
+  height: 112px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: radial-gradient(circle at 30% 28%, #222624 0%, #0d0e0e 78%);
+  border: 1.5px solid rgba(212, 169, 79, 0.62);
+  box-shadow:
+    0 18px 40px rgba(0, 0, 0, 0.72),
+    0 0 28px rgba(58, 122, 86, 0.32),
+    inset 0 0 18px rgba(212, 169, 79, 0.2);
+  overflow: hidden;
+  animation: tbSplashFloat 3.4s ease-in-out infinite;
+}
+
+.ben-splash-medallion img {
+  width: 78px;
+  height: 78px;
+  object-fit: contain;
+  position: relative;
+  z-index: 1;
+  filter: drop-shadow(0 4px 12px rgba(212, 169, 79, 0.35));
+}
+
+.ben-splash-glass-sheen {
+  position: absolute;
+  inset: -40%;
+  z-index: 2;
+  background: linear-gradient(115deg, transparent 35%, rgba(255, 243, 199, 0.38) 50%, transparent 65%);
+  transform: translateX(-100%) rotate(15deg);
+  animation: tbSplashGlassSweep 3.2s ease-in-out infinite;
+}
+
+.ben-splash-brand {
+  font-family: 'Cormorant Garamond', Georgia, serif;
+  font-size: 15px;
+  font-weight: 700;
+  letter-spacing: 0.32em;
+  text-transform: uppercase;
+  color: rgba(247, 226, 168, 0.88);
+  margin-bottom: 6px;
+}
+
+.ben-splash-title {
+  margin: 0 0 16px;
+  font-family: 'Plus Jakarta Sans', system-ui, sans-serif;
+  font-size: 20px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  background: linear-gradient(90deg, #d4a94f 0%, #fff4cf 38%, #63c790 68%, #d4a94f 100%);
+  background-size: 220% auto;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  animation: tbSplashShimmerText 2.6s linear infinite;
+}
+
+.ben-splash-bar {
+  width: min(210px, 68vw);
+  height: 5px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.09);
+  border: 1px solid rgba(212, 169, 79, 0.24);
+  overflow: hidden;
+  box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.65);
+}
+
+.ben-splash-bar-fill {
+  width: 8%;
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #3a7a56, #d4a94f, #fff1c2, #d4a94f);
+  background-size: 200% 100%;
+  box-shadow: 0 0 12px rgba(212, 169, 79, 0.65);
+  transition: width 200ms ease-out;
+  animation: tbSplashBarGlow 1.8s linear infinite;
+}
+
+@keyframes tbSplashSpinCw {
+  to { transform: rotate(360deg); }
+}
+
+@keyframes tbSplashSpinCcw {
+  to { transform: rotate(-360deg); }
+}
+
+@keyframes tbSplashFloat {
+  0%, 100% { transform: translateY(0) scale(1); }
+  50% { transform: translateY(-6px) scale(1.025); }
+}
+
+@keyframes tbSplashRipple {
+  0% { transform: scale(0.76); opacity: 0.72; }
+  100% { transform: scale(1.24); opacity: 0; }
+}
+
+@keyframes tbSplashMote {
+  0% { transform: translateY(0) scale(0.6); opacity: 0; }
+  20% { opacity: 0.92; }
+  80% { opacity: 0.7; }
+  100% { transform: translateY(-76vh) scale(1.15); opacity: 0; }
+}
+
+@keyframes tbSplashStarPulse {
+  0%, 100% { opacity: 0.45; transform: scale(0.88); }
+  50% { opacity: 1; transform: scale(1.16); }
+}
+
+@keyframes tbSplashGlassSweep {
+  0%, 35% { transform: translateX(-110%) rotate(15deg); }
+  75%, 100% { transform: translateX(120%) rotate(15deg); }
+}
+
+@keyframes tbSplashShimmerText {
+  to { background-position: 220% center; }
+}
+
+@keyframes tbSplashBarGlow {
+  to { background-position: 200% 0; }
+}

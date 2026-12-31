@@ -21,7 +21,7 @@
   const REEL_SEEN_KEY = 'tb_beneficios_reel_seen_v1';
   const REEL_VOTER_ID_KEY = 'tb_beneficios_reel_voter_id_v1';
   const REEL_AUTO_ADVANCE_KEY = 'tb_beneficios_reel_auto_v1';
-  const REEL_LONG_PRESS_MS = 2000;
+  const REEL_LONG_PRESS_MS = 1500;
   const REEL_AUTO_SPEED_OPTIONS = [3, 5, 8, 10];
   let reelAutoAdvanceTimer = null;
   let reelLongPressTriggered = false;
@@ -108,6 +108,9 @@
       tapStarted: false,
       trackIndex: 0,
       loaded: false,
+      splashActive: false,
+      splashLeaveTimer: null,
+      preloadedSrcs: new Set(),
     },
     booking: {
       step: 1,
@@ -2345,9 +2348,9 @@
     } else {
       switchDashboardTab('inicio');
     }
-    if (!state.reel.loaded) {
-      loadReelFeedItems().catch(() => {});
-    }
+    runSplashAndReelPreload().catch(() => {
+      dismissAppSplash(true);
+    });
   }
 
   // ============================================================================
@@ -2937,6 +2940,217 @@
     return applyReelCategoryFilter();
   }
 
+  const SPLASH_MIN_VISIBLE_MS = 1800;
+  const SPLASH_MAX_WAIT_MS = 5500;
+  const SPLASH_PRELOAD_CONCURRENCY = 6;
+
+  function updateAppSplashProgress(ratio) {
+    if (typeof document === 'undefined') return;
+    const clamped = Math.max(0.08, Math.min(1, Number(ratio) || 0.08));
+    const fillEl = document.getElementById('ben-splash-progress-fill');
+    if (fillEl && fillEl.style) {
+      fillEl.style.width = `${Math.round(clamped * 100)}%`;
+    }
+    const ringEl = document.getElementById('ben-splash-ring-progress');
+    if (ringEl && ringEl.style) {
+      ringEl.style.strokeDashoffset = (471.24 * (1 - clamped)).toFixed(2);
+    }
+  }
+
+  function showAppLoadingSplash() {
+    if (typeof document === 'undefined') return;
+    const splashEl = document.getElementById('ben-app-splash');
+    if (!splashEl) return;
+    if (state.reel.splashLeaveTimer) {
+      clearTimeout(state.reel.splashLeaveTimer);
+      state.reel.splashLeaveTimer = null;
+    }
+    state.reel.splashActive = true;
+    if (splashEl.classList) splashEl.classList.remove('is-leaving');
+    splashEl.hidden = false;
+    updateAppSplashProgress(0.08);
+  }
+
+  function dismissAppSplash(immediate = false) {
+    state.reel.splashActive = false;
+    updateAppSplashProgress(1);
+    if (typeof document === 'undefined') return;
+    const splashEl = document.getElementById('ben-app-splash');
+    if (!splashEl) return;
+    if (state.reel.splashLeaveTimer) {
+      clearTimeout(state.reel.splashLeaveTimer);
+      state.reel.splashLeaveTimer = null;
+    }
+    if (immediate) {
+      if (splashEl.classList) splashEl.classList.remove('is-leaving');
+      splashEl.hidden = true;
+      syncReelVideoPlayback();
+      return;
+    }
+    if (splashEl.classList) splashEl.classList.add('is-leaving');
+    syncReelVideoPlayback();
+    state.reel.splashLeaveTimer = setTimeout(() => {
+      splashEl.hidden = true;
+      if (splashEl.classList) splashEl.classList.remove('is-leaving');
+      state.reel.splashLeaveTimer = null;
+    }, 440);
+  }
+
+  function preloadSingleReelAsset(item, timeoutMs = 2400) {
+    const src = String((item && item.src) || '').trim();
+    if (!src || !item || item.mediaType === 'showcase') {
+      return Promise.resolve({ ok: false, skipped: true });
+    }
+    if (state.reel.preloadedSrcs && state.reel.preloadedSrcs.has(src)) {
+      return Promise.resolve({ ok: true, cached: true });
+    }
+    if (state.reel.preloadedSrcs) state.reel.preloadedSrcs.add(src);
+
+    if (item.mediaType === 'video') {
+      if (typeof document === 'undefined' || typeof Image !== 'function') {
+        return Promise.resolve({ ok: true, src });
+      }
+      return new Promise((resolve) => {
+        let done = false;
+        const vid = document.createElement('video');
+        const finish = (ok) => {
+          if (done) return;
+          done = true;
+          clearTimeout(timer);
+          try {
+            vid.onloadeddata = null;
+            vid.oncanplay = null;
+            vid.onerror = null;
+          } catch { /* ignore */ }
+          resolve({ ok, src, mediaType: 'video' });
+        };
+        const timer = setTimeout(() => finish(false), Math.min(timeoutMs, 2200));
+        vid.muted = true;
+        vid.playsInline = true;
+        vid.preload = 'auto';
+        vid.onloadeddata = () => finish(true);
+        vid.oncanplay = () => finish(true);
+        vid.onerror = () => finish(false);
+        try {
+          vid.src = src;
+          if (typeof vid.load === 'function') vid.load();
+        } catch {
+          finish(false);
+        }
+      });
+    }
+
+    if (typeof Image !== 'function') {
+      return Promise.resolve({ ok: true, src });
+    }
+
+    return new Promise((resolve) => {
+      let done = false;
+      const img = new Image();
+      const finish = (ok) => {
+        if (done) return;
+        done = true;
+        clearTimeout(timer);
+        img.onload = null;
+        img.onerror = null;
+        resolve({ ok, src, mediaType: 'image' });
+      };
+      const timer = setTimeout(() => finish(false), timeoutMs);
+      try { img.decoding = 'async'; } catch { /* ignore */ }
+      img.onload = () => {
+        if (typeof img.decode === 'function') {
+          img.decode().catch(() => {}).finally(() => finish(true));
+        } else {
+          finish(true);
+        }
+      };
+      img.onerror = () => finish(false);
+      img.src = src;
+    });
+  }
+
+  function buildPriorityPreloadQueue() {
+    const queue = [];
+    const seen = new Set();
+    const lists = [state.reel.items, state.reel.allItems, state.reel.pubItems];
+    lists.forEach((arr) => {
+      (Array.isArray(arr) ? arr : []).forEach((item) => {
+        if (!item || !item.src || item.mediaType === 'showcase' || seen.has(item.src)) return;
+        seen.add(item.src);
+        queue.push(item);
+      });
+    });
+    return queue;
+  }
+
+  async function runSplashAndReelPreload() {
+    const hasNativeMediaLoader = typeof Image === 'function'
+      && !(typeof window !== 'undefined' && window.__TB_SKIP_SPLASH_WAIT__);
+    if (!hasNativeMediaLoader) {
+      if (!state.reel.loaded) {
+        await loadReelFeedItems().catch(() => {});
+      }
+      const fastQueue = buildPriorityPreloadQueue();
+      fastQueue.forEach((it) => {
+        if (it && it.src && state.reel.preloadedSrcs) state.reel.preloadedSrcs.add(it.src);
+      });
+      dismissAppSplash(true);
+      return;
+    }
+
+    const startedAt = Date.now();
+    showAppLoadingSplash();
+    try {
+      if (!state.reel.loaded) {
+        await loadReelFeedItems().catch(() => {});
+      }
+      updateAppSplashProgress(0.18);
+      const queue = buildPriorityPreloadQueue();
+      const total = queue.length;
+
+      if (total > 0) {
+        let cursor = 0;
+        let completed = 0;
+        let splashBudgetOpen = true;
+
+        const runWorker = async (workerConcurrency) => {
+          while (cursor < total) {
+            if (!splashBudgetOpen && workerConcurrency === SPLASH_PRELOAD_CONCURRENCY) break;
+            const item = queue[cursor++];
+            if (!item) continue;
+            await preloadSingleReelAsset(item, 2400).catch(() => {});
+            completed += 1;
+            if (splashBudgetOpen) {
+              updateAppSplashProgress(0.18 + (0.8 * Math.min(1, completed / total)));
+            }
+          }
+        };
+
+        const workers = Array.from({ length: Math.min(SPLASH_PRELOAD_CONCURRENCY, total) }, () => runWorker(SPLASH_PRELOAD_CONCURRENCY));
+        const allWorkersPromise = Promise.all(workers);
+        await Promise.race([
+          allWorkersPromise,
+          new Promise((resolve) => setTimeout(resolve, SPLASH_MAX_WAIT_MS)),
+        ]);
+        splashBudgetOpen = false;
+
+        if (cursor < total) {
+          // Seguir descargando el resto de looks en segundo plano sin bloquear al usuario
+          const bgWorkers = Array.from({ length: 3 }, () => runWorker(3));
+          Promise.all(bgWorkers).catch(() => {});
+        }
+      }
+
+      const elapsed = Date.now() - startedAt;
+      if (elapsed < SPLASH_MIN_VISIBLE_MS) {
+        updateAppSplashProgress(0.96);
+        await new Promise((resolve) => setTimeout(resolve, SPLASH_MIN_VISIBLE_MS - elapsed));
+      }
+    } finally {
+      dismissAppSplash(false);
+    }
+  }
+
   function shuffleReelItems() {
     const onlyLooks = (Array.isArray(state.reel.items) ? state.reel.items : []).filter((it) => it && !it.isPub && !it.isExteriorHero);
     state.reel.items = [createExteriorHeroReelItem(), ...interleaveReelPubItems(shuffleReelArray(onlyLooks), state.reel.pubItems)];
@@ -2957,6 +3171,10 @@
 
   function syncReelVideoPlayback() {
     if (typeof document === 'undefined' || state.activeTab !== 'inicio') return;
+    if (state.reel.splashActive) {
+      pauseAllReelVideos();
+      return;
+    }
     const activeItem = Array.isArray(state.reel.items) ? state.reel.items[state.reel.activeIndex] : null;
     if (activeItem) markReelItemViewed(activeItem);
     const slides = document.querySelectorAll('#ben-reel-feed .ben-reel-slide');
@@ -5050,9 +5268,9 @@
       showToast(`¡Cuenta creada con éxito! Bienvenida, ${fullName} 💕`, 'success', 4500);
       await ensureBirthdayCouponForClient(record);
       renderDashboard();
-      if (!state.reel.loaded) {
-      loadReelFeedItems().catch(() => {});
-    }
+      runSplashAndReelPreload().catch(() => {
+      dismissAppSplash(true);
+    });
     syncAllClientData()
         .then(() => ensureBirthdayCouponForClient(state.sessionClient))
         .then(() => renderDashboard())
@@ -5115,9 +5333,9 @@
       await ensureBirthdayCouponForClient(found);
       showAuthOrDashboard();
       showToast(`¡Hola de nuevo, ${found.fullName}! ✨`, 'success');
-      if (!state.reel.loaded) {
-      loadReelFeedItems().catch(() => {});
-    }
+      runSplashAndReelPreload().catch(() => {
+      dismissAppSplash(true);
+    });
     syncAllClientData()
         .then(() => ensureBirthdayCouponForClient(state.sessionClient))
         .then(() => renderDashboard())
@@ -5889,6 +6107,12 @@
       stopReelAutoAdvanceTimer,
       markReelItemViewed,
       loadSeenReelIds,
+      showAppLoadingSplash,
+      dismissAppSplash,
+      preloadSingleReelAsset,
+      buildPriorityPreloadQueue,
+      runSplashAndReelPreload,
+      getPreloadedReelCount: () => (state.reel.preloadedSrcs ? state.reel.preloadedSrcs.size : 0),
     };
 
     if (typeof navigator !== 'undefined' && typeof navigator.getInstalledRelatedApps === 'function') {
@@ -5902,9 +6126,9 @@
         .catch(() => {});
     }
 
-    if (!state.reel.loaded) {
-      loadReelFeedItems().catch(() => {});
-    }
+    runSplashAndReelPreload().catch(() => {
+      dismissAppSplash(true);
+    });
     syncAllClientData()
       .then(async () => {
         const currentSess = loadClientSession();
