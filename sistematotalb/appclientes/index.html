@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, viewport-fit=cover" />
-  <meta name="theme-color" content="#230a17" />
+  <meta name="theme-color" content="#0c0d0d" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <meta name="apple-mobile-web-app-title" content="Total Beauty" />
@@ -40,12 +40,16 @@
       <p>
         Esta aplicación web está diseñada únicamente para tu teléfono <strong>Android</strong> o <strong>iPhone</strong> para consultar tus visitas, historial, cupones y regalos de cumpleaños.
       </p>
+      <div class="ben-exterior-banner ben-exterior-banner-compact">
+        <img src="./exterior.jpeg" alt="Fachada verde de Total Beauty Salon & Academia" />
+        <span class="ben-exterior-pill">📍 Así luce nuestra fachada verde</span>
+      </div>
       <div class="ben-pc-qr-box" id="ben-pc-qr-box" aria-label="Código QR para abrir en tu celular"></div>
       <p style="font-size:12.5px;">
         Escanea este QR con la cámara de tu celular para abrirla e instalarla.
       </p>
       <div id="ben-pc-link-wrap" style="width:100%; display:flex; flex-direction:column; gap:8px; align-items:center;">
-        <a id="ben-pc-direct-link" href="https://totalbeautysalon.com.mx/sistematotalb/appclientes/index.html" target="_blank" rel="noopener" style="font-size:11.5px; color:var(--ben-primary); word-break:break-all; text-decoration:underline;">https://totalbeautysalon.com.mx/sistematotalb/appclientes/index.html</a>
+        <a id="ben-pc-direct-link" href="https://totalbeautysalon.com.mx/app" target="_blank" rel="noopener" style="font-size:11.5px; color:var(--ben-primary); word-break:break-all; text-decoration:underline;">https://totalbeautysalon.com.mx/app</a>
         <button type="button" class="ben-btn ben-btn-outline ben-btn-sm" id="btn-ben-pc-copy-url" style="width:auto;">📋 Copiar enlace para celular</button>
       </div>
     </div>
@@ -77,6 +81,10 @@
           </div>
           <span class="ben-pill-kicker">✦ Total Beauty Inspiration ✦</span>
         </div>
+        <div class="ben-exterior-banner ben-exterior-banner-onboard">
+          <img src="./exterior.jpeg" alt="Total Beauty Salon fachada exterior verde" />
+          <span class="ben-exterior-pill">🌿 Total Beauty · Negro, Dorado y Fachada Verde</span>
+        </div>
         <h2>¿Qué categorías te gustan?</h2>
         <p class="ben-onboard-sub">Elige tus estilos favoritos y personalizaremos tu feed de inspiración al instante.</p>
         <div class="ben-onboard-toolbar">
@@ -97,6 +105,9 @@
               ✨ Crear cuenta VIP
             </button>
           </div>
+          <button type="button" class="ben-btn ben-btn-onboard-guest-book" id="btn-ben-onboard-guest-book">
+            📅 Agendar cita sin registro
+          </button>
         </div>
       </div>
     </section>
@@ -114,6 +125,11 @@
         <h1>Club Privé VIP</h1>
         <p>Tu historial de citas, cupones, fotos y regalo de cumpleaños en un solo lugar.</p>
       </header>
+
+      <div class="ben-exterior-banner">
+        <img src="./exterior.jpeg" alt="Fachada verde de Total Beauty Salon" loading="lazy" />
+        <span class="ben-exterior-pill">📍 Ubícanos por nuestra fachada verde · Total Beauty</span>
+      </div>
 
       <div class="ben-card ben-auth-card">
         <div class="ben-auth-tabs" role="tablist">
@@ -183,6 +199,10 @@
           </button>
         </form>
       </div>
+
+      <button type="button" class="ben-btn ben-btn-auth-guest-book" id="btn-ben-auth-guest-book">
+        📅 Agendar cita sin registro
+      </button>
     </section>
 
     <!-- Vista 2: App Autenticada de la Clienta -->
@@ -223,15 +243,6 @@
           <div class="ben-reel-stage" id="ben-reel-stage">
             <div class="ben-reel-edge-pill" id="ben-reel-edge-pill" hidden></div>
             <div class="ben-reel-feed" id="ben-reel-feed" aria-live="polite"></div>
-
-            <!-- Pantalla inicial siempre visible hasta que la clienta toque para activar música -->
-            <div class="ben-reel-tap-overlay" id="ben-reel-tap-to-start" hidden>
-              <button type="button" class="ben-reel-tap-btn" id="btn-ben-reel-tap-start">
-                <span class="ben-reel-tap-ico" aria-hidden="true">🎵</span>
-                <strong>Para comenzar, toca aquí</strong>
-                <span>Activa la música y explora nuestros looks ✨</span>
-              </button>
-            </div>
 
             <!-- Tutorial único borroso al inicio -->
             <div class="ben-reel-tutorial" id="ben-reel-swipe-tutorial" hidden>
@@ -303,6 +314,17 @@
             </h3>
             <div class="ben-milestones-grid" id="ben-milestones-grid"></div>
           </div>
+
+          <div class="ben-card ben-exterior-card">
+            <h3 class="ben-section-title">
+              <span>📍 Nuestro Salón · Fachada Verde</span>
+              <span class="ben-tag is-exterior">Total Beauty</span>
+            </h3>
+            <div class="ben-exterior-frame">
+              <img src="./exterior.jpeg" alt="Exterior verde de Total Beauty Salon & Academia" loading="lazy" />
+            </div>
+            <p class="ben-hint">Identifica fácilmente nuestra sucursal por el exterior verde con letras doradas de <strong>Total Beauty Academia & Salón</strong>.</p>
+          </div>
         </section>
 
         <!-- Tab: Agendar Cita Paso a Paso (Mercado Pago / Transferencia) -->
@@ -319,7 +341,7 @@
             <span class="ben-step-pill active" data-book-pill="1">1. Servicio</span>
             <span class="ben-step-pill" data-book-pill="2">2. Horario</span>
             <span class="ben-step-pill" data-book-pill="3">3. Tus datos</span>
-            <span class="ben-step-pill" data-book-pill="4">4. Pago</span>
+            <span class="ben-step-pill" data-book-pill="4">4. Resumen y Pago</span>
           </div>
 
           <div class="ben-hold-timer" id="ben-book-session-timer" hidden>
@@ -327,21 +349,69 @@
             <strong class="tabular" id="ben-book-session-clock">10:00</strong>
           </div>
 
-          <!-- Paso 1: Elegir Servicio(s) -->
-          <div class="ben-card" id="ben-book-step-1">
+          <!-- Paso 1: Elegir Categoría y Servicio -->
+          <div class="ben-card ben-book-step1-card" id="ben-book-step-1">
             <div id="ben-book-pending-transfer-banner" class="ben-inline-alert info" hidden style="margin-bottom:10px;"></div>
-            <h3 class="ben-section-title">
-              <span>1. ¿Qué servicio te gustaría agendar?</span>
-            </h3>
-            <input type="search" class="ben-input" id="ben-book-service-search" placeholder="🔍 Buscar uñas, pestañas, cejas, cabello..." autocomplete="off" />
-            <div class="ben-service-grid" id="ben-book-service-list"></div>
-            <div class="ben-selected-summary-box" id="ben-book-selected-summary" hidden></div>
-            <div id="ben-book-draft-wrap" hidden>
-              <strong style="display:block; font-size:12.5px; color:var(--ben-primary-deep); margin-bottom:6px;">Servicios agregados a tu cita:</strong>
-              <div class="ben-list" id="ben-book-draft-list"></div>
+            <div class="ben-book-step1-head">
+              <span class="ben-book-step1-badge">✨ Reserva VIP</span>
+              <h3 class="ben-section-title" style="margin-bottom:4px;">
+                <span>1. ¿Qué servicio te gustaría agendar?</span>
+              </h3>
+              <p class="ben-book-step1-sub">Elige tu tratamiento favorito y aparta tu lugar en segundos</p>
             </div>
+
+            <!-- Fase 1A: Selección visual de categoría -->
+            <div id="ben-book-category-stage">
+              <p class="ben-book-cat-stage-title">Primero elige la categoría de tu servicio ✨</p>
+              <div class="ben-book-cat-grid" id="ben-book-category-grid"></div>
+              <button type="button" class="ben-btn ben-btn-primary ben-btn-sheen ben-book-cat-continue-btn" id="btn-book-cat-continue" hidden>
+                Continuar →
+              </button>
+            </div>
+
+            <!-- Fase 1B: Servicios de la categoría con imagen de referencia -->
+            <div id="ben-book-service-stage" hidden>
+              <div class="ben-book-selected-cat-bar" id="ben-book-selected-cat-bar">
+                <button type="button" class="ben-btn ben-btn-soft ben-btn-sm ben-book-change-cat-btn" id="btn-book-change-category">← Cambiar categoría</button>
+                <span class="ben-tag is-gold" id="ben-book-active-cat-label">Categoría</span>
+              </div>
+              <div class="ben-book-search-wrap" id="ben-book-search-wrap">
+                <input type="search" class="ben-input ben-book-search-input" id="ben-book-service-search" placeholder="🔍 Buscar servicio en esta categoría..." autocomplete="off" />
+                <div class="ben-book-cat-pills" id="ben-book-cat-pills" hidden></div>
+              </div>
+              <div class="ben-service-grid" id="ben-book-service-list"></div>
+              <div class="ben-selected-summary-box" id="ben-book-selected-summary" hidden></div>
+              <div class="ben-nail-removal-box" id="ben-book-nail-removal-box" hidden>
+                <div class="ben-nail-removal-head">
+                  <span class="ben-nail-removal-title">💅 ¿Actualmente traes uñas de gel o acrílicas?</span>
+                  <span class="ben-nail-removal-sub">Indícanos para contemplar el retiro; el total se verá en tu resumen final</span>
+                </div>
+                <div class="ben-nail-removal-options" id="ben-book-nail-removal-options">
+                  <button type="button" class="ben-nail-opt active" data-nail-removal="none">
+                    <span class="ben-nail-opt-ico">✨</span>
+                    <strong>No tengo</strong>
+                    <small>Sin retiro</small>
+                  </button>
+                  <button type="button" class="ben-nail-opt" data-nail-removal="gel">
+                    <span class="ben-nail-opt-ico">💅</span>
+                    <strong>De Gel</strong>
+                    <small>Requiere retiro</small>
+                  </button>
+                  <button type="button" class="ben-nail-opt" data-nail-removal="acrylic">
+                    <span class="ben-nail-opt-ico">💎</span>
+                    <strong>Acrílicas</strong>
+                    <small>Requiere retiro</small>
+                  </button>
+                </div>
+              </div>
+              <div id="ben-book-draft-wrap" hidden>
+                <strong style="display:block; font-size:12.5px; color:var(--ben-primary-deep); margin-bottom:6px;">Servicios agregados a tu cita:</strong>
+                <div class="ben-list" id="ben-book-draft-list"></div>
+              </div>
+            </div>
+
             <div class="ben-inline-alert" id="ben-book-step1-err" hidden></div>
-            <button type="button" class="ben-btn ben-btn-primary ben-btn-sheen" id="btn-book-step1-next">
+            <button type="button" class="ben-btn ben-btn-primary ben-btn-sheen" id="btn-book-step1-next" hidden>
               Continuar: Elegir Día y Hora →
             </button>
           </div>
@@ -387,7 +457,7 @@
             <div class="ben-field">
               <label for="ben-book-phone">Número de WhatsApp (10 dígitos) *</label>
               <input type="tel" class="ben-input tabular" id="ben-book-phone" inputmode="numeric" readonly required />
-              <span class="ben-hint">🔒 Tu nombre y teléfono están vinculados a tu cuenta y no son modificables.</span>
+              <span class="ben-hint" id="ben-book-contact-lock-hint">🔒 Tu nombre y teléfono están vinculados a tu cuenta y no son modificables.</span>
             </div>
             <div class="ben-field">
               <label for="ben-book-notes">Comentarios o preferencias para tu cita (opcional)</label>
@@ -396,14 +466,14 @@
             <div class="ben-inline-alert" id="ben-book-step3-err" hidden></div>
             <div class="ben-step-nav">
               <button type="button" class="ben-btn ben-btn-soft" id="btn-book-step3-back">← Atrás</button>
-              <button type="button" class="ben-btn ben-btn-primary ben-btn-sheen" id="btn-book-step3-next">Siguiente: Anticipo y Pago →</button>
+              <button type="button" class="ben-btn ben-btn-primary ben-btn-sheen" id="btn-book-step3-next">Siguiente: Resumen y Pago →</button>
             </div>
           </div>
 
-          <!-- Paso 4: Anticipo y Pago (Mercado Pago o Transferencia) -->
+          <!-- Paso 4: Resumen de Compra, Anticipo y Pago (Mercado Pago o Transferencia) -->
           <div class="ben-card" id="ben-book-step-4" hidden>
             <h3 class="ben-section-title">
-              <span>4. Anticipo y Forma de Pago</span>
+              <span>4. Resumen de Compra y Pago</span>
             </h3>
             <div class="ben-visit-timeline" id="ben-book-summary-box"></div>
 
@@ -450,6 +520,17 @@
           <!-- Pantalla final de confirmación (Mercado Pago confirmado o Transferencia pendiente de validar) -->
           <div class="ben-card" id="ben-book-result-card" hidden>
             <div id="ben-book-result-body"></div>
+          </div>
+
+          <div class="ben-card ben-exterior-card" id="ben-book-exterior-card">
+            <h3 class="ben-section-title">
+              <span>📍 Así luce nuestro salón (Fachada Verde)</span>
+              <span class="ben-tag is-exterior">Sucursal</span>
+            </h3>
+            <div class="ben-exterior-frame">
+              <img src="./exterior.jpeg" alt="Exterior verde de Total Beauty Salon" loading="lazy" />
+            </div>
+            <p class="ben-hint">Cuando vengas a tu cita, ubícanos por nuestro exterior verde con el letrero dorado de <strong>Total Beauty</strong>.</p>
           </div>
         </section>
 
@@ -588,8 +669,70 @@
         <h3 id="ben-photo-modal-title">📸 Fotografía</h3>
         <button type="button" class="ben-btn ben-btn-soft ben-btn-sm" id="btn-ben-photo-close">Cerrar</button>
       </div>
-      <div class="ben-photo-stage">
+      <div class="ben-photo-stage" id="ben-photo-modal-img-wrap">
         <img id="ben-photo-modal-img" src="" alt="Fotografía del servicio" />
+      </div>
+      <div class="ben-reel-wm-preview" id="ben-reel-wm-preview" hidden></div>
+    </div>
+  </div>
+
+  <!-- Menú inferior al mantener presionado 2 segundos un Reel -->
+  <div class="ben-bottom-sheet-backdrop" id="ben-reel-options-backdrop" hidden>
+    <div class="ben-bottom-sheet" id="ben-reel-options-sheet" role="dialog" aria-modal="true" aria-labelledby="ben-reel-options-title">
+      <div class="ben-bottom-sheet-handle" aria-hidden="true"></div>
+      <div class="ben-bottom-sheet-head">
+        <strong id="ben-reel-options-title">Opciones de publicación</strong>
+        <button type="button" class="ben-bottom-sheet-close" id="btn-ben-reel-options-close" aria-label="Cerrar opciones">✕</button>
+      </div>
+
+      <div class="ben-bottom-sheet-group">
+        <button type="button" class="ben-sheet-action-btn" id="btn-reel-opt-not-interested">
+          <span class="ben-sheet-ico">🚫</span>
+          <div>
+            <strong>No me interesa</strong>
+            <small>Ocultar esta publicación para ti en tu Inicio</small>
+          </div>
+        </button>
+        <button type="button" class="ben-sheet-action-btn is-danger" id="btn-reel-opt-report">
+          <span class="ben-sheet-ico">🚩</span>
+          <div>
+            <strong>Denunciar</strong>
+            <small>Reportar contenido inapropiado o problema</small>
+          </div>
+        </button>
+      </div>
+
+      <hr class="ben-sheet-sep" id="ben-reel-opt-sep-1" />
+
+      <div class="ben-bottom-sheet-group">
+        <div class="ben-sheet-auto-row">
+          <div>
+            <strong>⏩ Pasar automáticamente</strong>
+            <small id="ben-reel-auto-status">Desactivado · desliza manualmente</small>
+          </div>
+          <label class="ben-switch">
+            <input type="checkbox" id="chk-reel-auto-advance" />
+            <span class="ben-switch-slider"></span>
+          </label>
+        </div>
+        <div class="ben-sheet-speed-row" id="ben-reel-auto-speeds" role="group" aria-label="Velocidad de paso automático">
+          <button type="button" class="ben-speed-pill" data-reel-auto-sec="3">3 seg</button>
+          <button type="button" class="ben-speed-pill active" data-reel-auto-sec="5">5 seg</button>
+          <button type="button" class="ben-speed-pill" data-reel-auto-sec="8">8 seg</button>
+          <button type="button" class="ben-speed-pill" data-reel-auto-sec="10">10 seg</button>
+        </div>
+      </div>
+
+      <hr class="ben-sheet-sep" id="ben-reel-opt-sep-2" />
+
+      <div class="ben-bottom-sheet-group">
+        <button type="button" class="ben-sheet-action-btn is-gold" id="btn-reel-opt-download">
+          <span class="ben-sheet-ico">⬇️</span>
+          <div>
+            <strong>Descargar</strong>
+            <small>Guardar en tu dispositivo</small>
+          </div>
+        </button>
       </div>
     </div>
   </div>
